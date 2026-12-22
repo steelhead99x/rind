@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use rustls::crypto::CryptoProvider;
 #[cfg(not(target_family = "wasm"))]
-use rustls::crypto::{aws_lc_rs, ring};
+use rustls::crypto::aws_lc_rs;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use rustls::quic::{self, Connection, DirectionalKeys, KeyChange, PacketKey, Version};
+use rustls::quic::{self, Connection, DirectionalKeys, KeyChange, PacketKey, Space, Version};
 use rustls::{CipherSuite, ClientConfig, RootCertStore, ServerConfig, Side, SupportedCipherSuite};
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -16,7 +16,7 @@ use wasm_bindgen_test::wasm_bindgen_test as test;
 /// The providers rind runs against.
 #[cfg(not(target_family = "wasm"))]
 fn others() -> [CryptoProvider; 2] {
-    [aws_lc_rs::default_provider(), ring::default_provider()]
+    [aws_lc_rs::default_provider(), super::ring_provider()]
 }
 
 /// rustls's own providers build for neither wasm target, so there rind runs
@@ -27,8 +27,7 @@ fn others() -> [CryptoProvider; 1] {
 }
 
 /// Every cipher suite and group rind-rustls supports, which these interop tests
-/// drive: under `fips` the default provider leaves out ChaCha20-Poly1305 and
-/// X25519, which peers such as ring offer first.
+/// drive.
 fn all_provider() -> CryptoProvider {
     CryptoProvider {
         cipher_suites: rind_rustls::ALL_CIPHER_SUITES.to_vec(),
@@ -61,15 +60,9 @@ fn all_suites() {
         rind_rustls::cipher_suite::TLS13_AES_256_GCM_SHA384,
         rind_rustls::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
     ] {
-        let rind: Arc<_> = CryptoProvider {
-            cipher_suites: vec![suite],
-            ..all_provider()
-        }
-        .into();
         for other in others() {
-            let other = Arc::new(other);
-            handshake(suite, rind.clone(), other.clone(), Side::Client);
-            handshake(suite, other, rind.clone(), Side::Server);
+            handshake(suite, all_provider(), other.clone());
+            handshake(suite, other, all_provider());
         }
     }
 }
@@ -87,8 +80,6 @@ fn per_path_packets() {
         let Some(ours) = suite.tls13() else {
             continue;
         };
-        // Under `fips` the module seals the AES-GCM suites, and only path 0.
-        let only_path_0 = ours.quic.unwrap().fips();
         for other in others() {
             let theirs = other
                 .cipher_suites
@@ -96,22 +87,20 @@ fn per_path_packets() {
                 .find(|theirs| theirs.suite() == suite.suite())
                 .and_then(SupportedCipherSuite::tls13)
                 .unwrap();
+            let key = |suite: &'static rustls::Tls13CipherSuite| {
+                let keys = quic::Keys::initial(
+                    Version::V1,
+                    suite,
+                    suite.quic.unwrap(),
+                    b"per-path dcid",
+                    Side::Client,
+                );
+                keys.local.packet
+            };
+            let (here, there) = (key(ours), key(theirs));
             for path_id in PATH_IDS {
                 for packet_number in PACKET_NUMBERS {
                     let context = format!("{:?} path {path_id} pn {packet_number}", suite.suite());
-                    // A fresh key each time, since the module refuses a
-                    // packet number below one it sealed.
-                    let key = |suite: &'static rustls::Tls13CipherSuite| {
-                        let keys = quic::Keys::initial(
-                            Version::V1,
-                            suite,
-                            suite.quic.unwrap(),
-                            b"per-path dcid",
-                            Side::Client,
-                        );
-                        keys.local.packet
-                    };
-                    let (here, there) = (key(ours), key(theirs));
 
                     let mut expected = payload.to_vec();
                     let tag = there
@@ -129,30 +118,15 @@ fn per_path_packets() {
                     }
 
                     let mut sealed = payload.to_vec();
-                    match here.encrypt_in_place_for_path(
-                        path_id,
-                        packet_number,
-                        header,
-                        &mut sealed,
-                    ) {
-                        Ok(tag) => {
-                            sealed.extend_from_slice(tag.as_ref());
-                            assert_eq!(sealed, expected, "{context}");
-                            let plain = there
-                                .decrypt_in_place_for_path(
-                                    path_id,
-                                    packet_number,
-                                    header,
-                                    &mut sealed,
-                                )
-                                .unwrap();
-                            assert_eq!(plain, payload, "{context}");
-                        }
-                        Err(error) => {
-                            assert!(only_path_0 && path_id != 0, "{context}: {error:?}");
-                            assert_eq!(error, rustls::Error::EncryptError, "{context}");
-                        }
-                    }
+                    let tag = here
+                        .encrypt_in_place_for_path(path_id, packet_number, header, &mut sealed)
+                        .unwrap();
+                    sealed.extend_from_slice(tag.as_ref());
+                    assert_eq!(sealed, expected, "{context}");
+                    let plain = there
+                        .decrypt_in_place_for_path(path_id, packet_number, header, &mut sealed)
+                        .unwrap();
+                    assert_eq!(plain, payload, "{context}");
 
                     let open = |path_id, packet_number| {
                         let mut sealed = expected.clone();
@@ -175,15 +149,19 @@ fn per_path_packets() {
 
 fn handshake(
     suite: SupportedCipherSuite,
-    client_provider: Arc<CryptoProvider>,
-    server_provider: Arc<CryptoProvider>,
-    rind: Side,
+    mut client_provider: CryptoProvider,
+    server_provider: CryptoProvider,
 ) {
+    // Both peers need AES-128-GCM for Initial packets. Negotiate the suite
+    // under test by preferring the client's own implementation of it.
+    client_provider
+        .cipher_suites
+        .sort_by_key(|candidate| candidate.suite() != suite.suite());
     println!("{:?}: client {client_provider:?}", suite.suite());
 
     let mut client = Connection::Client(
         quic::ClientConnection::new(
-            client_config(client_provider),
+            client_config(client_provider.into()),
             Version::V1,
             "localhost".try_into().unwrap(),
             b"client params".to_vec(),
@@ -192,16 +170,21 @@ fn handshake(
     );
     let mut server = Connection::Server(
         quic::ServerConnection::new(
-            server_config(server_provider),
+            server_config(server_provider.into()),
             Version::V1,
             b"server params".to_vec(),
         )
         .unwrap(),
     );
 
-    assert!(step(&mut client, &mut server).is_none());
-    let server_hs = step(&mut server, &mut client).unwrap();
-    let client_hs = step(&mut client, &mut server).unwrap();
+    assert!(step(&mut client, &mut server, Space::Initial).is_none());
+    let server_hs = step(&mut server, &mut client, Space::Initial).unwrap_or_else(|| {
+        // A ring server requests P-384 when the client sent only hybrid
+        // and X25519 shares. TLS 1.3 permits one HelloRetryRequest.
+        assert!(step(&mut client, &mut server, Space::Initial).is_none());
+        step(&mut server, &mut client, Space::Initial).unwrap()
+    });
+    let client_hs = step(&mut client, &mut server, Space::Initial).unwrap();
     let (KeyChange::Handshake { keys: server_hs }, KeyChange::Handshake { keys: client_hs }) =
         (server_hs, client_hs)
     else {
@@ -209,8 +192,8 @@ fn handshake(
     };
     check_keys(&client_hs, &server_hs);
 
-    let server_1rtt = step(&mut server, &mut client).unwrap();
-    let client_1rtt = step(&mut client, &mut server).unwrap();
+    let server_1rtt = step(&mut server, &mut client, Space::Handshake).unwrap();
+    let client_1rtt = step(&mut client, &mut server, Space::Handshake).unwrap();
     assert!(!client.is_handshaking() && !server.is_handshaking());
     assert_eq!(client.negotiated_cipher_suite(), Some(suite));
     assert_eq!(server.negotiated_cipher_suite(), Some(suite));
@@ -247,23 +230,12 @@ fn handshake(
     }
 
     // Multipath nonces (draft-ietf-quic-multipath-11), which noq uses for every packet.
-    // Under `fips` rind seals the AES-GCM suites in the module, on path 0 only.
-    let module =
-        cfg!(feature = "fips") && suite.suite() != CipherSuite::TLS13_CHACHA20_POLY1305_SHA256;
-    seal_open_for_path(
-        &*client_1rtt.local.packet,
-        &*server_1rtt.remote.packet,
-        module && rind == Side::Client,
-    );
-    seal_open_for_path(
-        &*server_1rtt.local.packet,
-        &*client_1rtt.remote.packet,
-        module && rind == Side::Server,
-    );
+    seal_open_for_path(&*client_1rtt.local.packet, &*server_1rtt.remote.packet);
+    seal_open_for_path(&*server_1rtt.local.packet, &*client_1rtt.remote.packet);
 }
 
 /// Drives `send` until it changes keys or runs dry, and feeds its output to `recv`.
-fn step(send: &mut Connection, recv: &mut Connection) -> Option<KeyChange> {
+fn step(send: &mut Connection, recv: &mut Connection, space: Space) -> Option<KeyChange> {
     let mut buf = Vec::new();
     let change = loop {
         let prev = buf.len();
@@ -274,7 +246,7 @@ fn step(send: &mut Connection, recv: &mut Connection) -> Option<KeyChange> {
             break None;
         }
     };
-    recv.read_hs(&buf).unwrap();
+    recv.read_hs_in_space(&buf, space).unwrap();
     assert_eq!(recv.alert(), None);
     change
 }
@@ -337,28 +309,8 @@ fn seal_open(send: &dyn PacketKey, recv: &dyn PacketKey) {
     assert_eq!(plain, b"after a key update");
 }
 
-/// Seals on paths and opens on the peer. `module_sends` marks a sender that
-/// seals in rind-fips's module, which seals on path 0 only.
-fn seal_open_for_path(send: &dyn PacketKey, recv: &dyn PacketKey, module_sends: bool) {
-    if module_sends {
-        // Above the packet number `check_keys` sealed under this key, as the
-        // module refuses one at or below it.
-        const PN: u64 = 0x1234_5679;
-        let mut packet = b"on a path".to_vec();
-        assert!(
-            send.encrypt_in_place_for_path(1, PN, b"header", &mut packet)
-                .is_err()
-        );
-        let tag = send
-            .encrypt_in_place_for_path(0, PN, b"header", &mut packet)
-            .unwrap();
-        packet.extend_from_slice(tag.as_ref());
-        let plain = recv
-            .decrypt_in_place_for_path(0, PN, b"header", &mut packet)
-            .unwrap();
-        assert_eq!(plain, b"on a path");
-        return;
-    }
+/// Seals on paths and opens on the peer.
+fn seal_open_for_path(send: &dyn PacketKey, recv: &dyn PacketKey) {
     for path_id in [0, 1, 7] {
         let mut packet = b"on a path".to_vec();
         let tag = send

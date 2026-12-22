@@ -5,7 +5,7 @@ use std::io::BufReader;
 use rind::Error;
 use rind::aead::{
     AES_128_GCM, AES_192_GCM, AES_256_GCM, CHACHA20_POLY1305, Key, Nonce, RandomNonce,
-    RandomizedNonceKey, Tag, gcm,
+    RandomizedNonceKey, Sealer, Tag, gcm,
 };
 use rind::cipher::{
     AES_128, AES_192, AES_256, AesCbcDecryptingKey, AesCbcEncryptingKey, CbcIv, ChaCha20,
@@ -633,6 +633,8 @@ fn aes_gcm(file: &str, gmac: bool) {
                 if valid {
                     assert_eq!((&got[..], tag.as_ref()), (ct, &test.tag[..]));
                 }
+                let (pieces, pieces_tag) = seal_in_pieces(&ctx, iv, aad, msg, test.id as u64);
+                assert_eq!((pieces, pieces_tag.as_ref()), (got, tag.as_ref()));
             }
 
             let ctx = gcm::Key::new(aes, &test.key, gcm::TagLength::Full).unwrap();
@@ -1294,8 +1296,34 @@ fn test_chacha20poly1305() {
                 assert_eq!(ct, test.ct);
                 assert_eq!(tag.as_ref(), &test.tag[..]);
             }
+            let (pieces, pieces_tag) =
+                seal_in_pieces(&ctx, iv, &test.aad, &test.msg, test.id as u64);
+            assert_eq!((pieces, pieces_tag.as_ref()), (ct, tag.as_ref()));
         }
     }
+}
+
+/// Seals `msg` through `aead::Sealer` in pieces of 0 to 70 bytes, their
+/// lengths drawn from SplitMix64 seeded with `seed`, and returns the
+/// ciphertext and tag.
+fn seal_in_pieces(key: &Key, nonce: [u8; 12], aad: &[u8], msg: &[u8], seed: u64) -> (Vec<u8>, Tag) {
+    let mut state = seed;
+    let mut next = move || {
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let z = (state ^ (state >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    };
+    let mut out = msg.to_vec();
+    let mut sealer = Sealer::new(key, Nonce::assume_unique_for_key(nonce), aad).unwrap();
+    let mut rest = &mut out[..];
+    while !rest.is_empty() {
+        let len = (next() % 71) as usize;
+        let (piece, tail) = rest.split_at_mut(len.min(rest.len()));
+        sealer.update(piece).unwrap();
+        rest = tail;
+    }
+    (out, sealer.finish())
 }
 
 #[test]

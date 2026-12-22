@@ -2,12 +2,11 @@
 
 rind has assembly for `aarch64`, `x86_64`, and 32-bit `arm` from ARMv7 on, and
 a portable Rust backend for every other architecture. CI tests Linux (glibc
-and musl) and Windows on `x86_64` and `aarch64`, macOS on `aarch64`, Linux and
+and musl) and Windows on `x86_64` and `aarch64`, macOS on `aarch64`,
 Windows on 32-bit `x86`, iOS in the simulator on `aarch64`, Android on `aarch64`,
 `armv7`, ARMv5TE, `x86_64`, and 32-bit `x86`, all but `x86_64` under qemu, and
-Linux on `armv7`, ARMv6, big-endian `s390x`, `riscv64gc` (glibc and musl),
-`loongarch64`, `powerpc64le`, and big-endian `powerpc64` and `powerpc` under
-qemu. CI builds for iOS devices and the `x86_64` iOS simulator without running
+Linux on `armv7`, big-endian `s390x`, `riscv64gc`, and big-endian 32-bit
+`powerpc` under qemu. CI builds for iOS devices and the `x86_64` iOS simulator without running
 them. Builds for `x86_64` macOS are untested.
 
 - The `aarch64` assembly backend requires NEON, which every aarch64 target
@@ -43,14 +42,18 @@ them. Builds for `x86_64` macOS are untested.
   the process, as aws-lc does. On a chip that mixes core types, such as
   Cortex-A76 with Cortex-A55, every core then runs the schedule that first
   core picked: correct and constant time on each, only slower on the cores
-  it was not picked for. P-256 key generation, ECDH, and signing take rind's own
+  it was not picked for. P-256 ECDH and public key derivation (which key
+  generation, key loading, and signing's nonce point run) take rind's own
   narrow s2n-bignum routines rather than verified-garbage's only when that
   first core is a Cortex-A72 or Cortex-A76 and every CPU sysfs lists names
   the same part; a mixed chip, or one whose sysfs cannot be read, keeps
-  verified-garbage's. That check reads sysfs once, on the first P-256 key
-  generation, ECDH, or signing, and no other detection opens a file. On those
-  two cores, a process whose seccomp filter kills or traps on `openat` must run
-  one such operation, such as generating a key, before it installs the filter.
+  verified-garbage's. The first P-256 ECDH or public key derivation checks
+  sysfs and caches the result. This includes agreement and ECDSA key
+  generation or loading, ECDSA signing, MLKEM768-P256 encapsulation, and
+  HPKE setup with P-256 DHKEM or MLKEM768-P256. Verification and public
+  key parsing in rind itself leave that check untouched. On Cortex-A72 and
+  Cortex-A76, before installing a seccomp filter that kills or traps on
+  `openat`, generate a P-256 key in rind.
 - `x86_64` runs on every x86_64 CPU. It needs a target that enables SSE2,
   as every one with an OS does; `x86_64-unknown-none` and
   `x86_64-unknown-uefi` disable it and run the portable backend. Without `aes` and `pclmulqdq`, as on
@@ -87,7 +90,9 @@ them. Builds for `x86_64` macOS are untested.
   Arrow Lake, X25519 and Ed25519 verification with a public key loaded from
   its bytes run [verified-garbage]'s AVX-512 IFMA routines re-encoded for it. With `avx512ifma`, as on Ice Lake,
   Sapphire Rapids, and AMD's Zen 4 and 5, ChaCha20-Poly1305 runs
-  [verified-garbage]'s assembly (on Zen 4 from 800 bytes sealing and 512 opening, below which aws-lc's is faster), RSA-2048 and 4096 signing and
+  [verified-garbage]'s assembly at the
+  [lengths selected by the dispatcher](ALGORITHMS.md#symmetric-cryptography).
+  RSA-2048 and 4096 signing and
   the public operation of 2048-, 3072-, and 4096-bit moduli with
   e = 65537 run [verified-garbage]'s routines, and RSA-3072 signing too,
   and aws-lc's dual AVX-512 RSAZ for the 2945- to 3008-bit and 3969- to
@@ -169,15 +174,15 @@ them. Builds for `x86_64` macOS are untested.
   more stack; ML-DSA still rebuilds its expansion on each use. Neither path
   needs a critical section. An RSA public key encodes its PKCS#1 DER at load
   there, and on every bare-metal target, ESP-IDF and the other real-time
-  OSes, and in the FIPS module. On Unix and Windows it encodes it on first
-  use into a `WaitOnce`, rind's one wait outside the FIPS module's DRBG lock:
+  OSes. On Unix and Windows it encodes it on first use into a `WaitOnce`,
+  rind's one wait:
   a use racing another thread's encoding spins until it is done.
 
 - An RSA public key encodes its PKCS#1 DER on first use, into a `WaitOnce`,
   on Unix and Windows targets with `std` and compare-and-swap: a use racing
-  another thread's encoding spins until it is done, rind's one wait outside
-  the FIPS module's DRBG lock. On bare-metal targets, ESP-IDF, QNX and the
-  other real-time OSes, and in the FIPS module, it encodes it at load.
+  another thread's encoding spins until it is done, rind's one wait. On
+  bare-metal targets, ESP-IDF, QNX and the other real-time OSes, it encodes
+  it at load.
 - Builds with `-Z cf-protection=branch` or `-Z branch-protection=bti`, both
   unstable, are unsupported: rind calls aws-lc's x86_64 and aarch64 routines
   through function pointers, and their text, as rind imports it, holds no
@@ -193,13 +198,10 @@ them. Builds for `x86_64` macOS are untested.
   rind-dimpl prefer ChaCha20-Poly1305. Stable Rust shows a build script an
   ARM target's version only in its triple, so `arm-unknown-linux-gnueabihf`
   runs the portable backend even when built for a newer core. CI tests it on
-  32-bit `x86` (`i686`), and under qemu on big-endian `s390x`, on `riscv64gc`
-  (scalar only: rind uses neither the vector nor the scalar crypto
-  extensions), on `loongarch64`, on `arm-unknown-linux-gnueabi` and
-  `arm-unknown-linux-gnueabihf` on qemu's ARMv6 core (the ARM1176 of the
-  Raspberry Pi 1 and Zero), on `arm-linux-androideabi`, which Rust builds for
-  ARMv5TE, on `powerpc64le` and big-endian `powerpc64` and `powerpc` Linux,
-  and on `x86_64`,
+  32-bit `x86` (`i686`, on Windows and Android), and under qemu on big-endian
+  `s390x`, on `riscv64gc` (scalar only: rind uses neither the vector nor the
+  scalar crypto extensions), on big-endian 32-bit `powerpc` Linux, on
+  `arm-linux-androideabi`, which Rust builds for ARMv5TE, and on `x86_64`,
   where `--cfg rind_portable` forces it. `just ci --all`, nightly, also compiles the
   library for `wasm32-wasip2` and `wasm32-unknown-unknown` (its `cross`
   task), and every published adapter for both, with rind-rustls's and
@@ -270,8 +272,7 @@ them. Builds for `x86_64` macOS are untested.
   digest API from a task that can block on the SDK lock, outside critical
   sections and interrupt handlers.
   Active digests save their state between calls so they can share the
-  engine with mbedTLS. rind's HMAC and HKDF and the FIPS module keep their
-  software paths. Every SHA-512 hash through `rind::digest`, or through an
+  engine with mbedTLS. rind's HMAC and HKDF keep their software paths. Every SHA-512 hash through `rind::digest`, or through an
   adapter built on it, uses the peripheral with the same task-only
   restriction: that includes OPAQUE's Ristretto255 transcript, P-521
   signing in `rind-aws-lc-rs` and multipart P-521 signing in
@@ -303,11 +304,10 @@ rind-aws-lc-rs as it is, though aws-lc-rs needs `std`; CI builds all three
 for `x86_64-unknown-none`. Without an OS:
 
 - rind draws random bytes from [getrandom], which has no source there until
-  the caller supplies one: pass `--cfg getrandom_backend="custom"` to every
-  crate, through `RUSTFLAGS` or the target's `rustflags` in
-  `.cargo/config.toml` rather than `cargo rustc`, and define
-  `__getrandom_v03_custom` in the application, as getrandom's documentation
-  says.
+  the caller supplies one through its custom backend, as the README's
+  [Supplying randomness](README.md#supplying-randomness) shows. Pass the cfg
+  through `RUSTFLAGS` or the target's `rustflags` in `.cargo/config.toml`
+  rather than `cargo rustc`, so it reaches every crate.
 - The x86_64 backend, which a target needs SSE2 for (`x86_64-unknown-none`
   runs the portable one), reads `cpuid` and XCR0 itself, as `std` does, so it
   takes a vector path only where the CPU has it and XCR0 says its registers
@@ -341,14 +341,6 @@ for `x86_64-unknown-none`. Without an OS:
 - `RIND_CPU_DISABLE_*` does nothing, and `rind::cpu::Dit::hold()` holds
   nothing, since there are no threads to count guards per: on aarch64 each
   call sets DIT itself where the target enables `+dit`.
-
-[rind-fips](rind-fips/README.md)'s FIPS 140-3 module builds only for glibc
-Linux on `x86_64` and `aarch64`, and runs only the fastest paths there: on
-`x86_64` it requires `aes`, `pclmulqdq`, `ssse3`, `sse4.1`, `popcnt`,
-`movbe`, `avx`, `avx2`, `bmi1`, `bmi2`, and `adx`, as on Broadwell, Zen, and
-later cores, and on `aarch64` the crypto extension. It refuses to load on a
-CPU without them, naming the first missing, so each path it can take gets its
-own ACVP run ([rind-acvp](rind-acvp/README.md)) and no other path is in it.
 
 rind's secret-dependent code divides no secret and does no floating-point
 arithmetic on any architecture, as `admin/ct-vartime` checks, but it multiplies
@@ -448,6 +440,29 @@ this one faster there, so the cores below keep their exposure:
   ([Cortex-M4 TRM] Table 3-1).
 - `x86_64` and 32-bit `x86`: VIA's Nano 2000 series ([BearSSL ctmul]). Intel
   lists `mul` and `imul` as data-independent-time ([Intel DOIT]).
+
+On 32-bit `powerpc`, rind's Curve25519 also branches on secrets whatever the
+core, in compiled code that is not rind's: LLVM compiles curve25519-dalek
+5.1.0's table lookup (`LookupTable::select`, `window.rs`), through subtle
+2.6.1's `u16::ct_eq`, to a compare and branch on the secret window, since the
+target has no conditional move (UPSTREAM.md, "subtle's comparisons branch
+on 32-bit PowerPC"). That lookup runs in every Edwards and
+ristretto255 multiplication, fixed-base and variable-base: Ed25519 key
+derivation and signing, X25519 public-key derivation, and ristretto255's for
+FROST, OPRF and VOPRF, and ECVRF-edwards25519. Its field-element `ct_eq`
+branches the same way inside `sqrt_ratio_i`, which ristretto255's encoding and
+hash-to-group run on secret elements, such as an OPRF's input and output, and
+inside ristretto255's equality, which hash-to-group's identity check runs on
+its secret result.
+Unoptimized builds of curve25519-dalek, wherever armv7 or the portable backend
+runs it, also branch in X25519's ladder, on each scalar bit's test against
+`Option`'s niche, which `opt-level = 3` folds away, as rind's own workspace
+builds it (`Cargo.toml`).
+rind's own portable code compiles without a secret branch on `powerpc`,
+`riscv64gc`, and `s390x`, as ctgrind checks under qemu in release
+and debug builds, though only from Rust 1.95 on PowerPC, whose inline assembly
+rind's value barrier needs: before it, the barrier is `core::hint::black_box`,
+which LLVM honors only as a hint.
 
 Intel guarantees the timing of the instructions it lists as data-independent
 ([Intel DOIT]) only on two conditions:

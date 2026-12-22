@@ -19,8 +19,7 @@ env:
 
 jobs:
   # AddressSanitizer: out-of-bounds and use-after-free accesses in Rust code,
-  # rind-fips's module included (its build script passes the flag on), but
-  # not in assembly, which `low::guard_pages` bounds instead.
+  # but not in assembly, which `low::guard_pages` bounds instead.
   asan:
     strategy:
       fail-fast: false
@@ -30,7 +29,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       # Rust's own ASan runtime, not the system's: Ubuntu 24.04's takes no
-      # lock across fork, so rind-fips's fork tests' children deadlock in its
+      # lock across fork, so a forked test child can deadlock in its
       # allocator. No C dependency is instrumented, since aws-lc-sys only is
       # when asked, so no second runtime is linked. `-rdynamic` exports the
       # runtime, which is linked statically into each test, to the libraries
@@ -59,31 +58,26 @@ jobs:
 
       # The explicit target keeps the -Zsanitizer setting out of build
       # scripts and proc macros. It also keeps build scripts' library
-      # directories off doctests' search path (rust-lang/cargo#8531), so
-      # rind-fips's doctests could not load its module: the doctests, usage
-      # examples whose code the other tests run, are left out.
+      # directories off doctests' search path (rust-lang/cargo#8531): the
+      # doctests, usage examples whose code the other tests run, are left
+      # out.
       - name: Tests
         run: cargo nextest run "$FIPS205" --release --target="$(rustc --print host-tuple)" --workspace --tests
 
       # The fallback paths each slower CPU runs, the Rust ones among them
-      # instrumented. rind-fips's module refuses a CPU below its baseline.
+      # instrumented.
       - name: Tests on each denied CPU tier
         run: sh/cpu-tiers.sh cargo nextest run "$FIPS205" --release --target="$(rustc --print host-tuple)" -p rind --lib
 
   # ThreadSanitizer: data races between threads, which needs the standard
   # library built with it. Miri checks the portable backend's races; this
-  # checks rind's native build and rind-fips's module, which Miri cannot
-  # run, through the tests that share keys, the DRBG, and the module's
-  # handles across threads. rind-fips's fork tests are left out: their
-  # children start threads after a multi-threaded fork, which it does not
-  # support, or fork with a raw system call, which it does not see. rind's
-  # own fork tests run, since their children start no thread.
+  # checks rind's native build, which Miri cannot run, through the tests that
+  # share keys across threads. rind's fork tests run, since their children
+  # start no thread.
   tsan:
     runs-on: ubuntu-latest
     env:
       RUSTFLAGS: -Zsanitizer=thread
-      # In the environment, not as `-Zbuild-std`, so the build of rind-fips's
-      # module, a cargo of its own, builds its standard library the same way.
       CARGO_UNSTABLE_BUILD_STD: std panic_abort
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,7 +95,4 @@ jobs:
           tool: cargo-nextest@0.9.152
 
       - name: Tests
-        run: |
-          target=$(rustc --print host-tuple)
-          cargo nextest run --release --target="$target" -p rind --lib
-          cargo nextest run --release --target="$target" -p rind-fips --tests -- --skip a_child_forked --skip a_raw_fork
+        run: cargo nextest run --release --target="$(rustc --print host-tuple)" -p rind --lib

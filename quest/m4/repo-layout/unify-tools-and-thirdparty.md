@@ -35,9 +35,9 @@ Implementation guidance:
    - Moving `thirdparty/s2n-bignum`, `admin/spec-tests`, `admin/prove*`, and updating `proofs/` / `prove.yml` changes `result_hash` and the Lean verdict key, triggering **one** full HOL Light + Lean rerun on `main` that `release-proved.sh` waits on. Schedule merging this PR away from a release window.
 6. **Update all callers:**
    - Update `justfile`, `quest.toml`, `.github/workflows/*.yml`, `.github/actions/*/action.yml`, `flake.nix` (`ct-qemu-plugin.c`, comments/hooks), `CONTRIBUTING.md`, `AGENTS.md`, `REVIEW.md`, and `docs/`.
-7. **Validation:** run `just ci --all`, `shellcheck` across all `tools/**/*.sh` and `sh/fuzz-seed.sh`, scoped `pytest` suites, `tools/ci/test-dispatch.sh`, `tools/ci/test-release-attestation.sh`, `tools/ci/test-semver.sh`, `tools/prove/prove quotes`, `tools/prove/prove bytes` (including `test-hol-axioms`), `tools/import/regenerate` fork-manifest check, `sh/fuzz-seed.sh` smoke check, and `cargo nextest run -p rind-acvp -p rind-aws-lc-rs`.
+7. **Validation:** run `just ci --all`, `shellcheck` across all `tools/**/*.sh` and `sh/fuzz-seed.sh`, scoped `pytest` suites, `tools/ci/test-dispatch.sh`, `tools/ci/test-release-attestation.sh`, `tools/ci/test-semver.sh`, `tools/prove/prove quotes`, `tools/prove/prove bytes` (including `test-hol-axioms`), `tools/import/regenerate` fork-manifest check, `sh/fuzz-seed.sh` smoke check, and `cargo nextest run -p rind-aws-lc-rs`.
 
 ## Required
 
-- [Group workspace crates into adapters/, bindings/, fips/, and tools/crates/](/quest/m4/repo-layout/group-workspace-crates.md) - removes non-proof workspace crates and fixtures from `admin/` and finishes `m0/dev-speed` (`rind-tests`/`rind-oracles`) first
+- [Group workspace crates into adapters/, bindings/, and tools/crates/](/quest/m4/repo-layout/group-workspace-crates.md) - removes non-proof workspace crates and fixtures from `admin/` and finishes `m0/dev-speed` (`rind-tests`/`rind-oracles`) first
 - [Consolidate non-proof documentation into docs/ and preserve published brand and prompt URLs](/quest/m4/repo-layout/docs-and-brand.md) - establishes `docs/` before moving the 3 proof-coupled docs alongside the proof-key updates

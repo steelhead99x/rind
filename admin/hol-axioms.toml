@@ -1489,3 +1489,115 @@ hol = "real_le"
 type = "real->real->bool"
 lean = "({0} ≤ {1})"
 why = "`<=` on reals"
+
+[[vocab]]
+hol = "num_coprime"
+type = "num#num->bool"
+curry = true
+lean = "(Nat.Coprime {0} {1})"
+why = "both definitions express that the gcd is one"
+
+[[vocab]]
+hol = "num_mod"
+type = "num->num->num->bool"
+lean = "(Nat.ModEq {0})"
+why = "congruence is equality of natural-number remainders"
+
+[[vocab]]
+hol = "=="
+type = "num->num->(num->num->bool)->bool"
+lean = "({2} {0} {1})"
+why = "HOL Light's infix application for congruences passes both values to the relation"
+
+[[vocab]]
+hol = "ODD"
+type = "num->bool"
+lean = "({0} % 2 = 1)"
+why = "a natural number is odd exactly when its remainder modulo two is one"
+
+[[vocab]]
+hol = "inverse_mod"
+type = "num->num->num"
+lean = "(rind.spec.holInverseMod {0} {1})"
+import = "Rind.HolInverseMod"
+why = "the same conditional and Hilbert choice among numbers whose product is congruent to the gcd"
+
+[[vocab]]
+hol = "num_divides"
+type = "num->num->bool"
+lean = "({0} ∣ {1})"
+why = "divisibility of natural numbers"
+
+[[vocab]]
+shape = "(group_inv p256_group ?0)"
+type = "(int#int)option"
+lean = "(rind.spec.p256Neg {0})"
+why = "HOL Light EC/nistp256.ml defines the group on the curve, whose operations Rind.Spec restates"
+import = "Rind.Spec"
+
+[[vocab]]
+shape = "(group_inv p384_group ?0)"
+type = "(int#int)option"
+lean = "(rind.spec.p384Neg {0})"
+why = "HOL Light EC/nistp384.ml defines the group on the curve, whose operations Rind.Nist restates"
+import = "Rind.Nist"
+
+[[vocab]]
+hol = "="
+type = "bool->bool->bool"
+lean = "({0} ↔ {1})"
+why = "equality between propositions is logical equivalence"
+
+[[vocab]]
+shape = "(paired (modular_encode (, 256 p_25519)) ?0)"
+type = "num#num"
+lean = "(rind.spec.edModEncodePair {0})"
+import = "Rind.Ed25519"
+why = "`modular_encode (256, p_25519) x` is `num_of_int (x rem &p_25519)`, whose remainder is in [0, p) and so below 2^256; `edModEncodePair` in `Rind/Ed25519.lean` takes it of each coordinate with Lean's nonnegative `%`"
+
+[[vocab]]
+hol = "="
+type = "num#num->num#num->bool"
+lean = "({0} = {1})"
+why = "equality of both natural-number coordinates in order"
+
+[[vocab]]
+shape = "(group_pow edwards25519_group ?0 ?1)"
+type = "int#int"
+lean = "(rind.spec.edPow {0} {1})"
+import = "Rind.Ed25519"
+why = "`edPow` in `Rind/Ed25519.lean` transliterates `group_pow`: the identity `(0, 1)` at 0, and `group_mul edwards25519_group`, which `EDWARDS25519_GROUP` shows is `edwards_add` (`edMul`), of the point and the previous power"
+
+[[vocab]]
+hol = "E_25519"
+type = "int#int"
+lean = "rind.spec.edB"
+import = "Rind.Ed25519"
+why = "`edB` in `Rind/Ed25519.lean` is the numerals of `E_25519`'s definition in s2n-bignum's `EC/edwards25519.ml`"
+
+[[vocab]]
+shape = "(jacobi (, ?0 p_25519))"
+type = "int"
+lean = "(jacobiSym (({0} : Nat) : Int) rind.spec.p25519)"
+import = "Mathlib.NumberTheory.LegendreSymbol.JacobiSymbol"
+why = "HOL Light's `JACOBI_PRIME` gives `jacobi (a, p)` for a prime p as 0 when p divides a, 1 when a is a square mod p, and -1 otherwise, which is Mathlib's `legendreSym p a` and so its `jacobiSym a p` (`jacobiSym_eq_legendreSym`) for the prime p_25519 (`PRIME_P25519`)"
+
+[[vocab]]
+hol = "EVEN"
+type = "num->bool"
+lean = "(Even {0})"
+why = "both say the number is twice another"
+
+[[vocab]]
+shape = "(IN ?0 (group_carrier p521_group))"
+type = "bool"
+lean = "(rind.spec.p521OnCurve {0})"
+import = "Rind.Nist"
+why = "HOL Light's `P521_GROUP` proves `group_carrier p521_group` is `weierstrass_curve` over the integers mod the curve's prime with its `a` and `b`, which `nist.OnCurve` in `Rind/Spec.lean` transliterates"
+
+[[vocab]]
+shape = "(group_pow p521_group ?0 ?1)"
+type = "(int#int)option"
+lean = "(rind.spec.p521Pow {0} {1})"
+import = "Rind.Nist"
+why = "`group_pow` multiplies `group_id` by the point n times, as `nist.pow` does with `nist.add`, the group law `P521_GROUP` gives, from `none`, which `P521_GROUP` shows is `group_id p521_group`"

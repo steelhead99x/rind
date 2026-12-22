@@ -13,7 +13,7 @@ Decided 2026-12-07 (maintainer, `/quest-plan`): ✅ expand the calibrated automa
   2. Heap-scratch deallocation boundaries (such as `aead::Key`'s `LazyVgKey::wipe` and `kem::DecapsulationKey` -> `DecapKey::free_decoded`, modeling `dealloc` as an external contract whose precondition requires the freed `[ptr .. ptr + size]` buffer to be zeroed before calling `__rust_dealloc`).
   3. Unrolled vector zeroing loops and remaining drop shapes emitted across RSA, ECDSA, P-256/P-384/P-521, ML-DSA, SLH-DSA, HPKE, Argon2, and HKDF keys, cosimulating any added instructions in `admin/prove vg`.
 - **Shared manifest with `rind/tests/zeroing.rs`:** Drive the target list from one shared manifest or check `rind/tests/zeroing.rs` against the `admin/prove` drop-proof manifest so adding a new secret key type to `zeroing.rs` fails CI unless its binary `drop_in_place::<T>` zeroization proof is also registered.
-- **Update TCB ledger:** Update `proofs/README.md` to note that `drop_in_place::<T>` zeroization of every secret key type is machine-checked on release ELF binaries on x86_64 and aarch64 rather than trusted to dynamic tests alone. (`rind-fips` is archived off `main` by [retire-fips](/quest/m0/slim-down/retire-fips.md).)
+- **Update TCB ledger:** Update `proofs/README.md` to note that `drop_in_place::<T>` zeroization of every secret key type is machine-checked on release ELF binaries on x86_64 and aarch64 rather than trusted to dynamic tests alone. (`rind-fips` is archived off `main` at the `archive/fips` tag.)
 
 ## Required
 

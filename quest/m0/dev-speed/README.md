@@ -2,9 +2,9 @@
 
 ## Goal
 
-After every child quest merges, verify and record the end-to-end before-and-after CPU time, wall time, and peak RSS across `just check`, `just ci`, and both merge-queue jobs (`Queue build / Build` on x86_64 and `Queue build / Build aarch64 Linux`), targeting ~10x less compile/check CPU and ~7x lower peak `rustc` RSS (~2-3s / ~0.35 GiB local check, ~15-20s / ~0.5 GiB local `just ci`, and ~12-18s merge-queue builds) with zero loss of test, lint, FIPS, or proof coverage. Only if measured `mid/` or `high/` edits still miss the ~2-3s local target after `rind-low` and the non-split quests land, plan follow-ups for splitting `mid`/`high` into family crates or packing `naked_asm!(.byte ...)` into pre-assembled objects.
+After every child quest merges, verify and record the end-to-end before-and-after CPU time, wall time, and peak RSS across `just check`, `just ci`, and both merge-queue jobs (`Queue build / Build` on x86_64 and `Queue build / Build aarch64 Linux`), targeting ~10x less compile/check CPU and ~7x lower peak `rustc` RSS (~2-3s / ~0.35 GiB local check, ~15-20s / ~0.5 GiB local `just ci`, and ~12-18s merge-queue builds) with zero loss of test, lint, or proof coverage. Only if measured `mid/` or `high/` edits still miss the ~2-3s local target after `rind-low` and the non-split quests land, plan follow-ups for splitting `mid`/`high` into family crates or packing `naked_asm!(.byte ...)` into pre-assembled objects.
 
-Non-goals: duplicating `quest.toml` task caching (quest-task-cache), ARM64 `mbx` remote cache rollout ([queue-mbx-remote-cache](/quest/m1/queue-mbx-remote-cache.md)), or release-gate sharding ([release-checks-speed](/quest/m1/release-checks-speed.md)); changing `rind`'s public crate API; weakening constant-time, FIPS, or formal proof checks.
+Non-goals: duplicating `quest.toml` task caching (quest-task-cache), ARM64 `mbx` remote cache rollout ([queue-mbx-remote-cache](/quest/m1/queue-mbx-remote-cache.md)), or release-gate sharding ([release-checks-speed](/quest/m1/release-checks-speed.md)); changing `rind`'s public crate API; weakening constant-time or formal proof checks.
 
 ## Plan
 
@@ -13,7 +13,6 @@ Non-goals: duplicating `quest.toml` task caching (quest-task-cache), ARM64 `mbx`
 - `rind --lib` (`clippy-driver`, `test-fast` `opt=1`): 5.62s wall, 13.02s CPU, 1.10 GiB peak RSS.
 - `rind --lib --test` (`clippy-driver`, `test-fast` `opt=1`): 18.29s wall, 61.08s CPU, 2.51 GiB peak RSS.
 - Running all 1,148 `rind` tests (`nextest`, no build): 3.46s wall, 52.14s CPU sum.
-- `rind-fips-module` (`rind-fips/build.rs`, `opt=3, lto=fat, cgu=1`): 26.02s single-threaded wall, 23.64s CPU, 0.86 GiB peak RSS, 0 `mbx` hits.
 - `admin/binary-size` (1 tree): 37.68s wall, 46.26s CPU, 0.84 GiB peak RSS (~75s with `--base`).
 - `cargo semver-checks -p rind`: 15.42s wall, 14.23s CPU, 0.72 GiB peak RSS.
 - `cargo test -p rind --doc` / `cargo doc -p rind --no-deps`: 12.02s (0.51 GiB) / 7.91s (0.71 GiB).

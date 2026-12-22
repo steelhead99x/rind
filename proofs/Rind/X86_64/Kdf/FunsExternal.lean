@@ -16,6 +16,14 @@ def high.digest.Digest.Insts.CoreCloneClone.clone (d : high.digest.Digest) :
     Result high.digest.Digest :=
   ok d
 
+-- BEGIN aead (requires the target's HPKE translation, which needs its AEAD model)
+/-- Wiping a value, which no proof observes: the translation ignores drops.
+HPKE's `Exporter` drops through it, under this translation's own copy of the
+`Zeroable` trait. -/
+opaque low.generic.zeroise.zeroise_value {T : Type} (ZeroableInst : low.generic.zeroise.Zeroable T) :
+  T → Result T
+-- END aead
+
 -- BEGIN vg (x86_64 and portable only: aarch64 translates `mid::pbkdf2_vg`)
 /-! PBKDF2 on pyca/verified-garbage's routine (`mid::pbkdf2_vg`), which no CPU
 of this target runs, left opaque. -/

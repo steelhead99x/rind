@@ -14,7 +14,8 @@ the translation runs. The memory's `MaybeUninit` reservations and raw-pointer
 reads become a count of set blocks per lane and a function from lane and
 column to contents. Each assertion fails the model as it panics the Rust, so
 a traversal that succeeds met every assertion `compress`, `block`, and `push`
-make. The compression G and the seed hash H' never panic, and their values
+make. `prefetch` only hints at a read, so it is a no-op. The compression G
+and the seed hash H' never panic, and their values
 are opaque: no theorem here depends on a block's contents. That G never
 panics is assumed, not quoted: each target's `Argon2Kernel::compress` is
 opaque. The quote opens with all of `argon2id`, which `traversal_spec`
@@ -140,6 +141,12 @@ pub(crate) struct Argon2Memory {
         // SAFETY: the block lies in the lane's reservation, since `set`
         // counts no further than `lane_len`, and is set.
         unsafe { &*self.lanes[lane].as_ptr().add(column) }
+    }
+
+    pub(crate) fn prefetch(&self, g: Argon2Kernel, (lane, column): (u32, usize)) {
+        if let Some(lane) = self.lanes.get(lane as usize) {
+            g.prefetch(lane.as_ptr().wrapping_add(column));
+        }
     }
 
     pub(crate) fn compress(
@@ -268,6 +275,11 @@ def low.generic.argon2.Argon2Memory.block (memory : Argon2Memory) (lane column :
   let set ← memory.count lane
   massert (column < set)
   ok (memory.blocks lane.val column.val)
+
+/-- A prefetch hint, which changes nothing the traversal reads. -/
+def low.generic.argon2.Argon2Memory.prefetch (_memory : Argon2Memory) (_g : low.Argon2Kernel)
+    (_reference : U32 × Usize) : Result Unit :=
+  ok ()
 
 def low.generic.argon2.Argon2Memory.compress (memory : Argon2Memory) (g : low.Argon2Kernel)
     (destination reference : Usize × Usize) : Result Argon2Memory := do

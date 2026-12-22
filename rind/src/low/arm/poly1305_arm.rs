@@ -276,6 +276,9 @@ pub(crate) struct Poly1305Neon {
     key: [u8; 16],
 }
 
+// All zeroes is a valid state: integers only.
+impl crate::low::Zeroable for Poly1305Neon {}
+
 impl Poly1305Neon {
     #[expect(
         clippy::indexing_slicing,

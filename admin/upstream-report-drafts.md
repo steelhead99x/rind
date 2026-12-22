@@ -16,7 +16,6 @@ Every `UPSTREAM.md` entry, in its order.
 | blind-rsa-signatures (fork's bug fix) | posted | [jedisct1/rust-blind-rsa-signatures#19](https://github.com/jedisct1/rust-blind-rsa-signatures/issues/19) (2026-12-09) | - |
 | elliptic-curve (fork offer) | not drafted | added by kixel-ai/rind#1298: the `coeff` calls in `Weierstrass/Generic.lean` and `Weierstrass/Iso.lean` that Mathlib v4.36 broke; recheck upstream's newest revision on Mathlib v4.36 before drafting | 2 |
 | Charon and Aeneas (fork's bug fixes) | posted | [AeneasVerif/charon#1720](https://github.com/AeneasVerif/charon/issues/1720) and [AeneasVerif/aeneas#1644](https://github.com/AeneasVerif/aeneas/issues/1644) (2026-12-10) | - |
-| rust-lld cannot link ELFv1 | not posted | Rust's LLM policy bans LLM-written issues; reproduces on Rust 1.100.1 and the 2026-12-09 nightly. Since 1.92 (rust-lang/rust#147626) every `*-linux-gnu` cross target links with rust-lld | - |
 | lld links BSS-PLT objects into a crashing ppc32 binary | not posted | reproduced on LLD 23.1.7 (2026-12-09); LLVM's AI policy needs the poster's own words, and the maintainer declined | - |
 | Build scripts cannot see ARM's v7 target feature | existing report | rust-lang/rust#150246, the tracking issue for `arm_target_feature` (open); now linked from the entry | - |
 | Rust 1.90's assembler cannot read verified-garbage's .base64 | not a bug | rind's MSRV choice, as the entry says | - |
@@ -44,13 +43,11 @@ Every `UPSTREAM.md` entry, in its order.
 | Mathlib's cache unpacks a copy into each checkout | feature request, not posted | as the entry says | - |
 | cross's i686 Android image cannot run its binaries natively | posted | [cross-rs/cross#1826](https://github.com/cross-rs/cross/issues/1826) (2026-12-09): cross's seccomp profile names no architectures | - |
 | LeakSanitizer deadlocks under Intel SDE | no public tracker | as the entry says | - |
-| Intel SDE aborts Go's acvptool | no public tracker | as the entry says | - |
 | aws-lc cannot deny 32-bit ARM features at run time | feature request, not posted | `main` d313cb9c's `cpu_arm_linux.c` last changed 2026-05-22 and reads no environment variable; #3792 (2026-11-20) fixed the override parsing for x86, aarch64 and ppc64le only; no existing report | - |
 | aws-lc-sys targets the SDK's iOS version | existing report | rust-lang/rust#136113: the cause is cc-rs's default | - |
 | curve25519-dalek cannot compile without SSE | existing report | dalek-cryptography/curve25519-dalek#601, open since 2023-11-15 | - |
 | nixpkgs' Lean cannot read Mathlib's cache | not posted | reproduced 2026-12-02; nixpkgs' policy bans LLM-written issues | - |
 | release-plz does not report the uploaded crate digest | feature request, not posted | as the entry says | - |
-| acvptool sends ML-DSA's externalMu for the external interface | not a bug | NIST's prompt files leave `externalMu` off external groups; only the combined file `admin/sync-acvp` copies adds `false` | - |
 | Dependabot's Cargo lockfile updates skip its cooldown | existing report (half) | dependabot/dependabot-core#16428 (open) covers declared `[workspace.dependencies]` crates only; #16936 (open) reworks Cargo lockfile resolution and may change it | 2 |
 | Some GitHub arm64 runners lack AArch32 | not rerun | no report in actions/runner-images or partner-runner-images; needs drawing such a runner | 3 |
 | Ubuntu's AppArmor denies Intel SDE's sandbox | not a bug | Ubuntu's intended hardening of unprivileged user namespaces | - |
@@ -166,7 +163,7 @@ Offers of fork changes to kixel-ai/rind (three when written; the Zen 5 cache off
 
 ##### Zen 5 AES-GCM cache (withdrawn)
 
-Withdrawn: the fork no longer has this change. The sync with kixel-ai/rind 308677eb ([steelhead99x/rind#481](https://github.com/steelhead99x/rind/pull/481)) dropped it in favor of upstream's `LazyVgKey`. That `LazyVgKey` is infallible, and upstream's `proofs/Rind/X86_64/VgAesGcmModel.lean` quotes it and proves it: the fallible form changes `get` to return an `Option`, which that proof does not cover. Like upstream, the fork now aborts if this allocation fails. The draft below is kept as a record of what was offered.
+Withdrawn: the fork no longer has this change. The sync with kixel-ai/rind 308677eb ([steelhead99x/rind#481](https://github.com/steelhead99x/rind/pull/481)) dropped it in favor of upstream's `LazyVgKey`. That `LazyVgKey` is infallible, and upstream's `proofs/Rind/X86_64/VgAesGcmModel.lean` quotes it and proves it: the fallible form changes `get` to return an `Option`, which that proof does not cover. Like upstream, the fork now aborts if this allocation fails. The draft below is kept as a record of what was offered. [steelhead99x/rind#487](https://github.com/steelhead99x/rind/pull/487) restored it, and extended `VgAesGcmModel.lean` to the failed cell, with an `Option` from `get`. The offer stays withdrawn until the maintainer decides to make it again.
 
 Title: aes-gcm: the Zen 5 key cache aborts when it cannot allocate; the fork falls back to BoringSSL's kernel
 

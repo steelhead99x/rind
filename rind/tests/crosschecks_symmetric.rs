@@ -1011,7 +1011,7 @@ mod aead {
     use rind::Error;
     use rind::aead::{
         AES_128_GCM, AES_192_GCM, AES_256_GCM, Algorithm, CHACHA20_POLY1305, Key, Nonce,
-        RandomizedNonceKey, gcm,
+        RandomizedNonceKey, Sealer, gcm,
     };
     use rind::cipher::{AES_128, AES_192, AES_256};
 
@@ -1341,6 +1341,105 @@ mod aead {
             } else {
                 prop_assert_eq!(result, Ok(msg));
             }
+        }
+    }
+
+    /// Each algorithm with aws-lc-rs's and RustCrypto's.
+    const SEALERS: [(&Algorithm, &theirs::Algorithm, Independent); 4] = [
+        (&AES_128_GCM, &theirs::AES_128_GCM, rustcrypto_aes_gcm),
+        (&AES_192_GCM, &theirs::AES_192_GCM, rustcrypto_aes_gcm),
+        (&AES_256_GCM, &theirs::AES_256_GCM, rustcrypto_aes_gcm),
+        (
+            &CHACHA20_POLY1305,
+            &theirs::CHACHA20_POLY1305,
+            seal::<ChaCha20Poly1305>,
+        ),
+    ];
+
+    /// Seals `msg` through a `Sealer`, in the pieces `cuts` (offsets into it,
+    /// in any order, repeats making empty pieces) split it into, then checks
+    /// that aws-lc-rs's and RustCrypto's one-shot seals match, and that the
+    /// one-shot open opens it.
+    fn check_sealer(
+        (ours, theirs, independent): (&'static Algorithm, &'static theirs::Algorithm, Independent),
+        key: &[u8],
+        nonce: [u8; 12],
+        aad: &[u8],
+        msg: &[u8],
+        cuts: &[usize],
+    ) -> Result<(), TestCaseError> {
+        let key = &key[..ours.key_len()];
+        let ours = Key::new(ours, key).unwrap();
+        let mut cuts = cuts.to_vec();
+        cuts.sort_unstable();
+        let mut sealed = msg.to_vec();
+        let mut sealer = Sealer::new(&ours, Nonce::assume_unique_for_key(nonce), aad).unwrap();
+        let mut start = 0;
+        for &cut in cuts.iter().chain(&[msg.len()]) {
+            sealer.update(&mut sealed[start..cut]).unwrap();
+            start = cut;
+        }
+        sealed.extend_from_slice(sealer.finish().as_ref());
+
+        let mut theirs_sealed = msg.to_vec();
+        theirs::LessSafeKey::new(theirs::UnboundKey::new(theirs, key).unwrap())
+            .seal_in_place_append_tag(
+                theirs::Nonce::assume_unique_for_key(nonce),
+                theirs::Aad::from(aad),
+                &mut theirs_sealed,
+            )
+            .unwrap();
+        prop_assert_eq!(&sealed, &theirs_sealed, "cut at {:?}", cuts);
+        prop_assert_eq!(&sealed, &independent(key, &nonce, aad, msg));
+
+        let opened = ours
+            .open_in_place(Nonce::assume_unique_for_key(nonce), aad, &mut sealed)
+            .map(|plain| plain.to_vec());
+        prop_assert_eq!(opened, Ok(msg.to_vec()));
+        Ok(())
+    }
+
+    // An empty message, in no pieces and in empty ones, and messages cut once
+    // at each block boundary and either side of it (AES's and Poly1305's 16
+    // bytes, ChaCha20's 64, and the AES-GCM sealer's 3 KiB between GHASH
+    // passes), or cut into even pieces of each size near them.
+    #[test]
+    fn sealer_block_boundaries() {
+        let msg: Vec<u8> = (0..3200u32).map(|i| (i * 7 + 3) as u8).collect();
+        let boundaries = [16, 32, 64, 128, 3072];
+        for algorithm in SEALERS {
+            for aad in [&b""[..], b"aad", &msg[..17]] {
+                check_sealer(algorithm, &[5; 32], [3; 12], aad, &[], &[]).unwrap();
+                check_sealer(algorithm, &[5; 32], [3; 12], aad, &[], &[0, 0]).unwrap();
+            }
+            for b in boundaries {
+                for cut in [b - 1, b, b + 1] {
+                    let msg = &msg[..(b + 20).min(msg.len())];
+                    check_sealer(algorithm, &[5; 32], [3; 12], b"aad", msg, &[cut]).unwrap();
+                }
+            }
+            for piece in [1, 15, 16, 17, 63, 64, 65] {
+                let msg = &msg[..300];
+                let cuts: Vec<usize> = (piece..msg.len()).step_by(piece).collect();
+                check_sealer(algorithm, &[5; 32], [3; 12], b"aad", msg, &cuts).unwrap();
+            }
+        }
+    }
+
+    proptest! {
+        // Messages of random lengths cut at random points, repeats among
+        // them.
+        #[test]
+        fn sealer(
+            algorithm in proptest::sample::select(&SEALERS[..]),
+            key in any::<[u8; 32]>(),
+            nonce in any::<[u8; 12]>(),
+            aad in vec(any::<u8>(), 0..100),
+            msg in vec(any::<u8>(), 0..1100),
+            cuts in vec(any::<Index>(), 0..8),
+        ) {
+            let cuts: Vec<usize> = cuts.iter().map(|cut| cut.index(msg.len() + 1)).collect();
+            check_sealer(algorithm, &key, nonce, &aad, &msg, &cuts)?;
         }
     }
 }

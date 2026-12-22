@@ -53,8 +53,7 @@ impl Salt {
 
     /// Extracts a pseudorandom key from `secret` (HKDF-Extract).
     ///
-    /// Never fails in rind. It returns a `Result` because rind-fips, whose API
-    /// is rind's, refuses an empty salt, which FIPS 140-3 does not approve.
+    /// Never fails.
     pub fn extract(&self, secret: &[u8]) -> Result<Prk, Error> {
         let _entry = Entry::new_secret();
         let prk = hmac::sign(&self.0, secret);
@@ -85,9 +84,8 @@ impl Prk {
 
     /// Derives the key `len` names for the concatenation of `info` (HKDF-Expand).
     ///
-    /// Never fails in rind, as every key is far shorter than HKDF-Expand's
-    /// 255 hash outputs. It returns a `Result` because rind-fips, whose API
-    /// is rind's, refuses an empty `info`, which FIPS 140-3 does not approve.
+    /// Never fails, as every key is far shorter than HKDF-Expand's 255 hash
+    /// outputs.
     pub fn expand<'a, L: KeyType>(
         &'a self,
         info: &'a [&'a [u8]],
@@ -103,8 +101,7 @@ impl Prk {
     /// Fills `out` with HKDF-Expand's output for the concatenation of `info`.
     ///
     /// Fails with [`Error::WrongLength`], leaving `out` unchanged, if `out`
-    /// is more than 255 hash outputs. rind-fips also refuses an empty `info`,
-    /// which FIPS 140-3 does not approve.
+    /// is more than 255 hash outputs.
     pub fn fill(&self, info: &[&[u8]], out: &mut [u8]) -> Result<(), Error> {
         #[expect(
             clippy::arithmetic_side_effects,

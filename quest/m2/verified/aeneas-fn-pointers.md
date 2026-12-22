@@ -14,7 +14,7 @@ The models, each quoting the Rust it models, which `admin/prove`'s `check_quote`
   - `proofs/Rind/X86_64/Dispatch.lean`: `agreement::Algorithm`'s `generate` and `load` and `Keyed`'s `Ops` (`rind/src/high/agreement.rs:20`, `:253`), and `QuicDispatch.lean`: `quic::Algorithm`'s `new` and `Masker` (`rind/src/aead/quic.rs:17`, `:100`);
   - `DigestDispatch.lean` and `DigestAlgorithm.lean`: `digest::Algorithm`'s `hash` and `start` (`rind/src/high/digest.rs:20`);
   - `HmacDispatch.lean`: `hmac::Algorithm`'s `key` and the key and tag `Ops` (`rind/src/high/hmac.rs:114`, `:430`);
-  - `AeadDispatch.lean`: `aead::Algorithm`'s `expand` and `Sealer`'s `Ops` (`rind/src/aead.rs:62`, `:245`);
+  - `AeadDispatch.lean`: `aead::Algorithm`'s `expand` and `Expanded`'s `Ops` (`rind/src/aead.rs:62`, `:245`);
   - `RsaDispatch.lean`: `rsa::VerificationAlgorithm`'s `verify`, `SigningAlgorithm`'s code, `KeyPair`'s loaders and `sign`, and the `sign::PKCS1_SHA256` and `sign::PSS_SHA256` statics (`rind/src/high/signature/rsa.rs:156`, `:226`, `:474`, `:534`, `:570`);
   - `proofs/Rind/X86_64/EcdsaDispatch.lean`, which `admin/prove` also writes for aarch64: `ecdsa::VerificationAlgorithm`'s `parse`, `SigningAlgorithm`'s code, and the ECDSA statics (`rind/src/high/signature/ecdsa.rs:301`, `:497`, `:733`).
 - Calls through `&dyn` (the same issue, whose title is that case): `proofs/Rind/Aarch64/P256Dispatch.lean` and `EcdsaDispatch.lean` model key generation's draws through `&mut dyn RandomSource` (`rind/src/mid/p256.rs:153`, `:223`), and `proofs/Rind/X86_64/P384Dispatch.lean`, on both targets, models P-384's (`rind/src/mid/p384.rs:234`).

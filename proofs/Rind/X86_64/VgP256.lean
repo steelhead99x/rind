@@ -20,7 +20,7 @@ translate, so each axiom is about the opaque wrapper, and covers every
 routine it may call, which all state the one contract. Their preconditions on
 memory hold for every call from safe Rust: a routine writes only its output
 and scratch, which the wrapper owns, so they overlap neither each other, its
-inputs, nor the stack the routine reserves; its inputs may overlap. The CPU features are the token's to prove: `P256::check` passed for it, which holds BMI2, ADX, AVX, and AVX2, and AVX-512 IFMA for the variant that takes it. A routine returns 1 or 0,
+inputs, nor the stack the routine reserves; its inputs may overlap. The CPU features are the token's to prove: `P256::check`, `check_public_key`, or `check_ecdh` passed for it, each of which holds BMI2, ADX, AVX, and AVX2, and AVX-512 IFMA for the variant that takes it. A routine returns 1 or 0,
 and the wrapper returns `some` or `true` where it returned 1. What a routine
 leaves in its scratch buffer, which the contract leaves unspecified and rind
 does not wipe, what it clears from registers, and what it may leak, are left
@@ -51,7 +51,7 @@ axiom vg_p256_public_key_spec (self : low.x86_64.p256_vg.P256) (d : Std.Array U8
       | _ => r = none ⦄
 
 /-- `vg_ecdh_p256_adx`'s and `vg_ecdh_p256_ifma`'s `exchangeContract`, the
-routines `P256::ecdh` calls on a CPU whose `check` passed, without and with
+routines `P256::ecdh` calls on a CPU whose `check_ecdh` passed, without and with
 AVX-512 IFMA:
 https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Ecdh/X86_64/VerifiedAdx.lean#L109 (`exchangeAdx_scrubbed`) and
 https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Ecdh/X86_64/VerifiedIfma.lean#L233 (`exchangeIfma_scrubbed`),

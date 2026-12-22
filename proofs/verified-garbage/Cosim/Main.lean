@@ -12,7 +12,8 @@ reads the groups of lines of VG's code that `admin/vg-bytes` wrote, each
 its kind, its text and its machine code, and writes to `cpu-out` the stream
 `admin/vg-cosim-runner.rs` reads: `cases` random cases of each instruction
 whose CPU features are all among `cpu-features` (comma-separated Rust
-`target_feature` names, which the runner's `--features` prints). With
+`target_feature` names, which the runner's `--features` prints). Straight-line
+x86_64 instructions also get a fixed set of directed cases. With
 `emulator-features`, the features of the emulator the runner also runs
 under, it writes each other instruction to `emulator-out`, and fails if the
 emulator lacks a feature it needs too, since then nothing would check it.
@@ -48,11 +49,12 @@ def main (args : List String) : IO UInt32 := do
   cpu.write (header archByte stateLen)
   if let some h := emuH then h.write (header archByte stateLen)
   let mut errors : Array String := #[]
+  let mut skipped := 0
   let mut counts := (0, 0, 0, 0)
   let mut missing : Std.HashMap String Nat := {}
   let mut rng : UInt64 := seed.toUInt64
   let gens ← if groups == "--rind" then
-      pure [if arch == "aarch64" then Rind.blocks n else RindX86_64.blocks n]
+      pure (if arch == "aarch64" then [Rind.blocks n] else RindX86_64.blocks n)
     else
       (← IO.FS.lines groups).toList.mapM fun line => do
         let [kind, text, hex] := line.splitOn "\t" | return pure (.error s!"bad line: {line}")
@@ -68,6 +70,8 @@ def main (args : List String) : IO UInt32 := do
     | .error e => errors := errors.push e
     | .ok bs =>
       for (b, req) in bs do
+        if arch == "x86_64" && b.kind == .insn then
+          skipped := skipped + (n + X86_64.directed.size - b.cases.size)
         let lacks := req.filter (!host.contains ·)
         if lacks.isEmpty then
           cpu.write b.encode
@@ -90,6 +94,8 @@ def main (args : List String) : IO UInt32 := do
   IO.eprintln s!"vg-cosim: {arch}: {c} instructions, {cc} cases for this CPU; \
     {e} instructions, {ec} cases for the emulator\
     {if lacking.isEmpty then "" else s!"; this CPU lacks {lacking}"}"
+  if arch == "x86_64" then
+    IO.eprintln s!"vg-cosim: skipped {skipped} directed cases on model faults"
   for e in errors do
     IO.eprintln s!"vg-cosim: {e}"
   return if errors.isEmpty then 0 else 1

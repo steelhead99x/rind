@@ -15,10 +15,8 @@ fn test_init() {
 
 #[test]
 fn test_fips() {
-    // rind-aws-lc-rs: the `fips` feature answers Ok (the AES-GCM keys that
-    // seal under a caller's nonce stay in rind, callable, with no approval
-    // claimed); without it, FIPS mode is off.
-    assert_eq!(aws_lc_rs::try_fips_mode().is_ok(), cfg!(feature = "fips"));
+    // rind-aws-lc-rs: rind has no validated FIPS module, so FIPS mode is off.
+    assert!(aws_lc_rs::try_fips_mode().is_err());
     // Re-enable with fixed test after upstream has merged RAGDOLL
     //assert!({ aws_lc_rs::try_fips_cpu_jitter_entropy().is_ok() });
 }

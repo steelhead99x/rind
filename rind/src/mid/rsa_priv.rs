@@ -62,7 +62,7 @@ impl RsaPrivateKey {
             low::ct::into_public(q.len_bits()),
         );
         let p_len = p_bits.div_ceil(8);
-        if low::ct::into_public(p.is_even() | q.is_even())
+        if low::ct::into_public(p.is_even() | q.is_even()) == 1
             || q_bits < 2
             || !(MIN_PRIVATE_MODULUS_BYTES..=MAX_PRIVATE_MODULUS_BYTES).contains(&p_len)
         {
@@ -134,7 +134,7 @@ impl RsaPrivateKey {
             & iqmp.less_than(&p)
             // Out of Montgomery form: iqmp * R * q * R^-1 = iqmp * q (mod p).
             & iqmp_mont.mont_mul(&q_p, &p, p0).equals(&p.fixed_one());
-        if !low::ct::into_public(consistent) {
+        if low::ct::into_public(consistent) != 1 {
             return Err(KeyFormatError::MismatchedRsaComponents.into());
         }
 
@@ -245,7 +245,7 @@ impl RsaPrivateKey {
     /// The result is at the modulus's width and stays secret, as a decrypted
     /// message must: a signer declassifies it.
     pub(crate) fn private_op(&self, c: &RsaPosIntModN) -> Result<RsaPosIntModN, Error> {
-        if !c.less_than(&self.public.modulus()) {
+        if c.less_than(&self.public.modulus()) != 1 {
             return Err(Error::WrongLength);
         }
 
@@ -261,7 +261,7 @@ impl RsaPrivateKey {
         // the key's components, so only a fault fails this, and the verdict
         // reveals nothing else.
         match self.public.public_op(m.clone()) {
-            Ok(c2) if low::ct::into_public(c2.equals(c)) => Ok(m),
+            Ok(c2) if low::ct::into_public(c2.equals(c)) == 1 => Ok(m),
             _ => Err(Error::Fault),
         }
     }
@@ -375,7 +375,7 @@ impl Drop for RsaPrivateKey {
     }
 }
 
-/// Whether `dp = d mod (p - 1)` and `dp * e = 1 (mod p - 1)`.
+/// 1 where `dp = d mod (p - 1)` and `dp * e = 1 (mod p - 1)`, else 0.
 ///
 /// These accept the same keys as aws-lc's `d * e = 1 (mod p - 1)` and
 /// `dp = d mod (p - 1)`, with one reduction of `d` rather than two. `p` must
@@ -386,7 +386,7 @@ fn exponents_agree(
     d: &RsaPosIntD,
     dp: &RsaPosIntModP,
     e: &RsaPosIntModP,
-) -> bool {
+) -> u64 {
     let p_1 = p.sub(&low::PosInt::one());
     let d_p = d.reduce_even(&p_1);
     let d_p_e: RsaPosIntD = low::PosInt::mul(&d_p, e);
@@ -510,7 +510,7 @@ mod tests {
                 let n: RsaPosIntModN = low::PosInt::from_bytes(&test.hex("n")).unwrap();
                 let n_1 = n.sub(&low::PosInt::one());
                 let two: RsaPosIntModN = low::PosInt::word(2);
-                assert!(c.less_than(&two) || !c.less_than(&n_1));
+                assert!(c.less_than(&two) == 1 || c.less_than(&n_1) == 0);
             }
         }
     }

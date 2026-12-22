@@ -2,6 +2,7 @@
  "schema": 1,
  "host": "jetson-orin-nano",
  "commit": "958b6dd92fbb118ac6c25df42d1c0052dd1771e1",
+ "main": "958b6dd92fbb118ac6c25df42d1c0052dd1771e1",
  "started": "2026-11-30T04:13:31+00:00",
  "cpu": {
   "model": "aarch64",
@@ -91,7 +92,9 @@
    "pmull": 1,
    "sha2": 1,
    "sha3": 0,
-   "sve2": 0
+   "sve2": 0,
+   "wide_mul": 1,
+   "p256_vg": 1
   }
  },
  "refused": {},

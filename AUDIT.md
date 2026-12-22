@@ -48,7 +48,9 @@ rind assumes an attacker who:
   reaches.
 
 rind's defenses are the rules [AGENTS.md](AGENTS.md#required) sets: hostile
-input returns an error, never a panic, and its cost is bounded by design;
+input returns an error, never a panic (which Lean proves of the entry points
+[Panic freedom](proofs/README.md#panic-freedom) lists), and its cost is
+bounded by design;
 secret-dependent code runs in constant time, with the [Argon2id addressing
 exception](SECURITY.md#what-counts); and a key type wipes its whole
 value on drop, with keyed state and heap scratch derived from a private key
@@ -69,8 +71,7 @@ Outside the model:
   Apple asks, so no instruction after it runs speculatively without DIT. On
   other aarch64 cores, where rind sets DIT too, it adds none and relies on
   the Arm architecture (Arm ARM DDI 0487 M.d, C5.1.3.3 and B1.5.6),
-  untested on hardware. The FIPS module's code keeps Apple's barrier on
-  every target, its glibc Linux cores included. `admin/dit-disasm` checks
+  untested on hardware. `admin/dit-disasm` checks
   the emitted sequence per target; benchmarks/apple-dit-barrier.md collects
   the sources.
 - A compromised toolchain, build machine, or dependency. `cargo deny`
@@ -91,8 +92,10 @@ Outside the model:
   to 0.86× aws-lc-rs's. Intel's MXCSR-dependent timing is in the model: rind
   loads `0x1FBF` around the x86_64 code that reaches an affected multiply, and
   around every call on 32-bit x86.
-- The operating system's random source, which rind trusts through
-  `getrandom`, and an attacker who reads the process's memory while it runs.
+- The random source rind trusts through `getrandom`: the operating
+  system's by default, or the one the application builds getrandom with
+  ([Supplying randomness](README.md#supplying-randomness)).
+- An attacker who reads the process's memory while it runs.
 - A caller's misuse the API permits, such as repeating a nonce it passes.
 
 ## Provenance
@@ -117,6 +120,7 @@ The pins, as `admin/audit` renders them from the files that hold them, so
 | OpenSSL | `2f4e3a5fec05` | `admin/import-openssl` | copied code |
 | HACL\* | `f557259007db` | `admin/import-hacl` | Vale's x86_64 AES-GCM and its proof excerpts |
 | pyca/verified-garbage | `7768cb5e9729` | `admin/import-vg` | copied code and the Lean ISA models its proofs rest on |
+| fiat-crypto | `67316f05d771` | `admin/import-fiat` | the NIST curves' field arithmetic on armv7 and the portable backend |
 | mlkem-native | `4d69d6b0358e` | `admin/import-mlkem-native` | aarch64 ML-KEM ciphertext compression, and the HOL Light proofs of it and of x86_64's |
 | s2n-bignum | `ff331f43baab` | `thirdparty/s2n-bignum/RIND.md` | assembly and the HOL Light proofs of it |
 | aws-lc | `c21d40da4bbe` | `admin/prove-bytes` | the routines aws-lc-verification's SHA-384/512 proofs are about |
@@ -137,8 +141,7 @@ The pins, as `admin/audit` renders them from the files that hold them, so
 | draft-ietf-hpke-pq | `6433c8fce0b8` | `admin/sync-vectors` | ML-KEM and hybrid KEM test vectors |
 | cfg-if | 1.0.5 | `Cargo.lock` | a macro for `cfg` blocks |
 | curve25519-dalek | 5.1.0 | `Cargo.lock` | X25519, Ed25519, ristretto255, and ECVRF's and FROST's edwards25519 arithmetic on armv7 and the portable backend |
-| fiat-crypto | 0.3.0 | `Cargo.lock` | the NIST curves' field arithmetic on armv7 and the portable backend |
-| getrandom | 0.4.3 | `Cargo.lock` | the operating system's random source |
+| getrandom | 0.4.3 | `Cargo.lock` | the random source: the operating system's by default |
 | libc | 0.2.191 | `Cargo.lock` | `getauxval`, for armv7's crypto extension bits |
 | libcrux-hacl-rs | 0.0.7 | `Cargo.lock` | the runtime of the HACL\* ChaCha20 setup and Poly1305 rind copied |
 | libcrux-macros | 0.0.4 | `Cargo.lock` | the loop macro in that ChaCha20 setup |
@@ -170,7 +173,8 @@ How copied code is regenerated and checked:
   differs from upstream beyond what RIND.md lists.
 - `admin/prove bytes`, in the `prove` workflow, checks that rind's release
   build of each proven routine holds the instructions its proof is about,
-  with only the differences `admin/prove-bytes` lists.
+  with only the differences `admin/prove-bytes` lists. x86_64
+  `bignum_mul_p521` runs a rewrite that `admin/prove lean` checks instead.
 - [UPSTREAM.md](UPSTREAM.md) lists every workaround for a bug in a tool or
   dependency rind does not own.
 
@@ -265,7 +269,7 @@ establishes, and what it does not:
   big-endian s390x, and 32-bit i686, failing on undefined behavior. It runs
   no assembly, and skips the slow tests `sh/miri.sh` lists.
 - **Sanitizers**, nightly in `sanitizers`: AddressSanitizer and
-  ThreadSanitizer run the native backends' tests and rind-fips's module,
+  ThreadSanitizer run the native backends' tests,
   failing on an out-of-bounds or freed access or a data race in Rust code.
 - **Coverage** (`admin/coverage`, nightly on x86_64 and aarch64 Linux,
   macOS, the portable backend, and armv7) fails on a published function no
@@ -380,8 +384,7 @@ Constant time is checked by no tool on:
 
 Functions no test runs: the nightly `coverage` workflow fails on a
 published function that no tier runs, unless `admin/coverage.allow` gives
-a reason. It allows the unpublished rind-fips and rind's FIPS code, which
-only rind-fips runs; the decryption keys' wipes that drop glue never
+a reason. It allows the decryption keys' wipes that drop glue never
 reaches; error arms for failures no test can cause; rind-rustls's ML-KEM
 constructor, which only constant evaluation runs, and its error builder for a
 rustls without `std`, which no test builds; and the ignored test helpers
@@ -389,10 +392,9 @@ rustls without `std`, which no test builds; and the ignored test helpers
 
 ## `unsafe`
 
-`unsafe` appears only in `low`, the FIPS build's DRBG handle, rind-aws-lc-rs's
-KEM keys, the Python bindings, and test code. Every block in `rind` carries
-a `SAFETY:` comment, which clippy's `undocumented_unsafe_blocks` lint
-enforces in CI.
+`unsafe` appears only in `low`, rind-aws-lc-rs's KEM keys, the Python
+bindings, and test code. Every block in `rind` carries a `SAFETY:` comment,
+which clippy's `undocumented_unsafe_blocks` lint enforces in CI.
 CI's `admin/audit check` fails when `unsafe` (outside comments and literals)
 appears in an area the table does not name, or an area it names holds none.
 `admin/audit unsafe` prints each area's current count; the table leaves the
@@ -409,14 +411,12 @@ counts out, since nearly every change to `low` moves them:
 | other `rind/src/low` files | test harnesses (`abi`, `guard_pages`, `ct_binsec`, `vartime_planted`), the `asm_call!` macro, and `Mcdt`'s MXCSR loads and `cpuid` | test code, but for the macro and `Mcdt`, which `SAFETY:` comments and `admin/ct-vartime` cover |
 | `rind/src/mid` | a test's call into aws-lc | test code |
 | `rind/src/high/opaque` | a test's read-back of a dropped key's bytes | test code, with its `SAFETY:` comment |
-| `rind/src/fips_rng.rs` | the FIPS build's DRBG handle and its test's `fork` | `SAFETY:` comments |
 | `rind/src/test.rs` | a test helper | `SAFETY:` comments |
 | `rind-aws-lc-rs/src` | `Send` and `Sync` for the KEM keys, bounded as aws-lc-rs bounds them | `SAFETY:` comments, and a compile-time check that what the keys hold is `Send` and `Sync` |
 | `rind-signature/src` | a cast that lends rind's public key, inside its key pair, as the `repr(transparent)` wrapper `VerifyingKey`, so `KeypairRef`'s `AsRef` borrows the copy the pair wipes on drop | `SAFETY:` comments, and `rind-signature/tests/it/zeroing.rs` |
 | `rind-kem/src` | a cast that lends rind's encapsulation key as its `repr(transparent)` wrapper | `SAFETY:` comment and `rind-kem/tests/it/zeroing.rs` |
 | `rind-python` | Python's buffer protocol | `SAFETY:` comments |
-| `rind-fips` | the unpublished FIPS module's C ABI | out of scope until published |
 <!-- admin/audit unsafe: end -->
 
 The rest, in each crate's `tests`, the fuzz targets, `admin`, and the
-unpublished ACVP, bench, timing, and cpuid crates, is test code or tooling.
+unpublished bench, timing, and cpuid crates, is test code or tooling.

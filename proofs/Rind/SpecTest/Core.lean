@@ -279,6 +279,10 @@ def answer (hex : List (BitVec 8) → String)
     encode (fun
       | .Ok u => u8n u
       | .Err _ => "none") (U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from sy)
+  | "U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" =>
+    encode (fun
+      | .Ok u => number u.val
+      | .Err _ => "none") (U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from sy)
   | "core.option.Option.Insts.CoreDefaultDefault.default" =>
     encode (optional u8n) (core.option.Option.Insts.CoreDefaultDefault.default U8)
   | "alloc.vec.Vec.into_boxed_slice" =>

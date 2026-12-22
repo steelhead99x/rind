@@ -10,7 +10,7 @@ use core::num::NonZeroU32;
 use super::digest::Digest;
 use super::hmac;
 use crate::Error;
-use crate::low::{Entry, Zeroable, ZeroableRef, ct, ct_equal, zeroise_value};
+use crate::low::{Entry, Zeroable, ZeroableRef, ct, ct_equal_word, zeroise_value};
 use crate::mid::pbkdf2_vg;
 
 /// A PBKDF2 algorithm, chosen by one of this module's constants.
@@ -172,7 +172,10 @@ impl Rind {
         // Block by block, so verifying needs no buffer as long as the key.
         let salted = self.salted(salt);
         let hash_len = self.0.algorithm().tag_len();
-        let mut equal = true;
+        // A word, 0 or 1, rather than a bool: PowerPC keeps a bool carried
+        // around a loop in a condition register bit, and without `isel`
+        // makes it a value with a branch.
+        let mut equal = 1u64;
         #[expect(
             clippy::arithmetic_side_effects,
             clippy::indexing_slicing,
@@ -181,14 +184,14 @@ impl Rind {
         for (index, offset) in (1..=u32::MAX).zip((0..previously_derived.len()).step_by(hash_len)) {
             let block = self.block(&salted, iterations, index);
             let len = hash_len.min(previously_derived.len() - offset);
-            equal &= ct_equal(
+            equal &= ct_equal_word(
                 &block.as_ref()[..len],
                 &previously_derived[offset..offset + len],
             );
         }
         match ct::into_public(equal) {
-            true => Ok(()),
-            false => Err(Error::BadSignature),
+            1 => Ok(()),
+            _ => Err(Error::BadSignature),
         }
     }
 

@@ -14,6 +14,7 @@ public import Rind.SpecTest.Ed25519
 public import VerifiedGarbage.Spec.MlDsa
 public import Rind.SlhDsa
 public import Rind.Xmd.Rfc
+public import Rind.Rfc6979
 @[expose] public section
 
 /-!
@@ -204,6 +205,7 @@ def mldsaMu (tr : List Byte) : List String → Except String (Option (List Byte)
 def answer (args : List String) : Except String String := do
   match args with
   | ["sha1", m] => return hex (sha1.hash (← unhex m))
+  | ["md5", m] => return hex (md5.hash (← unhex m))
   | ["sha256", m] => return hex (sha256.hash (← unhex m))
   | ["sha256-s2n", m] => return hex (sha256S2n (← unhex m))
   | ["sha384", m] => return hex (sha384B (← unhex m))
@@ -348,6 +350,16 @@ def answer (args : List String) : Except String String := do
     let C ← curveOf c
     match nist.ecdsaSignC C.p C.n C.G (beNum (← unhex d)) (beNum (← unhex k)) (beNum (← unhex e)) with
     | some (r, s) => return s!"{hex (beBytesOf C.len r)} {hex (beBytesOf C.len s)}"
+    | none => return "none"
+  | ["rfc6979", c, h, x, m] =>
+    let C ← curveOf c
+    let (H, B, len) ← hashOf h
+    let x := beNum (← unhex x)
+    if ¬(0 < x ∧ x < C.n) then return "badkey"
+    -- A candidate outside [1, q) has odds of at most 2^-32 on these curves,
+    -- so 8 tries find the nonce of any input the driver draws.
+    match rfc6979Nonce (hmac H B) len C.n x (H (← unhex m)) 8 with
+    | some k => return hex (beBytesOf C.len k)
     | none => return "none"
   | ["ecdsa-verify", c, qx, qy, m, r, s] =>
     let C ← curveOf c

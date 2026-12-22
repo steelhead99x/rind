@@ -82,10 +82,11 @@ fn fqmul(a: i32, b: i32) -> i32 {
     montgomery_reduce((a as i64).wrapping_mul(b as i64))
 }
 
-/// All ones when `a` is negative, else zero.
+/// All ones when `a` is negative, else zero, hidden so the compiler cannot
+/// turn the select it feeds into a branch on the coefficient.
 #[inline(always)]
 fn negative_mask(a: i32) -> i32 {
-    a >> 31
+    low::ct::opaque(a >> 31)
 }
 
 /// Forward NTT: coefficients bounded by `q` map to ones bounded by `9q`, in
@@ -223,7 +224,10 @@ fn decompose<const GAMMA2: i32>(a1: &mut [i32; 256], a0: &mut [i32; 256]) {
             r1 &= 15;
         } else {
             r1 = r1.wrapping_mul(11275).wrapping_add(1 << 23) >> 24;
-            r1 &= !negative_mask(43i32.wrapping_sub(r1));
+            // `r1` is known to be small here, so the compiler would read the
+            // sign of `43 - r1` as the compare `r1 > 43`, a branch where no
+            // conditional move exists; hiding `r1` keeps it a subtraction.
+            r1 &= !negative_mask(43i32.wrapping_sub(low::ct::opaque(r1)));
         }
         let mut r0 = a.wrapping_sub(r1.wrapping_mul(2 * GAMMA2));
         r0 = r0.wrapping_sub(negative_mask(((Q - 1) / 2).wrapping_sub(r0)) & Q);
@@ -369,11 +373,11 @@ fn rej_eta<const ETA: u32>(r: &mut [i32; 256], offset: usize, buf: &[u8]) -> usi
     let mut i = 0;
     while ctr < r.len() && i < buf.len() {
         let (lo, hi) = (u32::from(buf[i] & 0x0f), u32::from(buf[i] >> 4));
-        if low::ct::into_public(below(lo, bound)) {
+        if low::ct::into_public(below(lo, bound)) == 1 {
             r[ctr] = eta_map::<ETA>(lo);
             ctr += 1;
         }
-        if ctr < r.len() && low::ct::into_public(below(hi, bound)) {
+        if ctr < r.len() && low::ct::into_public(below(hi, bound)) == 1 {
             r[ctr] = eta_map::<ETA>(hi);
             ctr += 1;
         }
@@ -382,12 +386,12 @@ fn rej_eta<const ETA: u32>(r: &mut [i32; 256], offset: usize, buf: &[u8]) -> usi
     ctr
 }
 
-/// Whether `t < bound`, as a `bool`: Aeneas writes a comparison passed
-/// straight to the generic `into_public` as a `Prop`, which Lean cannot branch
-/// on. See UPSTREAM.md, "Aeneas types a comparison by its use".
+/// 1 if `t < bound`, else 0, for `t` and `bound` below 2^31, as the sign of a
+/// hidden difference: a comparison would be a branch on `t` before it is
+/// revealed, where the CPU has no conditional move.
 #[inline(always)]
-fn below(t: u32, bound: u32) -> bool {
-    t < bound
+fn below(t: u32, bound: u32) -> u32 {
+    low::ct::opaque(t.wrapping_sub(bound)) >> 31
 }
 
 /// `ETA - t`, or for `ETA = 2`, `2 - (t mod 5)`, for an accepted nibble `t`.

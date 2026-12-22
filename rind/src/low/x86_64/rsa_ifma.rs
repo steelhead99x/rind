@@ -258,13 +258,13 @@ impl IfmaCrt {
         let q = low::PosInt::<MAX_PRIME_WORDS>::from_words(q).ok()?;
         // The modulus `vg_rsa_private_precompute` takes: odd, and as many
         // words as `n_len` bytes make. It is public.
-        if n.is_even() || n.as_words()[2 * w - 1] == 0 {
+        if n.is_even() == 1 || n.as_words()[2 * w - 1] == 0 {
             return None;
         }
         // Its other requirement, revealing only the verdict, as the caller
         // has already checked it.
         let pq: low::PosInt<{ 2 * MAX_PRIME_WORDS }> = low::PosInt::mul(&p, &q);
-        if !low::ct::into_public(pq.equals(&n)) {
+        if low::ct::into_public(pq.equals(&n)) != 1 {
             return None;
         }
 

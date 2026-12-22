@@ -91,7 +91,7 @@ mod tests {
     // field arithmetic, for whichever twin this CPU picks.
     #[test]
     fn aws_lc_point_add_affine() {
-        use fiat_crypto::p256_64::{
+        use crate::low::generic::limb64::fiat_p256::{
             fiat_p256_montgomery_domain_field_element as Fe, fiat_p256_mul, fiat_p256_square,
         };
 

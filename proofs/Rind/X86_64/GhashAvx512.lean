@@ -70,9 +70,9 @@ theorem mul16_spec (H : P) (hH : Small H) (t : low.x86_64.ghash.GhashTableAvx512
     ∃ y, low.x86_64.ghash._mul16 t (ofLanes128 fun j => x j) (ofLanes128 fun j => x (4 + j))
       (ofLanes128 fun j => x (8 + j)) (ofLanes128 fun j => x (12 + j)) = ok y ∧
       toPoly y = sumPow H ((List.range 16).map (toPoly ∘ x)) := by
-  obtain ⟨s, hs, hl, hp⟩ := ht
+  obtain ⟨s, hs, -, hp⟩ := ht
   obtain ⟨i0, i1, i2, i3, a0, a4, b0, b4, c0, c4, d0, d4⟩ := imm_facts
-  simp only [low.x86_64.ghash._mul16, low.x86_64.ghash.GhashTableAvx512.powers, hs, hl, ite_true, bind_ok]
+  simp only [low.x86_64.ghash._mul16, low.x86_64.ghash.GhashTableAvx512.powers, hs, bind_ok]
   simp only [List.range_succ, List.range_zero, List.map_cons, List.map_nil, List.nil_append, List.cons_append,
     List.getElem!_cons_zero, List.getElem!_cons_succ, Nat.mul_zero, Nat.zero_add]
   simp only [broadcast512_eq, clmul512_eq, xor512_eq, ternary512_eq, ternary512q_eq, shuffle512_eq,

@@ -38,7 +38,9 @@ impl Scratch {
     }
 }
 
-/// Proof that VG's P-256 runs here, as it does on every aarch64 CPU.
+/// Proof that VG's P-256 runs here. [`Self::check`], for verification, passes
+/// on every aarch64 CPU; [`Self::check_public_key`] and [`Self::check_ecdh`]
+/// fail where [`super::cpu::narrow_p256_core`] picks rind's own routines.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct P256(());
 
@@ -48,15 +50,17 @@ impl P256 {
     }
 
     /// [`Self::check`], for the public key's derivation. A Cortex-A72 or
-    /// A76 is faster on rind's own s2n-bignum `p256_scalarmulbase`: on a Pi 5,
-    /// 37.7 against 45.3 us, and on a Pi 4, 41.3 against 44.6 us.
+    /// A76 is faster on rind's own s2n-bignum `p256_scalarmulbase`: key
+    /// generation took 22.80 against VG's 28.11 us on a Pi 5, and 41.60
+    /// against 44.32 us on a Pi 4.
     pub(crate) fn check_public_key() -> Option<Self> {
         (!super::cpu::narrow_p256_core()).then_some(Self(()))
     }
 
-    /// [`Self::check`], for ECDH, with the same exception: rind's narrow
-    /// `p256_scalarmul` takes 201 us to VG's 282 on a Pi 5, and 229 to 265 on a
-    /// Pi 4. VG's verification stays faster there, so [`Self::check`] keeps it.
+    /// [`Self::check`], for ECDH, with the same exception: ECDH on rind's
+    /// narrow `p256_scalarmul` took 125.07 us to VG's 176.33 on a Pi 5, and
+    /// 228.65 to 258.83 on a Pi 4. VG's verification stays faster there, so
+    /// [`Self::check`] keeps it.
     pub(crate) fn check_ecdh() -> Option<Self> {
         (!super::cpu::narrow_p256_core()).then_some(Self(()))
     }

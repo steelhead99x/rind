@@ -15,4 +15,4 @@ Decided 2026-12-11 (maintainer, `/quest-plan`): ✅ prove `VG.ConstantTime` in L
 
 - [Bridge VG claims directly from checked vendored theorems](/quest/m1/vg-proofs/bridge-from-checked.md) - required by child `aarch64-vg-mlkem-ct` and converts VG's x86_64 ML-KEM-768 `VgMlKem768Ct.lean` leakage axioms into zero-axiom checked theorems
 - [pyca/verified-garbage's proofs are vendored and checked by rind](/quest/m1/vg-proofs/README.md) - vendors and checks VG's Lean proof closure
-- [x86_64 ISA models are hardened via edge-case cosimulation and HOL Light cross-checking](/quest/m2/tcb/x86-isa-hardening.md) - hardens the `RindIsa/X86_64` semantics these proofs rest on
+- [Check x86_64 flag definedness against upstream HOL Light](/quest/m2/tcb/x86-flag-definedness.md) - hardens the `RindIsa/X86_64` semantics these proofs rest on

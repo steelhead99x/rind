@@ -17,13 +17,13 @@ paths = ["**/*.rs", "**/Cargo.toml", ".rustfmt.toml", ".rustfmt.unstable.toml"]
 run = "sh/dispatch.sh task format"
 
 # The host's tests of the crates a change reaches and their dependents, linted
-# by clippy as they build, and admin/test-scope.toml's [adapters] against the
-# crates depending on rind. A change to the map itself runs scope, which
-# checks it whole, so the map is no input that would rerun every crate. Its
-# paths name every member crate's directory, which selects the task, and the
-# files outside them its tests read. Quest keeps each batch's pass on this
-# host only, since it keys a pass on the CPU architecture, not on the
-# runtime-dispatched features (AVX-512, VAES, IFMA) the tests exercise.
+# by clippy as they build, and sh/select.sh's selections against the families
+# derived for the crates depending on rind. A change to the map itself runs
+# scope, which checks it whole, so the map is no input that would rerun every
+# crate. Its paths name every member crate's directory, which selects the
+# task, and the files outside them its tests read. Quest keeps each batch's
+# pass on this host only, since it keys a pass on the CPU architecture, not on
+# the runtime-dispatched features (AVX-512, VAES, IFMA) the tests exercise.
 [tests.rs]
 tier = "pr"
 workspace = "cargo"
@@ -52,16 +52,6 @@ tier = "pr"
 paths = ["admin/test-scope", "admin/test-scope.toml", "rind/tests/", "sh/select.sh"]
 cache = false
 run = "sh/dispatch.sh task scope"
-
-# The FIPS module under its cfg, its break build, and rind-acvp's offline
-# answers, on a change to the FIPS crates themselves. They read rind too, so
-# the pass is not kept; rs-extended runs them on any change to rind.
-[tests.fips]
-tier = "pr"
-os = ["linux"]
-paths = ["rind-fips/", "rind-acvp/"]
-cache = false
-run = "sh/dispatch.sh task fips"
 
 # The fixture's browser build beside every published adapter, whose
 # dependencies only that target enables. It reads every adapter, so the pass
@@ -195,6 +185,9 @@ inputs = [
   "admin/assembly-wrapper-bindings",
   "admin/check-quote-test",
   "admin/check-quote.sh",
+  "admin/dalek-closure",
+  "admin/dalek-test",
+  "admin/import-dalek",
   "admin/import-hacl",
   "admin/import-proof-quotes",
   "admin/lean-modules",
@@ -212,6 +205,8 @@ inputs = [
   "admin/prove-bytes-test",
   "admin/prove-fork-dependents",
   "admin/prove-fork-dependents-test",
+  "admin/translation-cache-test",
+  "admin/translation-cache.sh",
   "admin/upstream",
   "admin/vg-bytes",
 ]
@@ -233,7 +228,7 @@ inputs = ["admin/check-upstream-license", "admin/scan-license", "admin/upstream-
 run = "sh/dispatch.sh task license"
 
 # The rest of `rs` for the same crates, which `just ci` runs before a PR: the
-# other targets' builds, rind's feature sets, the FIPS module, the doc tests,
+# other targets' builds, rind's feature sets, the doc tests,
 # and the docs. Its ctgrind check enters another dev shell, so the flake is an
 # input.
 [tests.rs-extended]
@@ -381,6 +376,35 @@ paths = [
   "admin/esp32s3-poly1305",
 ]
 run = "sh/dispatch.sh task vartime"
+
+# The ESP32-S3's 26-bit Poly1305 for variable-time instructions, routines, and
+# branches on secrets, on both of its targets (`vartime` runs only the scan's
+# self-test, as the esp toolchain is no part of its dev shell). It builds rind
+# with the esp toolchain flake.nix pins, in `nix develop .#esp32s3`, a shell
+# other than the default, so the pass is not kept. The paths are what Xtensa
+# compiles into the scanned functions (the Poly1305 and the helpers it
+# inlines), the planted fixtures, the cfg that selects it, and the scan. A
+# change to them runs it in the merge queue; the weekly esp32s3-sha256-layout
+# workflow runs it on main, so check.yml's nightly skips it (sh/dispatch.sh).
+[tests.esp32s3-poly1305]
+tier = "pr"
+os = ["linux"]
+paths = [
+  "rind/src/low/generic/poly1305_32*.rs",
+  "rind/src/low/generic/blockwise.rs",
+  "rind/src/low/generic/hide.rs",
+  "rind/src/low/generic/mul16.rs",
+  "rind/src/low/portable/poly1305.rs",
+  "rind/src/low/vartime_planted.rs",
+  "rind/build.rs",
+  "rind/Cargo.toml",
+  "Cargo.lock",
+  "admin/esp32s3-poly1305",
+  "flake.nix",
+  "flake.lock",
+]
+cache = false
+run = "sh/dispatch.sh task esp32s3-poly1305"
 
 # pyrind's Python tests and type stubs, against its built wheel, and
 # pyrind-cryptography's, with pyjwt's and joserfc's suites. rind's own changes

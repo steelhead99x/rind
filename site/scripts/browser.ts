@@ -1,9 +1,8 @@
 // Loads each built page in headless Chrome under its Content-Security-Policy
 // and fails if the policy refuses anything, a request fails, or a copy button
-// does not put its code block, on the landing page the prompt, on the clipboard.
+// does not put its code block on the clipboard.
 import path from "node:path";
-import { cpus, libraries } from "../src/lib/benchmarks";
-import { prompt } from "../src/lib/landing";
+import { cpus, libraries, report } from "../src/lib/benchmarks";
 import { pages } from "../src/lib/pages";
 
 const dist = path.resolve("dist");
@@ -110,27 +109,116 @@ async function copies(button: string, expected: string) {
 	if (copied !== expected) throw new Error(`${button} copied ${JSON.stringify(copied)}, not ${JSON.stringify(expected)}`);
 }
 
-// Every copy button on the page, each of which must copy the code beside it,
-// and on the landing page the prompt.
-async function copiesAll(path: string) {
-	// Buttons hydrate after the page loads, so count the blocks they sit beside.
-	const blocks = (await tab.evaluate(`[...document.querySelectorAll(".code pre, .prompt pre")].map((pre, i) => {
+// Every visible copy button must copy the code beside it.
+async function copiesAll(scope = "") {
+	const blocks = (await tab.evaluate(`[...document.querySelectorAll("${scope} .code pre")].map((pre, i) => {
 		pre.parentElement.dataset.copy = i;
 		return pre.textContent;
 	})`)) as string[];
-	if (path === "/" && (blocks.length !== 1 || blocks[0] !== prompt)) {
-		throw new Error(`the landing page's one code block is not the prompt: ${JSON.stringify(blocks)}`);
+	for (const [i, text] of blocks.entries()) await copies(`${scope} [data-copy="${i}"] button`, text);
+}
+
+async function adapters() {
+	for (const name of ["ring", "aws-lc-rs", "rustls", "rcgen"]) {
+		const label = `label:has(input[name="adapter"][value="${name}"])`;
+		await tab.scrollTo(label);
+		await tab.click(label);
+		const shown = (await tab.evaluate(`[...document.querySelectorAll("fieldset section")]
+			.filter(panel => panel.offsetWidth)
+			.map(panel => [panel.querySelector("a").pathname, panel.querySelector("code[data-lang=toml]").textContent])`)) as string[][];
+		if (shown.length !== 1 || shown[0][0] !== `/from/${name}`) throw new Error(`wrong guide for ${name}`);
+		const deps = Bun.TOML.parse(shown[0][1]) as Record<string, { package?: string }>;
+		const crate = `rind-${name}`;
+		if (!(crate in deps) && deps[name]?.package !== crate) throw new Error(`missing ${crate} in Cargo.toml`);
+		await copiesAll(`fieldset section[aria-label='${name}']`);
 	}
-	for (const [i, text] of blocks.entries()) await copies(`[data-copy="${i}"] button`, text);
+}
+
+// Astro drops the island's `ssr` attribute once the controls are interactive.
+const hydrated = `new Promise((resolve, reject) => {
+	const observer = new MutationObserver(() => done());
+	const timer = setTimeout(() => {
+		observer.disconnect();
+		reject(new Error("the picker never hydrated"));
+	}, ${pageWait});
+	const done = () => {
+		if (document.querySelector("astro-island[ssr]")) return;
+		clearTimeout(timer);
+		observer.disconnect();
+		resolve(true);
+	};
+	observer.observe(document, { attributes: true, subtree: true });
+	done();
+})`;
+
+// Open the matrix on each CPU and check every displayed time and proof mark
+// against the original report, including missing measurements and OS limits.
+async function timings() {
+	await tab.evaluate(hydrated, "the comparison hydrating");
+	for (const id of ["proofs", "benchmarks"]) {
+		const link = `nav[aria-label="Main"] a[href="#${id}"]`;
+		await tab.scrollTo(link);
+		await tab.click(link);
+		if (await tab.evaluate("document.querySelector(':target')?.id") !== id) throw new Error(`no jump to ${id}`);
+	}
+	const read = (selector: string) => tab.evaluate(`Array.from(document.querySelectorAll("${selector}"), row =>
+		Array.from(row.cells, c => c.textContent.trim().replace(/\\s+/g, " ")))`) as Promise<string[][]>;
+	const compare = (row: string[], expected: string[]) => {
+		if (JSON.stringify(row) !== JSON.stringify(expected)) {
+			throw new Error(`matrix shows ${JSON.stringify(row)}, expected ${JSON.stringify(expected)}`);
+		}
+	};
+	const button = "figure figcaption button";
+	const operations = report.sections.flatMap((s) => s.operations);
+	for (const [i, host] of report.hosts.entries()) {
+		await tab.evaluate(`document.querySelectorAll("figure input[name=processor]")[${i}].click()`);
+		const families = await read("figure tr.family");
+		const timed = operations.filter((o) => o.id in host.times);
+		compare(families.map((row) => row[0]), [...new Set(timed.map((o) => o.family))]);
+		// Changing CPUs should keep comparable columns in the same place.
+		const [header] = await read("figure thead tr");
+		const visible = report.libraries.filter((l) => host.libraries.includes(l.id));
+		compare(header, ["Algorithm", ...visible.map(({ id, name }) => id === "rind" ? "Rind" : name)]);
+		// Calculate the mean independently from the product.
+		const first = timed.filter((o) => o.family === timed[0].family);
+		const [family] = families;
+		const ratios = first.flatMap((o) => {
+			const time = host.times[o.id][host.libraries.indexOf("rind")];
+			return time ? [time[2]] : [];
+		});
+		const mean = Math.pow(ratios.reduce((a, b) => a * b, 1), 1 / ratios.length);
+		compare([family[0], family[1 + host.libraries.indexOf("rind")].split(" ")[0]], [first[0].family, mean.toFixed(2) + "×"]);
+		await tab.evaluate('document.querySelector("figure tr.family button").click()');
+		if ((await read("figure tr.operation")).length !== first.length) throw new Error(`wrong ${first[0].family} rows`);
+		await tab.evaluate(`document.querySelector("${button}").click()`);
+		const rows = await read("figure tr.operation");
+		const expected = timed.map((o) => [o.label, ...host.libraries.map((id, index) => {
+			const time = host.times[o.id][index];
+			if (!time) return "–";
+			const proof = host.proofs[o.id]?.[id];
+			return time[0] + (proof === undefined ? "" : " " + report.marks[report.verified[proof].status].glyph);
+		})]);
+		if (rows.length !== expected.length) throw new Error(`${host.cpu} shows ${rows.length} of ${expected.length} rows`);
+		rows.sort();
+		expected.sort().forEach((row, index) => compare(rows[index], row));
+		await tab.evaluate(`document.querySelector("${button}").click()`);
+		if ((await read("figure tr.operation")).length) throw new Error("timings remained expanded");
+	}
 }
 
 // The benchmarks page shows the view its address links, and a pick rewrites
 // the address: only the picked CPU's view, and only the picked libraries'
 // columns, are displayed.
 async function picks(base: string) {
-	const [first, second] = cpus.filter((c) => c.kind === "host").map((c) => c.id);
+	const [first, second] = report.hosts.map((h) => h.name);
 	const shown = ["rind", "aws-lc-rs"];
 	const more = [...shown, "ring"];
+	const query = (ids: string[]) => libraries.map((l) => l.id).filter((id) => ids.includes(id)).join(",");
+	const selection = (cpu: string, ids: string[]) => {
+		const host = report.hosts.find((h) => h.name === cpu);
+		if (!host) throw new Error(`unknown benchmark host ${cpu}`);
+		return { views: [`view-${cpu}`], libs: host.libraries.filter((id) => ids.includes(id)), search: `?cpu=${cpu}&libs=${query(ids)}` };
+	};
 	for (const id of more) if (!libraries.some((l) => l.id === id)) throw new Error(`the benchmarks page has no library ${id}`);
 	const displayed = `({
 		views: [...document.querySelectorAll(".view")].filter((v) => getComputedStyle(v).display !== "none").map((v) => v.id),
@@ -144,44 +232,27 @@ async function picks(base: string) {
 			throw new Error(`the benchmarks page shows ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
 		}
 	};
-	// The island applies a linked view once it hydrates, when Astro drops its
-	// `ssr` attribute.
-	const hydrated = `new Promise((resolve, reject) => {
-		const observer = new MutationObserver(() => done());
-		const timer = setTimeout(() => {
-			observer.disconnect();
-			reject(new Error("the picker never hydrated"));
-		}, ${pageWait});
-		const done = () => {
-			if (document.querySelector("astro-island[ssr]")) return;
-			clearTimeout(timer);
-			observer.disconnect();
-			resolve(true);
-		};
-		observer.observe(document, { attributes: true, subtree: true });
-		done();
-	})`;
-	await tab.navigate(`${base}?cpu=${first}&libs=${shown.join(",")}`);
+	await tab.navigate(`${base}?cpu=${first}&libs=${query(shown)}`);
 	await tab.evaluate(hydrated, "the picker hydrating");
-	await expect({ views: [`view-${first}`], libs: shown, search: `?cpu=${first}&libs=${shown.join(",")}` });
+	await expect(selection(first, shown));
 	// Back within the page restores the controls with the address: an in-page
 	// link pushes an entry, a pick rewrites that entry, and Back returns to the
 	// earlier one.
 	await tab.evaluate(`location.hash = "times"`);
 	await tab.scrollTo(`#cpu-${second}`);
 	await tab.click(`#cpu-${second}`);
-	await expect({ views: [`view-${second}`], libs: shown, search: `?cpu=${second}&libs=${shown.join(",")}` });
+	await expect(selection(second, shown));
 	await tab.evaluate(`new Promise((resolve) => {
 		addEventListener("popstate", () => setTimeout(resolve, 100), { once: true });
 		history.back();
 	})`, "popstate after history.back()");
-	await expect({ views: [`view-${first}`], libs: shown, search: `?cpu=${first}&libs=${shown.join(",")}` });
+	await expect(selection(first, shown));
 	await tab.scrollTo(`#cpu-${second}`);
 	await tab.click(`#cpu-${second}`);
-	await expect({ views: [`view-${second}`], libs: shown, search: `?cpu=${second}&libs=${shown.join(",")}` });
+	await expect(selection(second, shown));
 	await tab.scrollTo("#lib-ring");
 	await tab.click("#lib-ring");
-	await expect({ views: [`view-${second}`], libs: more, search: `?cpu=${second}&libs=${more.join(",")}` });
+	await expect(selection(second, more));
 
 	// A gap's place picks its CPU in place, keeping the libraries.
 	const id = await tab.evaluate(
@@ -193,13 +264,13 @@ async function picks(base: string) {
 	const place = `.gaps label[for="cpu-${target.id}"]`;
 	await tab.scrollTo(place);
 	await tab.click(place);
-	await expect({ views: [`view-${target.id}`], libs: timed, search: `?cpu=${target.id}&libs=${more.join(",")}` });
+	await expect({ views: [`view-${target.id}`], libs: timed, search: `?cpu=${target.id}&libs=${query(more)}` });
 	// And from the keyboard: Enter on the place picks it again after another pick.
 	await tab.click(`#cpu-${second}`);
 	await tab.evaluate(`document.querySelector(${JSON.stringify(place)}).focus()`);
 	await tab.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
 	await tab.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-	await expect({ views: [`view-${target.id}`], libs: timed, search: `?cpu=${target.id}&libs=${more.join(",")}` });
+	await expect({ views: [`view-${target.id}`], libs: timed, search: `?cpu=${target.id}&libs=${query(more)}` });
 	const name = await tab.evaluate(`document.querySelector("#cpu-${target.id}").getAttribute("aria-label")`);
 	if (typeof name !== "string" || name.length === 0) throw new Error(`#cpu-${target.id} has no accessible name of its own`);
 
@@ -301,7 +372,10 @@ try {
 			await tab.navigate(new URL(page.path, server.url).href);
 			try {
 				// The buttons once, in the first scheme: they draw nothing a scheme changes.
-				if (scheme === "light") await copiesAll(page.path);
+				if (page.path === "/") {
+					await timings();
+					if (scheme === "light") await adapters();
+				} else if (scheme === "light") await copiesAll();
 				if (page.path === "/benchmarks") await picks(new URL(page.path, server.url).href);
 			} catch (e) {
 				if (e instanceof Stall) throw e;
@@ -326,5 +400,5 @@ if (errors.length > 0) {
 	process.exit(1);
 }
 console.log(
-	`site: ${pages.length} page(s) load in both colour schemes under their policy, each copy button copies its block, and the benchmarks page shows what its address and picks name`,
+	`site: ${pages.length} page(s) load in both colour schemes under their policy, each copy button copies its block, the homepage matches the benchmark report, and the benchmarks page shows what its address and picks name`,
 );

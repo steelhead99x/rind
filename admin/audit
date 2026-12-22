@@ -33,6 +33,7 @@ PINS = [
     ("OpenSSL", "copied code", "admin/import-openssl", REV),
     ("HACL\\*", "Vale's x86_64 AES-GCM and its proof excerpts", "admin/import-hacl", REV),
     ("pyca/verified-garbage", "copied code and the Lean ISA models its proofs rest on", "admin/import-vg", REV),
+    ("fiat-crypto", "the NIST curves' field arithmetic on armv7 and the portable backend", "admin/import-fiat", REV),
     ("mlkem-native", "aarch64 ML-KEM ciphertext compression, and the HOL Light proofs of it and of x86_64's", "admin/import-mlkem-native", REV),
     (
         "s2n-bignum",
@@ -69,8 +70,7 @@ PINS = [
 CRATES = {
     "cfg-if": "a macro for `cfg` blocks",
     "curve25519-dalek": "X25519, Ed25519, ristretto255, and ECVRF's and FROST's edwards25519 arithmetic on armv7 and the portable backend",
-    "fiat-crypto": "the NIST curves' field arithmetic on armv7 and the portable backend",
-    "getrandom": "the operating system's random source",
+    "getrandom": "the random source: the operating system's by default",
     "libc": "`getauxval`, for armv7's crypto extension bits",
     "libcrux-hacl-rs": "the runtime of the HACL\\* ChaCha20 setup and Poly1305 rind copied",
     "libcrux-macros": "the loop macro in that ChaCha20 setup",
@@ -206,7 +206,6 @@ UNSAFE = [
     ),
     ("rind/src/mid/", "a test's call into aws-lc", "test code"),
     ("rind/src/high/opaque/", "a test's read-back of a dropped key's bytes", "test code, with its `SAFETY:` comment"),
-    ("rind/src/fips_rng.rs", "the FIPS build's DRBG handle and its test's `fork`", "`SAFETY:` comments"),
     ("rind/src/test.rs", "a test helper", "`SAFETY:` comments"),
     (
         "rind-aws-lc-rs/src/",
@@ -225,12 +224,11 @@ UNSAFE = [
         "`SAFETY:` comment and `rind-kem/tests/it/zeroing.rs`",
     ),
     ("rind-python/", "Python's buffer protocol", "`SAFETY:` comments"),
-    ("rind-fips/", "the unpublished FIPS module's C ABI", "out of scope until published"),
 ]
 
 # Test code and tooling, which the table leaves out: integration tests, and
 # the crates nothing ships.
-TOOLING = ("admin/", "fuzz/", "rind-acvp/", "rind-bench/", "rind-cpuid/", "rind-timing/")
+TOOLING = ("admin/", "fuzz/", "rind-bench/", "rind-cpuid/", "rind-timing/")
 
 
 def unsafe_counts():

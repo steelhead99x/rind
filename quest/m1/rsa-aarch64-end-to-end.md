@@ -14,4 +14,3 @@ RSA-2048 and RSA-4096 PKCS#1 v1.5 and PSS verification and signing (plus OAEP) e
 ## Required
 
 - [RSA signing, decryption, and key generation are proven](/quest/m1/rsa-sign.md) - completes the shared Aeneas proofs of PKCS#1 v1.5, PSS, OAEP, and RSA-4096 signing
-- [RSA SPKI and PKCS#8 key loading are proven](/quest/m1/der-keys-and-ecdsa-signatures.md) - encodes a public key's PKCS#1 DER on first use, so the verify rows' timed `PublicKey::new` runs no encoder, and states RSA key loading on x86_64, which aarch64's can follow

@@ -4,6 +4,8 @@ public import Rind.X86_64.Generated.Mulx4x
 public import Rind.X86_64.Generated.Sqr8x
 public import Rind.X86_64.Generated.Sqrx8x
 public import Rind.X86_64.S2nBignum
+import Rind.X86_64.Generated.S2nBignum
+import Rind.HolInverseMod
 public import Rind.RsaLemmas
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
@@ -37,8 +39,8 @@ pointer that the routine owns, which the stack holds, as Aeneas's model takes
 every call's frame to; and `n0` is read through a reference to the word
 `nohw` passes, in its caller's frame above the stack pointer. The routine
 reads the width as 32 bits (`mov r9d, r9d`), so the theorem needs
-`k < 2^32`, which `MontArgs`'s `2^29` keeps. The restatement, and that the
-wrapper passes the pointers and width the theorem names, are trusted.
+`k < 2^32`, which `MontArgs`'s `2^29` keeps. The generator checks the pointers
+and width against the wrapper.
 -/
 
 namespace rind.x86_64
@@ -73,14 +75,29 @@ and `x·y ≤ 2^(64k)·m`, the result is `x·y/2^(64k)` modulo `m`: every `i`
 with `2^(64k)·i ≡ 1 (mod m)` gives `i·x·y mod m`,
 `proofs/hol-light/x86_64/bn_mul_mont_nohw.ml`. -/
 @[step]
-axiom nohw_spec (z x y m : Slice U64) (n0 : U64) (hx : x.length = z.length)
+theorem nohw_spec (z x y m : Slice U64) (n0 : U64) (hx : x.length = z.length)
     (hy : y.length = z.length) (hm : m.length = z.length) (hk : 2 ≤ z.length)
     (hbig : z.length < 2 ^ 32) (hn0 : (wordsNat m.val * n0.val + 1) % 2 ^ 64 = 0) :
     low.x86_64.mont.nohw z x y m n0 ⦃ r =>
       r.length = z.length ∧
         (wordsNat x.val * wordsNat y.val ≤ 2 ^ (64 * z.length) * wordsNat m.val →
           ∀ i, 2 ^ (64 * z.length) * i % wordsNat m.val = 1 % wordsNat m.val →
-            wordsNat r.val = i * wordsNat x.val * wordsNat y.val % wordsNat m.val) ⦄
+            wordsNat r.val = i * wordsNat x.val * wordsNat y.val % wordsNat m.val) ⦄ := by
+  have ho : wordsNat m.val % 2 = 1 := by
+    have h := congrArg (· % 2) hn0
+    rw [Nat.mod_mod_of_dvd _ (by decide : 2 ∣ 2 ^ 64), Nat.add_mod, Nat.mul_mod] at h
+    by_contra hne
+    rw [show wordsNat m.val % 2 = 0 by omega] at h
+    simp at h
+  have hc : Nat.Coprime (2 ^ (64 * z.length)) (wordsNat m.val) :=
+    Nat.Coprime.pow_left _ (Nat.coprime_two_left.mpr (Nat.odd_iff.mpr ho))
+  refine WP.spec_mono (bn_mul_mont_nohw_generated z x y m n0 hm.symm (hx.trans hm.symm)
+    (hy.trans hm.symm) (by change 2 ≤ m.length; omega)
+    (by change m.length < 2 ^ 32; omega) hn0) ?_
+  intro r h
+  refine ⟨h.1, fun hs i hi => ?_⟩
+  rw [show m.val.length = z.length from hm] at h
+  rw [h.2 hs, holInverseMod_mul_mod (by omega) hc hi, Nat.mul_assoc]
 
 /-- A result `i·x·y mod m` for every inverse `i` of `2^(64k)`, as
 `nohw_spec` and s2n-bignum's `bignum_montmul` state it, is `MontResult`

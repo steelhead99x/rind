@@ -4,7 +4,7 @@
 // benchmarks/report.json, beside the benchmarks page's data, so the rule is
 // written once, in Python, and the page only draws it.
 import type { Host as ReportHost, VerifiedCell as Cell, Status } from "./benchmarks";
-import { report } from "./benchmarks";
+import { proofId, report } from "./benchmarks";
 import { link } from "./markdown";
 import { repoUrl } from "./repo";
 
@@ -62,8 +62,7 @@ export const proofs: Proof[] = report.verified.map((p) => ({ ...p, library: name
 
 export const osName = { linux: "Linux", macos: "macOS" } as const;
 
-// The anchor of a proof on the page.
-export const proofId = (index: number) => `proof-${index + 1}`;
+export { proofId };
 
 export interface Shown {
 	// What the cell says: a proof's mark only where it covers the operation here.
@@ -140,11 +139,11 @@ export const benchmarksMd = `${repoUrl}/blob/main/BENCHMARKS.md`;
 export const hostHeading = (h: Host) => `${h.name}: ${h.cpu}, ${osName[h.os]}`;
 
 // The page's prose, which its HTML and its Markdown twin both say.
-export const title = "Verified code, by CPU";
+export const title = "Proof coverage by CPU";
 export const intro = [
-	`Each operation the [benchmarks](${benchmarksMd}) time, for each library, on each benchmark host. A ✓, ?, or ◐ links the published formal proof that covers it there; every other cell says why it has none.`,
+	`Select a library to see its proofs for each [benchmarked operation](${benchmarksMd}). Follow a numbered mark to the theorem and its scope.`,
 	rule,
-	`A proof can be limited to an OS, where the bytes it checks are those of one OS's build: "Linux only" marks a proof that holds on that CPU under Linux and not under macOS, where [\`admin/apple-bytes\`](${repoUrl}/blob/main/admin/apple-bytes) finds that build's bytes differ from Linux's or depend on its layout. rind's proofs trust the tools and specifications its [trust base](${trustBase}) lists. The proofs come from [\`benchmarks/verified.toml\`](${verifiedToml}), and a proof that lands there shows here on the next build.`,
+	`Some proofs cover only one operating system. For example, the [assembly bytes on macOS](${repoUrl}/blob/main/admin/apple-bytes) can differ from the ones proven on Linux. See [Rind’s assumptions](${trustBase}) and the [proof inventory](${verifiedToml}).`,
 ];
 export const legend: [string, string][] = [
 	["✓ 7", "a proof covers all the operation's code on this host: the seventh under Proofs, below"],
@@ -156,7 +155,7 @@ export const legend: [string, string][] = [
 	["not timed", "no proof, and the host has no time for it: the library doesn't offer it, or the host's results predate its benchmark"],
 	["won't run", "the library refuses to start on this CPU, lacking a feature it requires"],
 ];
-export const summaryLead = `Operations a proof covers, of the ${operationCount} the benchmarks time, by library, host, and mark.`;
+export const summaryLead = `Coverage across ${operationCount} operations. ✓ Complete · ? Conditional · ◐ Partial`;
 export const proofsLead =
 	"Each proof, as `benchmarks/verified.toml` gives it. One for rind's portable backend, which runs where rind has no assembly, has no host column, since every host runs rind's assembly.";
 

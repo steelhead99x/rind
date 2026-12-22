@@ -1,7 +1,7 @@
 # Coalescing DIT toggles beyond one call: design and prototype
 
 For fork issues #259 to #266. Status: a measuring prototype behind
-`--cfg rind_dit_autohold`, off by default, refused by the FIPS module. No
+`--cfg rind_dit_autohold`, off by default. No
 speed is claimed: nothing here has run on Apple hardware.
 
 ## Where coalescing stands

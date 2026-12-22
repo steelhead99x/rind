@@ -5,17 +5,23 @@
 # The ESP32-S3's row of `admin/ct-vartime`, for the 26-bit Poly1305
 # (`rind/src/low/generic/poly1305_32.rs`) that build.rs selects there.
 # `admin/ct-vartime` cannot scan Xtensa: rustc's LLVM has no Xtensa backend,
-# so this builds rind's release rlib for `xtensa-esp32s3-none-elf` with the
-# esp toolchain at opt-level 3, s, and z, as firmware may, and disassembles
-# it with the esp binutils. For `Poly1305::blocks`, `Poly1305::finish`, and
-# `poly1305_32::tag`, all never inlined, it fails on
+# so this builds rind's release rlib for `xtensa-esp32s3-none-elf` and for
+# `xtensa-esp32s3-espidf`, the target firmware ships and the boards timed
+# (it adds `rind_std` and `rind_sha256_iram` and has a target spec of its own),
+# with the esp toolchain at opt-level 3, s, and z, as firmware may, and
+# disassembles each with the esp binutils. For `Poly1305::blocks`,
+# `Poly1305::finish`, and `poly1305_32::tag`, all never inlined, it fails on
 #
 # - a division or floating-point instruction, which take a slow path on some
 #   operands, as `admin/ct-vartime`'s VARTIME refuses elsewhere;
 # - a call to the compiler's multiply, division, or floating-point routines,
-#   whose time follows their operands;
-# - in `tag`, any conditional branch or call: it reads only the accumulator
-#   and the key, so a branch there is on a secret, as an add of two `u64`s
+#   whose time follows their operands. A call names its target by a direct
+#   relocation or, as every call of rind's does, by an `l32r` of a literal
+#   whose relocation names it, which the scan resolves through the literal
+#   section; a `callx` whose register's nearest write before it is not such
+#   an `l32r` is refused in `finish`, since its target is unknown;
+# - in `tag`, any conditional branch, indirect jump, or call: it reads only
+#   the accumulator and the key, so a branch there is on a secret, as an add of two `u64`s
 #   lowers to on Xtensa (a branch on the carry), or the select between h and
 #   h - p would if the compiler saw through `hide`;
 # - in `blocks`, any call, and a conditional branch whose condition may
@@ -23,35 +29,50 @@
 #   from one: the accumulator, the key, and the message are all such loads,
 #   and its arguments (the state's and the blocks' addresses, their count,
 #   and the top bit) are public, as are constants and what it spills and
-#   reloads of them;
+#   reloads of them. The proof follows a store or load through any register
+#   derived from `a1` (`addi a8, a1, 16; s32i a9, a8, 0`) as it does one
+#   through `a1`, and gives `loop`, `loopnez`, and `loopgtz` the back edge the
+#   hardware takes from the end of the body to its start, so taint carries
+#   into the next iteration. An indirect jump (`jx`, as a jump table lowers
+#   to) fails, since the proof cannot follow it, and code no edge reaches is
+#   checked from the entry's state;
 # `finish` pads the last block, whose length is public, and calls `blocks`
 # and `tag`, so it is checked for the first two only.
 #
-# It must find what `rind/src/low/vartime_planted.rs` plants for Xtensa, a
-# branch on a loaded bit, so a check that finds nothing fails, and `blocks`
-# must hold `mull` and `muluh`, so it scans the code that multiplies.
-# `--self-test` checks the branch proof on fixtures and builds nothing.
+# It must find what `rind/src/low/vartime_planted.rs` plants for Xtensa: a
+# branch on a loaded bit, the same through a store by a register derived from
+# `a1`, a branch in a `loop` on a value loaded by the previous iteration, and
+# a call to the compiler's 64-bit division through a literal. A check that
+# finds nothing fails, and `blocks` must hold `mull` and `muluh`, so it scans
+# the code that multiplies. `--self-test` checks the branch proof, the call
+# resolution, and the rlib choice on fixtures and builds nothing.
 #
 # Needs the esp rustc the board image uses (1.97.0.0, 8ea53bcd7) and the
-# xtensa-esp-elf binutils, where .github/workflows/esp32s3-sha256-layout.yml
-# installs them, as admin/esp32s3-sha256-layout does.
+# xtensa-esp-elf binutils, which flake.nix pins: run it in
+# `nix develop .#esp32s3` (x86_64 Linux), as the weekly
+# .github/workflows/esp32s3-sha256-layout.yml does, and admin/esp32s3-sha256-layout
+# uses them too. A pull request that changes the Poly1305 or this script runs
+# the scan as quest.toml's `esp32s3-poly1305`.
 
-import os, re, subprocess, sys
+import json, os, re, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ESP = os.environ.get("RIND_ESP_ROOT", os.path.expanduser("~/.espressif"))
-HOST = "x86_64-unknown-linux-gnu" if sys.platform.startswith("linux") else "aarch64-apple-darwin"
-TOOLCHAIN = os.path.join(ESP, "rust-nightly-" + HOST)
-RUSTC = os.environ.get("RIND_ESP_RUSTC", os.path.join(TOOLCHAIN, "rustc/bin/rustc"))
-CARGO = os.environ.get("RIND_ESP_CARGO", os.path.join(TOOLCHAIN, "cargo/bin/cargo"))
-XTENSA_BIN = os.environ.get("RIND_XTENSA_BIN", os.path.join(ESP, "xtensa-esp-elf/bin"))
-OBJDUMP = os.path.join(XTENSA_BIN, "xtensa-esp32s3-elf-objdump")
-TARGET = "xtensa-esp32s3-none-elf"
+# The esp toolchain, which `nix develop .#esp32s3` names in these.
+TOOLS = ("RIND_ESP_RUSTC", "RIND_ESP_CARGO", "RIND_XTENSA_BIN")
+RUSTC = os.environ.get("RIND_ESP_RUSTC", "")
+CARGO = os.environ.get("RIND_ESP_CARGO", "")
+OBJDUMP = os.path.join(os.environ.get("RIND_XTENSA_BIN", ""), "xtensa-esp32s3-elf-objdump")
+# The bare-metal target, and ESP-IDF's, which ships and was timed.
+TARGETS = ("xtensa-esp32s3-none-elf", "xtensa-esp32s3-espidf")
 
 BLOCKS = "<rind::low::generic::poly1305_32::Poly1305>::blocks"
 FINISH = "<rind::low::generic::poly1305_32::Poly1305>::finish"
 TAG = "rind::low::generic::poly1305_32::tag"
 PLANTED = "rind::low::vartime_planted::planted_xtensa_branch"
+PLANTED_STACK = "rind::low::vartime_planted::planted_xtensa_stack_branch"
+PLANTED_LOOP = "rind::low::vartime_planted::planted_xtensa_loop_branch"
+# A 64-bit division, a call to the compiler's routine through a literal.
+PLANTED_CALL = "rind::low::vartime_planted::planted_division"
 
 # Integer division, and the floating-point coprocessor's arithmetic, whose
 # mnemonics end in `.s`; its loads, stores, and moves take no slow path.
@@ -65,6 +86,7 @@ VARTIME_SAMPLES = (
 HELPERS = re.compile(r"__(u?(div|mod|divmod)[sdt]i[34]|u?mul[sdt]i3|umulsidi3|mulsidi3|\w*[sd]f[23]\w*)")
 
 CALL = re.compile(r"callx?(0|4|8|12)")
+CALLX = re.compile(r"callx(0|4|8|12)")
 # Conditional branches, with how many register operands their condition
 # reads: two-register compares and bit tests, then one register against
 # zero or an immediate.
@@ -73,26 +95,68 @@ BRANCH1 = {
     "beqz", "bnez", "bltz", "bgez", "beqz.n", "bnez.n", "beqi", "bnei", "blti", "bgei",
     "bltui", "bgeui", "bbci", "bbsi", "loop", "loopnez", "loopgtz",
 }
+# Zero-overhead loops: the hardware jumps from the end of the body, which the
+# operand names, back to the instruction after the loop instruction.
+LOOPS = {"loop", "loopnez", "loopgtz"}
 LOADS = {"l32i", "l32i.n", "l8ui", "l16ui", "l16si", "l32e", "l32ai"}
 STORES = {"s32i", "s32i.n", "s8i", "s16i", "s32e", "s32ri"}
-ENDS = {"ret", "ret.n", "retw", "retw.n", "jx", "ill", "ill.n"}
+ENDS = {"ret", "ret.n", "retw", "retw.n", "ill", "ill.n"}
+# An indirect jump, such as through a jump table, whose targets the scan
+# cannot follow.
+JUMPS = {"jx"}
 # Instructions that read the shift amount register, and those that set it.
 READS_SAR = {"src", "sll", "srl", "sra"}
 SETS_SAR = {"ssl", "ssr", "ssa8l", "ssa8b"}
+# Adds of an immediate to a register, and plain copies, which keep a frame
+# address's offset.
+ADDS = {"addi", "addi.n", "addmi"}
+MOVES = {"mov", "mov.n"}
 REG = re.compile(r"^a(1[0-5]|[0-9])$")
 SP = "a1"
+# Taint keys besides registers and `sp+N` bytes: some stack byte may hold a
+# secret at an offset the proof lost, and a frame address was stored, so any
+# register may hold one.
+STACK_ANY = "sp*"
+ESCAPED = "esc"
+# A load or store through a frame address at an offset the proof lost.
+UNKNOWN = "unknown"
 
+MEMBER = re.compile(r"^(.+):\s+file format ")
+SECTION = re.compile(r"^Disassembly of section (.+):$")
 LABEL = re.compile(r"^([0-9a-f]+) <(.+)>:$")
 INSN = re.compile(r"^\s*([0-9a-f]+):\s+([a-z][a-z0-9.]*)\s*(.*)$")
-RELOC = re.compile(r"^\s*([0-9a-f]+):\s+R_XTENSA_\w+\s+(.+?)(?:[+-]0x[0-9a-f]+)?$")
+RELOC = re.compile(r"^\s*([0-9a-f]+):\s+R_XTENSA_\w+\s+(.+?)(?:([+-]0x[0-9a-f]+))?$")
 
 
 def run(cmd, **kw):
     return subprocess.run(cmd, stdout=subprocess.PIPE, check=True, encoding="utf-8", **kw).stdout
 
 
-def build(opt, target_dir):
-    """rind's rlib for the ESP32-S3 at `opt`, with the planted operations."""
+def pick_rlib(output, root=ROOT):
+    """The rind rlib cargo's `compiler-artifact` messages name, whether it
+    built or reused it, so a target directory kept between runs may hold
+    others (a stale build, another feature set) without this reading them."""
+    # Both sides resolved, as cargo reports a symlinked checkout's real path.
+    src = os.path.join(os.path.realpath(root), "rind", "src") + os.sep
+    found = set()
+    for line in output.splitlines():
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(message, dict) or message.get("reason") != "compiler-artifact":
+            continue
+        target = message.get("target") or {}
+        if target.get("name") != "rind" or not os.path.realpath(target.get("src_path", "")).startswith(src):
+            continue
+        found.update(f for f in message.get("filenames", []) if f.endswith(".rlib"))
+    if len(found) != 1:
+        sys.exit("esp32s3-poly1305: want one rind rlib in cargo's artifacts, found {}".format(sorted(found)))
+    return found.pop()
+
+
+def build(opt, target, target_dir):
+    """rind's rlib for `target` at `opt`, with the planted operations."""
     env = dict(
         os.environ,
         RUSTC=RUSTC,
@@ -100,43 +164,99 @@ def build(opt, target_dir):
         RUSTFLAGS='--cfg rind_vartime_planted --cfg getrandom_backend="custom"',
     )
     cmd = [
-        CARGO, "build", "-p", "rind", "--lib", "--release", "--locked", "--target", TARGET,
+        CARGO, "build", "-p", "rind", "--lib", "--release", "--locked", "--target", target,
+        # Diagnostics go to stderr as usual; stdout names the rlib built.
+        "--message-format=json-render-diagnostics",
         "-Z", "build-std=core,alloc", "--target-dir", target_dir,
         "--config", "profile.release.opt-level={}".format(opt),
         # The esp LLVM fails on HACL*'s code at opt-level 3. See UPSTREAM.md,
         # "The esp LLVM cannot compile libcrux-hacl-rs at opt-level 3".
         "--config", 'profile.release.package.libcrux-hacl-rs.opt-level="s"',
     ]
-    subprocess.run(cmd, check=True, cwd=ROOT, env=env)
-    deps = os.path.join(target_dir, TARGET, "release", "deps")
-    rlibs = [f for f in os.listdir(deps) if f.startswith("librind-") and f.endswith(".rlib")]
-    if len(rlibs) != 1:
-        sys.exit("esp32s3-poly1305: want one rind rlib in {}, found {}".format(deps, rlibs))
-    return os.path.join(deps, rlibs[0])
+    return pick_rlib(run(cmd, cwd=ROOT, env=env))
+
+
+class Dump:
+    """What `objdump -d -r` prints of an rlib: each function by demangled
+    name as [(offset, mnemonic, operands)], the relocations in it as
+    {offset: (symbol, addend)}, and the literal pools' as {offset: (symbol,
+    addend)} by object and section. Xtensa loads a call's target from a
+    literal with `l32r`, so the target's name is in the pool's relocation."""
+
+    def __init__(self, text):
+        self.funcs, self.relocs, self.member, self.pools = {}, {}, {}, {}
+        member = section = name = None
+        for line in text.splitlines():
+            if m := MEMBER.match(line):
+                member = m[1]
+            elif m := SECTION.match(line):
+                section, name = m[1], None
+                if section.startswith(".literal"):
+                    self.pools.setdefault((member, section), {})
+            elif m := LABEL.match(line):
+                # A literal pool's label names no code.
+                name = None if section is None or section.startswith(".literal") else m[2]
+                if name is not None:
+                    self.funcs.setdefault(name, [])
+                    self.relocs.setdefault(name, {})
+                    self.member.setdefault(name, member)
+            elif m := RELOC.match(line):
+                where = (int(m[1], 16), (m[2], int(m[3] or "0", 16)))
+                if section is not None and section.startswith(".literal"):
+                    self.pools[(member, section)][where[0]] = where[1]
+                elif name is not None:
+                    self.relocs[name][where[0]] = where[1]
+            elif name is not None and (m := INSN.match(line)):
+                self.funcs[name].append((int(m[1], 16), m[2], m[3].strip()))
+
+    def loaded(self, name):
+        """{l32r offset: symbol} for each `l32r` of `name` that loads a
+        relocated literal, resolved through the pool its relocation names."""
+        out = {}
+        for off, (section, addend) in self.relocs[name].items():
+            pool = self.pools.get((self.member[name], section))
+            if pool is not None and addend in pool:
+                out[off] = pool[addend][0]
+        return out
+
+    def targets(self, name):
+        """The symbols `name` may call, and its `callx`s whose register the
+        nearest instruction before it that writes it does not load by an
+        `l32r` of a relocated literal. Every symbol an `l32r` loads counts, a
+        data address too, since the register a `callx` reads may come from
+        any."""
+        loaded = self.loaded(name)
+        insns = self.funcs[name]
+        symbols = set(loaded.values())
+        unresolved = []
+        for i, (off, mnemonic, text) in enumerate(insns):
+            if not CALL.fullmatch(mnemonic):
+                continue
+            if CALLX.fullmatch(mnemonic):
+                reg = operands(text)[:1]
+                last = next((insns[j] for j in range(i - 1, -1, -1) if reg and writes(insns[j], reg[0])), None)
+                if last is None or last[1] != "l32r" or last[0] not in loaded:
+                    unresolved.append("{:x}: {} {}".format(off, mnemonic, text))
+            elif off in self.relocs[name]:
+                symbols.add(self.relocs[name][off][0])
+            else:
+                symbols.add(text)
+        return symbols, unresolved
+
+
+def writes(insn, reg):
+    """Whether an instruction may write `reg`: its first operand, unless it
+    is a store or a branch, or a windowed call's a8 to a15."""
+    _, mnemonic, text = insn
+    if CALL.fullmatch(mnemonic):
+        return reg in {"a{}".format(n) for n in range(8, 16)}
+    if mnemonic in STORES or mnemonic in BRANCH1 or mnemonic in BRANCH2 or mnemonic in ("j", "j.n"):
+        return False
+    return operands(text)[:1] == [reg]
 
 
 def functions(rlib):
-    """Each function, by demangled name, as [(offset, mnemonic, operands)],
-    and the symbols its relocations name, as {offset: symbol}."""
-    out = run([OBJDUMP, "-d", "-r", "-C", "--no-show-raw-insn", rlib], stderr=subprocess.DEVNULL)
-    funcs, relocs = {}, {}
-    name = None
-    for line in out.splitlines():
-        if m := LABEL.match(line):
-            name = m[2]
-            # Literal pools get labels of their own; their data is not code.
-            if name.startswith(".literal"):
-                name = None
-                continue
-            funcs.setdefault(name, [])
-            relocs.setdefault(name, {})
-        elif name is None:
-            continue
-        elif m := RELOC.match(line):
-            relocs[name][int(m[1], 16)] = m[2]
-        elif m := INSN.match(line):
-            funcs[name].append((int(m[1], 16), m[2], m[3].strip()))
-    return funcs, relocs
+    return Dump(run([OBJDUMP, "-d", "-r", "-C", "--no-show-raw-insn", rlib], stderr=subprocess.DEVNULL))
 
 
 def operands(text):
@@ -153,28 +273,138 @@ def target_of(text):
         return None
 
 
-def stack_bytes(mnemonic, ops):
-    """The `sp` bytes a load or store at `a1 + imm` covers, as keys no
-    register name matches, or None for any other address."""
-    if len(ops) < 3 or ops[1] != SP:
+def stack_access(mnemonic, ops, frame):
+    """The `sp` bytes a load or store at `ops` covers, as keys no register
+    name matches, when its base is `a1` or a register `frame` holds at a
+    known offset from it; UNKNOWN when the base points into the frame at an
+    offset the proof lost; None for any other address."""
+    if len(ops) < 3:
         return None
+    if ops[1] == SP:
+        base = 0
+    elif ops[1] in frame:
+        base = frame[ops[1]]
+    else:
+        return None
+    if base is None:
+        return UNKNOWN
     try:
-        offset = int(ops[2], 0)
+        offset = base + int(ops[2], 0)
     except ValueError:
-        return None
+        return UNKNOWN
     width = 1 if mnemonic in ("l8ui", "s8i") else 2 if mnemonic in ("l16ui", "l16si", "s16i") else 4
     return {"sp+{}".format(offset + n) for n in range(width)}
+
+
+def join(states):
+    """The state where paths meet: taint is a union, and a register is at a
+    frame offset only when every path agrees, else at an unknown one (None).
+    No visited path leaves None."""
+    states = [s for s in states if s is not None]
+    if not states:
+        return None
+    taint = frozenset().union(*(s[0] for s in states))
+    frames = [dict(s[1]) for s in states]
+    merged = {}
+    for reg in set().union(*frames):
+        seen = [f.get(reg, "none") for f in frames]
+        merged[reg] = seen[0] if all(v == seen[0] for v in seen) else None
+    return taint, frozenset(merged.items())
+
+
+def transfer(state, mnemonic, text):
+    taint, frame = set(state[0]), dict(state[1])
+    ops = operands(text)
+    regs = [op for op in ops if REG.match(op)]
+    if mnemonic in BRANCH1 or mnemonic in BRANCH2 or mnemonic in ("j", "j.n", "entry"):
+        return taint, frame
+    if mnemonic in STORES:
+        # A store to the stack carries its value's taint to each byte it
+        # writes, whether it names the stack by a1 or by a register derived
+        # from it. One at an offset the proof lost may have written any byte.
+        # A store elsewhere writes no byte the scan reads, unless a frame
+        # address was stored before, which any register may now hold.
+        if ops[0] == SP or ops[0] in frame:
+            taint.add(ESCAPED)
+        access = stack_access(mnemonic, ops, frame)
+        if access is None:
+            if ESCAPED in taint and ops[0] in taint:
+                taint.add(STACK_ANY)
+        elif access == UNKNOWN:
+            if ops[0] in taint:
+                taint.add(STACK_ANY)
+        else:
+            taint.difference_update(access)
+            if ops[0] in taint:
+                taint.update(access)
+        return taint, frame
+    if mnemonic in LOADS:
+        access = stack_access(mnemonic, ops, frame)
+        taint.discard(ops[0])
+        frame.pop(ops[0], None)
+        if access is None or access == UNKNOWN or STACK_ANY in taint or not taint.isdisjoint(access):
+            taint.add(ops[0])
+        return taint, frame
+    if mnemonic in ("l32r", "movi", "movi.n", "const16"):
+        taint.discard(ops[0])
+        frame.pop(ops[0], None)
+        return taint, frame
+    if CALL.fullmatch(mnemonic):
+        # A windowed call returns in a10 and clobbers a8 to a15. The
+        # checked functions call nothing that returns a secret; `check`
+        # refuses calls in `blocks` and `tag`.
+        for n in range(8, 16):
+            taint.discard("a{}".format(n))
+            frame.pop("a{}".format(n), None)
+        return taint, frame
+    if mnemonic in SETS_SAR or mnemonic == "wsr.sar" or mnemonic.startswith("ssa"):
+        taint.discard("sar")
+        if any(r in taint for r in regs):
+            taint.add("sar")
+        return taint, frame
+    if not regs:
+        return taint, frame
+    dest, sources = regs[0], regs[1:]
+    # Conditional moves keep the destination's old value on one path.
+    if mnemonic.startswith("mov") and mnemonic not in ("mov", "mov.n", "movi", "movi.n"):
+        sources = regs
+    tainted = any(r in taint for r in sources) or (mnemonic in READS_SAR and "sar" in taint)
+    # A register derived from a1: an add of an immediate or a copy keeps the
+    # offset, any other use of one loses it.
+    pointers = [r for r in sources if r == SP or r in frame]
+    if pointers:
+        base = 0 if pointers[0] == SP else frame[pointers[0]]
+        if mnemonic in ADDS and len(ops) >= 3 and sources[:1] == pointers and base is not None:
+            try:
+                frame[dest] = base + int(ops[2], 0)
+            except ValueError:
+                frame[dest] = None
+        elif mnemonic in MOVES:
+            frame[dest] = base
+        else:
+            frame[dest] = None
+    else:
+        frame.pop(dest, None)
+    taint.discard(dest)
+    if tainted:
+        taint.add(dest)
+    return taint, frame
 
 
 def secret_branches(insns):
     """Conditional branches whose condition may depend on a value loaded from
     memory other than the stack, or computed from one, followed through
-    registers, the shift amount register, and stack slots. None when a jump
-    leaves the function or the taint does not settle."""
+    registers, the shift amount register, stack slots, and registers derived
+    from a1, and around zero-overhead loops. None when a jump leaves the
+    function, is indirect, or the taint does not settle. An instruction no
+    edge reaches, such as after a return, starts from the entry's state."""
     index = {off: i for i, (off, _, _) in enumerate(insns)}
     succs = [[] for _ in insns]
+    loops = []
     for i, (_, mnemonic, text) in enumerate(insns):
         fall = [i + 1] if i + 1 < len(insns) else []
+        if mnemonic in JUMPS:
+            return None
         if mnemonic in ENDS:
             continue
         if mnemonic in ("j", "j.n"):
@@ -187,68 +417,35 @@ def secret_branches(insns):
             if to is None:
                 return None
             succs[i] = fall + [to]
+            if mnemonic in LOOPS:
+                loops.append((i, to))
         else:
             succs[i] = fall
+    # A loop's hardware edge: leaving the body's last instruction, or a jump
+    # to the end of the body, goes back to the instruction after the loop.
+    for start, end in loops:
+        for j in range(start + 1, end):
+            if end in succs[j]:
+                succs[j].append(start + 1)
     preds = [[] for _ in insns]
     for i, ss in enumerate(succs):
         for s in ss:
             preds[s].append(i)
 
-    def transfer(taint, mnemonic, text):
-        taint = set(taint)
-        ops = operands(text)
-        regs = [op for op in ops if REG.match(op)]
-        if mnemonic in BRANCH1 or mnemonic in BRANCH2 or mnemonic in ("j", "j.n", "entry"):
-            return taint
-        if mnemonic in STORES:
-            # A store to the stack carries its value's taint to each byte it
-            # writes; a store elsewhere changes no register or byte the scan
-            # reads.
-            written = stack_bytes(mnemonic, ops)
-            if written is not None:
-                taint.difference_update(written)
-                if ops[0] in taint:
-                    taint.update(written)
-            return taint
-        if mnemonic in LOADS:
-            taint.discard(ops[0])
-            read = stack_bytes(mnemonic, ops)
-            if read is None or not taint.isdisjoint(read):
-                taint.add(ops[0])
-            return taint
-        if mnemonic in ("l32r", "movi", "movi.n", "const16"):
-            taint.discard(ops[0])
-            return taint
-        if CALL.fullmatch(mnemonic):
-            # A windowed call returns in a10 and clobbers a8 to a15. The
-            # checked functions call nothing that returns a secret; `check`
-            # refuses calls in `blocks` and `tag`.
-            for n in range(8, 16):
-                taint.discard("a{}".format(n))
-            return taint
-        if mnemonic in SETS_SAR or mnemonic == "wsr.sar" or mnemonic.startswith("ssa"):
-            taint.discard("sar")
-            if any(r in taint for r in regs):
-                taint.add("sar")
-            return taint
-        if not regs:
-            return taint
-        dest, sources = regs[0], regs[1:]
-        # Conditional moves keep the destination's old value on one path.
-        if mnemonic.startswith("mov") and mnemonic not in ("mov", "mov.n", "movi", "movi.n"):
-            sources = regs
-        tainted = any(r in taint for r in sources) or (mnemonic in READS_SAR and "sar" in taint)
-        taint.discard(dest)
-        if tainted:
-            taint.add(dest)
-        return taint
+    out = [None for _ in insns]
+    entry = (frozenset(), frozenset())
 
-    out = [frozenset() for _ in insns]
+    def incoming(i):
+        return join(([entry] if i == 0 or not preds[i] else []) + [out[p] for p in preds[i]])
+
     for _ in range(256):
         changed = False
         for i, (_, mnemonic, text) in enumerate(insns):
-            incoming = set().union(*(out[p] for p in preds[i])) if preds[i] else set()
-            new = frozenset(transfer(incoming, mnemonic, text))
+            state = incoming(i)
+            if state is None:
+                continue
+            taint, frame = transfer(state, mnemonic, text)
+            new = (frozenset(taint), frozenset(frame.items()))
             if new != out[i]:
                 out[i], changed = new, True
         if not changed:
@@ -259,17 +456,29 @@ def secret_branches(insns):
     for i, (off, mnemonic, text) in enumerate(insns):
         if mnemonic not in BRANCH1 and mnemonic not in BRANCH2:
             continue
-        incoming = set().union(*(out[p] for p in preds[i])) if preds[i] else set()
+        state = incoming(i)
+        if state is None:
+            continue
         regs = [op for op in operands(text) if REG.match(op)]
         cond = regs[:2] if mnemonic in BRANCH2 else regs[:1]
-        if any(r in incoming for r in cond):
+        if any(r in state[0] for r in cond):
             found.append("{:x}: {} {}".format(off, mnemonic, text))
     return found
 
 
+def tag_branches(insns):
+    """`tag`'s conditional branches and indirect jumps, each on a secret
+    there, since a jump table's index is one too."""
+    return ["{:x}: {} {}".format(off, m, t) for off, m, t in insns if m in BRANCH1 or m in BRANCH2 or m in JUMPS]
+
+
 def check(rlib, label):
     """The report's lines for one build, and whether it failed."""
-    funcs, relocs = functions(rlib)
+    return check_dump(functions(rlib), label)
+
+
+def check_dump(dump, label):
+    funcs, relocs = dump.funcs, dump.relocs
     lines, failed = [], False
 
     def fail(text):
@@ -278,9 +487,9 @@ def check(rlib, label):
         lines.append("FAIL {} {}".format(label, text))
 
     def calls(name):
-        return [(off, relocs[name].get(off, text)) for off, m, text in funcs[name] if CALL.fullmatch(m)]
+        return [(off, relocs[name].get(off, (text,))[0]) for off, m, text in funcs[name] if CALL.fullmatch(m)]
 
-    for name in (BLOCKS, FINISH, TAG, PLANTED):
+    for name in (BLOCKS, FINISH, TAG, PLANTED, PLANTED_STACK, PLANTED_LOOP, PLANTED_CALL):
         if not funcs.get(name):
             fail("{}: not found".format(name))
     if failed:
@@ -290,9 +499,12 @@ def check(rlib, label):
         vartime = sorted({m for _, m, _ in funcs[name] if VARTIME.fullmatch(m)})
         if vartime:
             fail("{}: {}".format(name, ", ".join(vartime)))
-        helpers = sorted({t for _, t in relocs[name].items() if HELPERS.fullmatch(t)})
+        symbols, unresolved = dump.targets(name)
+        helpers = sorted(t for t in symbols if HELPERS.fullmatch(t))
         if helpers:
             fail("{}: calls {}".format(name, ", ".join(helpers)))
+        if name == FINISH and unresolved:
+            fail("{}: calls through a register no l32r loads: {}".format(name, "; ".join(unresolved)))
 
     for name in (BLOCKS, TAG):
         if calls(name):
@@ -302,24 +514,30 @@ def check(rlib, label):
     if not {"mull", "muluh"} <= muls:
         fail("{}: no mull and muluh, so this is not the code that multiplies".format(BLOCKS))
 
-    branches = [(off, m, t) for off, m, t in funcs[TAG] if m in BRANCH1 or m in BRANCH2]
+    branches = tag_branches(funcs[TAG])
     if branches:
-        fail("{}: conditional branch {}".format(TAG, "; ".join("{:x}: {} {}".format(*b) for b in branches)))
+        fail("{}: conditional branch or indirect jump {}".format(TAG, "; ".join(branches)))
 
     found = secret_branches(funcs[BLOCKS])
     if found is None:
-        fail("{}: a jump left the branch proof".format(BLOCKS))
+        fail("{}: a jump left the branch proof or was indirect".format(BLOCKS))
     elif found:
         fail("{}: conditional branch on a loaded value: {}".format(BLOCKS, "; ".join(found)))
-    planted = secret_branches(funcs[PLANTED])
-    if not planted:
-        fail("{}: planted branch was not rejected".format(PLANTED))
+    planted = {}
+    for name in (PLANTED, PLANTED_STACK, PLANTED_LOOP):
+        planted[name] = secret_branches(funcs[name])
+        if not planted[name]:
+            fail("{}: planted branch was not rejected".format(name))
+    symbols, _ = dump.targets(PLANTED_CALL)
+    if not any(HELPERS.fullmatch(t) for t in symbols):
+        fail("{}: planted call to the compiler's division routine was not rejected".format(PLANTED_CALL))
 
     if not failed:
         lines.append(
             "ok   {}: blocks ({} instructions), finish, and tag hold no variable-time "
             "instruction or routine; tag no branch; blocks no branch on a loaded value; "
-            "planted {} rejected".format(label, len(funcs[BLOCKS]), planted[0])
+            "planted {} rejected, and the same through a store by a register derived from a1, "
+            "around a loop, and a call through a literal".format(label, len(funcs[BLOCKS]), planted[PLANTED][0])
         )
     return lines, failed
 
@@ -331,6 +549,42 @@ def fixture(text):
         piece = rest.strip().split(None, 1)
         insns.append((int(off, 16), piece[0], piece[1] if len(piece) > 1 else ""))
     return insns
+
+
+# A literal pool and the function that loads from it, as `objdump -d -r`
+# prints them: `finish` calls `blocks` through an `l32r` and `callx8`, and
+# the compiler's multiply the same way, and `call8` names its target in a
+# relocation of its own.
+DUMP = """
+rind.rcgu.o:     file format elf32-xtensa
+
+Disassembly of section .literal.finish:
+
+00000000 <.literal.finish>:
+	...
+			0: R_XTENSA_32	<rind::low::generic::poly1305_32::Poly1305>::blocks
+			4: R_XTENSA_32	%s
+			8: R_XTENSA_32	.rodata..Lanon.1
+
+Disassembly of section .text.finish:
+
+00000000 <<rind::low::generic::poly1305_32::Poly1305>::finish>:
+   0:	entry	a1, 32
+   3:	l32r	a8, fffc0003 <anon.2+0xfffbff99>
+			3: R_XTENSA_SLOT0_OP	.literal.finish
+   6:	callx8	a8
+   9:	l32r	a9, 8 <x> (ffffe100 <anon.2+0xffffe089>)
+			9: R_XTENSA_SLOT0_OP	.literal.finish+0x4
+   c:	callx8	a9
+   f:	call8	%s
+			f: R_XTENSA_SLOT0_OP	%s
+  12:	%s
+  15:	retw.n
+"""
+
+
+def dump_of(helper, direct, tail):
+    return Dump(DUMP % (helper, direct, direct, tail))
 
 
 def self_test():
@@ -421,6 +675,172 @@ def self_test():
         0: j 40
         3: retw.n
     """)) is None
+    # An indirect jump, as through a jump table, is refused rather than
+    # leaving its targets unchecked, and code no edge reaches is checked from
+    # the entry's state.
+    assert secret_branches(fixture("""
+        0: l32r a8, 40
+        3: jx a8
+        6: l32i a9, a2, 0
+        9: beqz a9, c
+        c: retw.n
+    """)) is None
+    assert secret_branches(fixture("""
+        0: retw.n
+        3: l32i a9, a2, 0
+        6: beqz a9, 9
+        9: retw.n
+    """)) == ["6: beqz a9, 9"]
+
+    # A store through a register derived from a1, reloaded through a1...
+    assert secret_branches(fixture("""
+        0: l32i a8, a2, 0
+        3: addi a9, a1, 16
+        6: s32i a8, a9, 0
+        9: l32i a10, a1, 16
+        c: beqz a10, f
+        f: retw.n
+    """)) == ["c: beqz a10, f"]
+    # ...a store through a1, reloaded through a derived register, and one
+    # derived in two steps...
+    assert secret_branches(fixture("""
+        0: l32i a8, a2, 0
+        3: s32i a8, a1, 16
+        6: addi a9, a1, 8
+        9: addi a9, a9, 8
+        c: l32i a10, a9, 0
+        f: beqz a10, 12
+        12: retw.n
+    """)) == ["f: beqz a10, 12"]
+    # ...a derived copy, a store at an offset the proof lost, which may have
+    # written any byte, and a frame address stored and reloaded, which any
+    # register may hold after.
+    assert secret_branches(fixture("""
+        0: l32i a8, a2, 0
+        3: addi a9, a1, 4
+        6: mov.n a11, a9
+        8: s32i a8, a11, 12
+        b: l32i a10, a1, 16
+        e: beqz a10, 11
+        11: retw.n
+    """)) == ["e: beqz a10, 11"]
+    assert secret_branches(fixture("""
+        0: l32i a8, a2, 0
+        3: add.n a9, a1, a4
+        5: s32i a8, a9, 0
+        8: l32i a10, a1, 16
+        b: beqz a10, e
+        e: retw.n
+    """)) == ["b: beqz a10, e"]
+    assert secret_branches(fixture("""
+        0: l32i a8, a2, 0
+        3: addi a9, a1, 16
+        6: s32i a9, a1, 4
+        9: l32i a11, a1, 4
+        c: s32i a8, a11, 0
+        f: l32i a10, a1, 16
+        12: beqz a10, 15
+        15: retw.n
+    """)) == ["12: beqz a10, 15"]
+    # A public value through a derived register, and a secret at another
+    # offset, taint nothing.
+    assert secret_branches(fixture("""
+        0: l32i a8, a2, 0
+        3: movi a7, 3
+        6: addi a9, a1, 16
+        9: s32i a7, a9, 0
+        c: s32i a8, a9, 4
+        f: l32i a10, a1, 16
+        12: beqz a10, 15
+        15: retw.n
+    """)) == []
+
+    # In `tag`, a jump table's indirect jump fails as a branch does.
+    assert tag_branches(fixture("""
+        0: l32r a8, 40
+        3: addx4 a8, a2, a8
+        6: l32i a8, a8, 0
+        9: jx a8
+        c: retw.n
+    """)) == ["9: jx a8"]
+    assert tag_branches(fixture("""
+        0: add.n a2, a2, a3
+        2: retw.n
+    """)) == []
+
+    # A branch whose secret reaches it only around the loop's back edge, for
+    # each loop instruction, and a loop with no secret in it.
+    for loop in ("loop", "loopnez", "loopgtz"):
+        assert secret_branches(fixture("""
+            0: movi a9, 0
+            3: {} a4, f
+            6: beqz a9, 9
+            9: l32i a9, a2, 0
+            c: addi a2, a2, 4
+            f: retw.n
+        """.format(loop))) == ["6: beqz a9, 9"], loop
+    assert secret_branches(fixture("""
+        0: movi a9, 0
+        3: loopnez a4, f
+        6: beqz a9, 9
+        9: movi a9, 1
+        c: addi a2, a2, 4
+        f: retw.n
+    """)) == []
+    # A jump to the end of the body takes the back edge too.
+    assert secret_branches(fixture("""
+        0: movi a9, 0
+        3: loop a4, 12
+        6: beqz a9, 9
+        9: l32i a9, a2, 0
+        c: j 12
+        f: nop
+        12: retw.n
+    """)) == ["6: beqz a9, 9"]
+
+    # A call's target is in its literal: the compiler's multiply through an
+    # l32r and callx8 is found, a call to blocks and to a symbol relocated at
+    # the call itself are not helpers, and a callx8 of a register no l32r
+    # loads is unresolved.
+    found = dump_of("__umulsidi3", "memcpy", "callx8 a2").targets(FINISH)
+    assert "__umulsidi3" in found[0] and BLOCKS in found[0] and "memcpy" in found[0], found
+    assert [s for s in found[0] if HELPERS.fullmatch(s)] == ["__umulsidi3"], found
+    assert found[1] == ["12: callx8 a2"], found
+    found = dump_of("core::slice::copy_from_slice_impl", "__udivdi3", "retw.n").targets(FINISH)
+    assert [s for s in found[0] if HELPERS.fullmatch(s)] == ["__udivdi3"], found
+    assert found[1] == [], found
+    assert not [s for s in dump_of("memcpy", "memcpy", "retw.n").targets(FINISH)[0] if HELPERS.fullmatch(s)]
+    # The register's nearest write decides: a9 was loaded by an l32r, but the
+    # call8 between clobbered it.
+    assert dump_of("__umulsidi3", "memcpy", "callx8 a9").targets(FINISH)[1] == ["12: callx8 a9"]
+
+    # The rlib is the one cargo names for rind's own lib: not a stale one in
+    # the directory, another crate's, nor a registry crate called rind.
+    def artifact(name, src, files, reason="compiler-artifact"):
+        return json.dumps({"reason": reason, "target": {"name": name, "src_path": src}, "filenames": files})
+
+    mine = os.path.join(ROOT, "rind", "src", "lib.rs")
+    log = "\n".join([
+        "not json",
+        artifact("subtle", "/registry/subtle/src/lib.rs", ["/t/deps/libsubtle-1.rlib"]),
+        artifact("rind", "/registry/rind-0.1.0/src/lib.rs", ["/t/deps/librind-0.rlib"]),
+        artifact("rind", mine, ["/t/deps/librind-2.rlib", "/t/deps/librind-2.rmeta"]),
+        artifact("rind", mine, ["/t/deps/librind-1.rlib"], reason="build-finished"),
+    ])
+    assert pick_rlib(log) == "/t/deps/librind-2.rlib"
+    for bad in ("", artifact("rind", mine, ["/t/a/librind-1.rlib"]) + "\n" + artifact("rind", mine, ["/t/b/librind-2.rlib"])):
+        try:
+            pick_rlib(bad)
+        except SystemExit:
+            continue
+        raise AssertionError("pick_rlib took {!r}".format(bad))
+    # A checkout reached through a symlink, which cargo reports by its real
+    # path.
+    with tempfile.TemporaryDirectory() as tmp:
+        link = os.path.join(tmp, "link")
+        os.symlink(ROOT, link)
+        assert pick_rlib(artifact("rind", os.path.realpath(mine), ["/t/deps/librind-3.rlib"]), root=link) == "/t/deps/librind-3.rlib"
+    assert TARGETS == ("xtensa-esp32s3-none-elf", "xtensa-esp32s3-espidf")
 
 
 def main():
@@ -430,17 +850,21 @@ def main():
         return
     if sys.argv[1:]:
         sys.exit("usage: admin/esp32s3-poly1305 [--self-test]")
+    for var in TOOLS:
+        if not os.environ.get(var):
+            sys.exit("{} is unset: run this in `nix develop .#esp32s3`".format(var))
     for tool in (RUSTC, CARGO, OBJDUMP):
         if not os.path.exists(tool):
-            sys.exit("missing {}: install the toolchain as .github/workflows/esp32s3-sha256-layout.yml does".format(tool))
+            sys.exit("missing {}: run this in `nix develop .#esp32s3`".format(tool))
     failed = False
-    for opt in ("3", '"s"', '"z"'):
-        level = opt.strip('"')
-        # Kept between runs, as cargo's own builds are.
-        rlib = build(opt, os.path.join(ROOT, "target", "esp32s3-poly1305", level))
-        lines, fail = check(rlib, "opt-level {}".format(level))
-        print("\n".join(lines), flush=True)
-        failed |= fail
+    for target in TARGETS:
+        for opt in ("3", '"s"', '"z"'):
+            level = opt.strip('"')
+            # Kept between runs, as cargo's own builds are.
+            rlib = build(opt, target, os.path.join(ROOT, "target", "esp32s3-poly1305", level))
+            lines, fail = check(rlib, "{} opt-level {}".format(target, level))
+            print("\n".join(lines), flush=True)
+            failed |= fail
     sys.exit(failed)
 
 

@@ -1733,10 +1733,6 @@ def check(tool, target, rind, others, public):
 
 
 def main():
-    self_test_mul16()
-    if len(sys.argv) > 1 and sys.argv[1] == "--self-test":
-        print("ct-vartime: self-test ok")
-        return
     sys.stdout.reconfigure(line_buffering=True)
     os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
     targets = sys.argv[1:] or TARGETS

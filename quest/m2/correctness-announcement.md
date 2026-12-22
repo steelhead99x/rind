@@ -1,8 +1,8 @@
-# [XS] The correctness post and rind.kixel.ai are announced
+# [XS] The correctness post and rind.kixel.me are announced
 
 ## Goal
 
-The maintainer's second blog post, about how rind is verified, is published, and it and `rind.kixel.ai` are announced together.
+The maintainer's second blog post, about how rind is verified, is published, and it and `rind.kixel.me` are announced together.
 
 ## Plan
 
@@ -26,12 +26,10 @@ Decided 2026-11-12 (maintainer, /quest-plan): ✅ announce the site with a new p
 - [Compiled .olean and ledger checks audit compiler overrides and kernel bypasses](/quest/m1/olean-tcb-audit.md) - closes compiler-override seams that kernels cannot see
 - [No pinned theorem rests on hypotheses that cannot hold together](/quest/m1/hypothesis-witnesses.md) - rules out vacuous theorems across pinned proofs
 - [TLS 1.3's post-quantum operations earn the strict ✓](/quest/m1/tls-pq-proofs/README.md) - completes hot-tier TLS PQ proofs
-- [X-Wing is proven on x86_64 and aarch64 with SHA3 instructions](/quest/m1/xwing-tiers.md) - completes hot-tier X-Wing proofs
-- [ML-DSA streaming Signer/Verifier and expanded PKCS#8 key loading are proven](/quest/m1/mldsa-streaming-and-pkcs8.md) - completes hot-tier ML-DSA public API proofs
 - [Every hot-tier post-quantum assembly routine has a Lean constant-time proof](/quest/m1/pq-ct/README.md) - completes PQ assembly constant-time proofs
 - [HPKE (including post-quantum KEMs) is proven](/quest/m1/hpke.md) - proves HPKE on x86_64 and aarch64
 - [ChaCha20-Poly1305 is proven on x86_64](/quest/m1/chacha20-poly1305-x86/README.md) - completes TLS 1.3 ChaCha20-Poly1305 on x86_64
-- [RSA verification and signing are proven end to end on aarch64](/quest/m1/rsa-aarch64-end-to-end.md) - completes hot-tier RSA proofs (transitively requiring `rsa-sign` and `der-keys-and-ecdsa-signatures`)
+- [RSA verification and signing are proven end to end on aarch64](/quest/m1/rsa-aarch64-end-to-end.md) - completes hot-tier RSA proofs (transitively requiring `rsa-sign`)
 - [x86_64's other RSA Montgomery products are proven](/quest/m1/rsa-x86-mont.md) - completes x86_64 RSA Montgomery products
 - [x86_64's dual RSAZ IFMA exponentiation is proven](/quest/m1/rsa-x86-ifma.md) - completes x86_64 IFMA RSA exponentiation
 - [ReuseCache's ownership invariant takes a value predicate](/quest/m1/reuse-cache-owns-predicate.md) - strengthens the cached key-expansion invariant shared by ML-DSA and RSA

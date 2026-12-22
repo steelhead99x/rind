@@ -26,7 +26,7 @@
     # native rows and the benchmark report's hosts. Bumping the rev can move
     # every count, and a new Valgrind starts new series: keep its nixpkgs, not
     # ours. rind-bench/Cargo.toml pins its `swole` harness: move both together.
-    swole.url = "github:kixel-ai/swole/80e06eb967c0a7833a9a289ebac687eb301f1b91";
+    swole.url = "github:kixel-ai/swole/123c9e7f25515c13e8a911a6f2648db0c7ef8a64";
   };
 
   outputs =
@@ -158,16 +158,15 @@
 
           # A shell that builds `target`, a target with no rind assembly, and
           # runs its tests under qemu-user, as `just qemu` does, or natively
-          # where the host can, as x86_64 runs i686. `cross` is the nixpkgs
-          # cross set whose C toolchain the tests' aws-lc-rs dev-dependency
-          # builds with; rind itself needs none. `cpu`, if set, is the core
-          # qemu emulates, so it traps any newer instruction. `rustflags`, if
-          # set, is passed to every build for `target`, its doctests included.
+          # where the host can, as an aarch64 host runs the aarch64 shell's.
+          # `cross` is the nixpkgs cross set whose C toolchain the tests'
+          # aws-lc-rs dev-dependency builds with; rind itself needs none.
+          # `rustflags`, if set, is passed to every build for `target`, its
+          # doctests included.
           qemu-shell =
             {
               target,
               cross,
-              cpu ? null,
               rustflags ? null,
             }:
             let
@@ -200,44 +199,12 @@
               // pkgs.lib.optionalAttrs (!native) {
                 "CARGO_TARGET_${var}_RUNNER" = "qemu-${cross.stdenv.hostPlatform.qemuArch}";
               }
-              // pkgs.lib.optionalAttrs (cpu != null) { QEMU_CPU = cpu; }
               // pkgs.lib.optionalAttrs (rustflags != null) {
                 "CARGO_TARGET_${var}_RUSTFLAGS" = rustflags;
                 # Cargo hands rustdoc, which links the doctests, only these.
                 RUSTDOCFLAGS = rustflags;
               };
             };
-
-          # aws-lc's ACVP client, of the aws-lc release nixpkgs pins. Its
-          # `-json` mode answers vector sets offline through a module wrapper,
-          # as `rind-acvp`'s tests run it on rind's FIPS module.
-          acvptool = pkgs.buildGoModule {
-            pname = "acvptool";
-            inherit (pkgs.aws-lc) version src;
-            subPackages = [ "util/fipstools/acvp/acvptool" ];
-            vendorHash = "sha256-495bUr3Cuo7kuhuNLMVhrVg9NXTAXyFmnXRmBrCHovA=";
-            # It forwards ML-DSA's `externalMu` from external-interface groups
-            # too, which a wrapper then reads as the internal interface.
-            # See UPSTREAM.md, "acvptool sends ML-DSA's externalMu for the
-            # external interface".
-            postPatch = ''
-              file=util/fipstools/acvp/acvptool/subprocess/ml_dsa.go
-              substituteInPlace $file --replace-fail \
-                'boolToBytes(group.ExternalMu))' \
-                'boolToBytes(internalOnly(group.SignatureInterface, group.ExternalMu)))'
-              cat >>$file <<'EOF'
-
-              // internalOnly is externalMu for the internal interface, the only
-              // one it applies to, and absent for the external one.
-              func internalOnly(signatureInterface string, externalMu *bool) *bool {
-              	if !strings.EqualFold(signatureInterface, "internal") {
-              		return nil
-              	}
-              	return externalMu
-              }
-              EOF
-            '';
-          };
 
           # The tracer `admin/ct-qemu` loads into qemu-arm or qemu-aarch64,
           # built against the plugin API of the qemu-user its shells run.
@@ -497,6 +464,63 @@
             else
               aeneas-linux;
 
+          # The ESP32-S3 toolchain the board image builds with, which
+          # `devShells.esp32s3` holds for admin/esp32s3-poly1305 and
+          # admin/esp32s3-sha256-layout: esp-rs's rustc 1.97.0.0 (8ea53bcd7)
+          # with its cargo, host std, and the rust-src `-Z build-std` compiles
+          # core from, and Espressif's xtensa-esp-elf binutils and gcc. Both
+          # ship x86_64 Linux binaries, patched here to Nix's loader. Bump
+          # the versions and the three hashes together.
+          esp-rust-version = "1.97.0.0";
+          esp-rust = pkgs.stdenv.mkDerivation {
+            pname = "esp-rust";
+            version = esp-rust-version;
+            srcs = [
+              (pkgs.fetchurl {
+                url = "https://github.com/esp-rs/rust-build/releases/download/v${esp-rust-version}/rust-${esp-rust-version}-x86_64-unknown-linux-gnu.tar.xz";
+                hash = "sha256-qZv+5pIh6f9thjiPaBHuaIzUBeagQAo80XhOjUY+nZk=";
+              })
+              (pkgs.fetchurl {
+                url = "https://github.com/esp-rs/rust-build/releases/download/v${esp-rust-version}/rust-src-${esp-rust-version}.tar.xz";
+                hash = "sha256-Vo1oi5+PMy7E0EZXVE+tI+mc4R6ebPWDWXnmiijGi3M=";
+              })
+            ];
+            sourceRoot = ".";
+            nativeBuildInputs = [ pkgs.autoPatchelfHook ];
+            buildInputs = [
+              pkgs.stdenv.cc.cc.lib
+              pkgs.zlib
+            ];
+            # Stripping would rewrite the std rlibs' objects.
+            dontStrip = true;
+            # The installer's layout, merged: rustc's sysroot is the
+            # directory above its binary, so std and rust-src go beside it.
+            installPhase = ''
+              mkdir -p $out/lib/rustlib/src
+              for component in rustc cargo rust-std-x86_64-unknown-linux-gnu; do
+                cp -r rust-nightly-x86_64-unknown-linux-gnu/$component/. $out/
+              done
+              rm $out/manifest.in
+              cp -r rust-src-nightly/rust-src/lib/rustlib/src/rust $out/lib/rustlib/src/
+            '';
+          };
+          esp-xtensa = pkgs.stdenv.mkDerivation rec {
+            pname = "xtensa-esp-elf";
+            version = "16.1.0_20260609";
+            src = pkgs.fetchurl {
+              url = "https://github.com/espressif/crosstool-NG/releases/download/esp-${version}/xtensa-esp-elf-${version}-x86_64-linux-gnu.tar.xz";
+              hash = "sha256-9wh1Lrs1yrIfGEsldBFO0Rh2GdsO24pLqRPAbKL6Z14=";
+            };
+            nativeBuildInputs = [ pkgs.autoPatchelfHook ];
+            buildInputs = [
+              pkgs.stdenv.cc.cc.lib
+              pkgs.zlib
+            ];
+            # The host's strip would damage the Xtensa libraries.
+            dontStrip = true;
+            installPhase = "cp -r . $out";
+          };
+
           # HOL Light at the commit s2n-bignum's CI checks the fork's base
           # with, `HOLLIGHT_COMMIT` in its
           # `.github/actions/setup-hol-light/action.yml`: the
@@ -731,8 +755,9 @@
                   rustfmt-unstable
                   quest-cli
                   release-plz
-                  # rind-acvp's tests answer ACVP's vector sets through it.
-                  acvptool
+                  # admin/translation-cache-test, which the ledger module runs,
+                  # locks as admin/prove does.
+                  flock
                 ]
                 ++ python-shell.packages
                 ++ pkgs.lib.optionals (!pkgs.stdenv.hostPlatform.isDarwin) [
@@ -1003,18 +1028,6 @@
               env.LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
             };
 
-            # build.yml's nightly ACVP job answers ACVP's sets in it, with
-            # the large-data hash tests, on x86_64 and aarch64.
-            acvp = mkDevShell {
-              packages = [
-                rust-stable.minimal
-                acvptool
-                pkgs.cargo-nextest
-                # The aws-lc-rs dev-dependency builds C.
-                pkgs.cmake
-              ];
-            };
-
             # `just wasm` runs the portable backend's tests on wasm32-wasip2
             # in it, under wasmtime. The toolchain is the default shell's,
             # which already carries the target.
@@ -1102,67 +1115,22 @@
               cross = pkgs.pkgsCross.s390x;
             };
 
-            # `just qemu i686` tests the portable backend on 32-bit x86 in it,
-            # natively on an x86_64 host.
-            i686 = qemu-shell {
-              target = "i686-unknown-linux-gnu";
-              cross = pkgs.pkgsCross.gnu32;
-            };
-
-            # `just qemu riscv64` and `just qemu riscv64-musl` test the
-            # portable backend on riscv64gc Linux, glibc and musl, in them.
+            # `just qemu riscv64` tests the portable backend on riscv64gc
+            # Linux in it.
             riscv64 = qemu-shell {
               target = "riscv64gc-unknown-linux-gnu";
               cross = pkgs.pkgsCross.riscv64;
             };
-            riscv64-musl = qemu-shell {
-              target = "riscv64gc-unknown-linux-musl";
-              cross = pkgs.pkgsCross.riscv64-musl;
-            };
 
-            # `just qemu loongarch64` tests the portable backend on
-            # loongarch64 Linux in it.
-            loongarch64 = qemu-shell {
-              target = "loongarch64-unknown-linux-gnu";
-              cross = pkgs.pkgsCross.loongarch64-linux;
-            };
-
-            # `just qemu armv6` and `just qemu armv6-softfloat` test the
-            # portable backend on the ARM1176 of the Raspberry Pi 1 and Zero.
-            # Rust builds `arm-unknown-linux-gnueabi` for ARMv6 too, and the
-            # ARMv5TE glibc it links against runs there.
-            armv6 = qemu-shell {
-              target = "arm-unknown-linux-gnueabihf";
-              cross = pkgs.pkgsCross.raspberryPi;
-              cpu = "arm1176";
-            };
-            armv6-softfloat = qemu-shell {
-              target = "arm-unknown-linux-gnueabi";
-              cross = pkgs.pkgsCross.armv5tel-multiplatform;
-              cpu = "arm1176";
-            };
-
-            # `just qemu powerpc64le`, `just qemu powerpc64`, and `just qemu
-            # powerpc` test the portable backend on PowerPC Linux in them,
-            # the last two big-endian. Rust's powerpc64 target uses the ELFv1
-            # ABI, unlike nixpkgs' default `ppc64`. Rust links both big-endian
-            # targets with its own lld, which refuses ELFv1 objects, and on
-            # 32-bit PowerPC supports only the Secure PLT: nixpkgs' ppc32 gcc
-            # is built without `--enable-secureplt`, so its objects, its
-            # `crtbeginS.o` included, use the BSS PLT, which lld links without
-            # error into a binary that crashes. GNU ld handles both. gcc obeys
-            # the last `-fuse-ld`, so a trailing one picks GNU ld.
-            # See UPSTREAM.md, "rust-lld cannot link ELFv1" and "lld links
-            # BSS-PLT objects into a crashing ppc32 binary".
-            powerpc64le = qemu-shell {
-              target = "powerpc64le-unknown-linux-gnu";
-              cross = pkgs.pkgsCross.powernv;
-            };
-            powerpc64 = qemu-shell {
-              target = "powerpc64-unknown-linux-gnu";
-              cross = pkgs.pkgsCross.ppc64-elfv1;
-              rustflags = "-C link-arg=-fuse-ld=bfd";
-            };
+            # `just qemu powerpc` tests the portable backend on big-endian
+            # 32-bit PowerPC Linux in it. Rust links the target with its own
+            # lld, which on 32-bit PowerPC supports only the Secure PLT:
+            # nixpkgs' ppc32 gcc is built without `--enable-secureplt`, so
+            # its objects, its `crtbeginS.o` included, use the BSS PLT, which
+            # lld links without error into a binary that crashes. GNU ld
+            # handles it. gcc obeys the last `-fuse-ld`, so a trailing one
+            # picks GNU ld. See UPSTREAM.md, "lld links BSS-PLT objects into
+            # a crashing ppc32 binary".
             powerpc = qemu-shell {
               target = "powerpc-unknown-linux-gnu";
               cross = pkgs.pkgsCross.ppc32;
@@ -1208,6 +1176,20 @@
           # `rind-cpuid` under `sde` in it, and `admin/ct-sde` traces them.
           # SDE runs only on x86_64.
           // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+            # admin/esp32s3-poly1305 and admin/esp32s3-sha256-layout run in
+            # it, in quest.toml's `esp32s3-poly1305` and the weekly
+            # esp32s3-sha256-layout workflow: the esp toolchain above, which
+            # they find by these variables, and the Python they run. Its
+            # releases are x86_64 Linux builds, so the shell is too.
+            esp32s3 = mkDevShell {
+              packages = [ pkgs.python3 ];
+              env = {
+                RIND_ESP_RUSTC = "${esp-rust}/bin/rustc";
+                RIND_ESP_CARGO = "${esp-rust}/bin/cargo";
+                RIND_XTENSA_BIN = "${esp-xtensa}/bin";
+              };
+            };
+
             sde = mkDevShell {
               packages = with pkgs; [
                 rust-stable.minimal
@@ -1217,9 +1199,6 @@
                 openssl
                 python3
                 sde
-                # x86-cpu.yml answers ACVP's sets on Diamond Rapids with it.
-                acvptool
-                cargo-nextest
                 # `admin/ct-sde` runs SDE without ASLR by its `setarch`.
                 util-linux
               ];

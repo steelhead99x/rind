@@ -3,7 +3,7 @@ name = "rind"
 version = "0.6.0"
 edition = "2024"
 repository = "https://github.com/kixel-ai/rind"
-homepage = "https://rind.kixel.ai"
+homepage = "https://rind.kixel.me"
 license = "(Apache-2.0 OR ISC OR MIT-0) AND (Apache-2.0 OR ISC OR MIT) AND Apache-2.0 AND ISC AND BSD-3-Clause AND MIT"
 readme = "README.md"
 description = "Fast, formally verified cryptography"
@@ -66,15 +66,14 @@ crabgrind = { version = "0.4", optional = true }
 zeroize = { version = "1.9", default-features = false, optional = true }
 
 # The portable backend, which armv7 builds on: libcrux's portable Rust, with
-# no C or intrinsics features enabled, fiat-crypto's for the NIST curves, and
-# curve25519-dalek's for X25519 and Ed25519. The cfg is build.rs's choice of
+# no C or intrinsics features enabled, and curve25519-dalek's for X25519 and
+# Ed25519. The cfg is build.rs's choice of
 # the arm or portable backend (or portable for aarch64 without NEON), which a
 # manifest cannot read. dalek's features are the ones Beneficial AI
 # Foundation's proofs of it build it with, which `admin/prove dalek` checks:
 # `zeroize` adds a wipe of the ladder's last bit, which those proofs cover.
 [target.'cfg(any(rind_portable, target_endian = "big", all(target_arch = "aarch64", not(target_feature = "neon")), all(target_arch = "x86_64", not(target_feature = "sse2")), not(any(target_arch = "x86_64", target_arch = "aarch64"))))'.dependencies]
 curve25519-dalek = { version = "5.1", default-features = false, features = ["alloc", "precomputed-tables", "zeroize"] }
-fiat-crypto = { version = "0.3", default-features = false }
 libcrux-hacl-rs = { version = "0.0.7", features = ["alloc"] }
 libcrux-macros = "0.0.4"
 
@@ -100,8 +99,6 @@ blake2 = { version = "0.11", default-features = false }
 libcrux-hacl-rs = { version = "0.0.7", features = ["alloc"] }
 # ristretto255's differential reference; aws-lc-rs has no ristretto255.
 curve25519-dalek = { version = "5.1", default-features = false, features = ["precomputed-tables"] }
-# Checks armv7's NIST curve arithmetic against s2n-bignum's on the other arches.
-fiat-crypto = { version = "0.3", default-features = false }
 # CCTV gzips its ML-KEM modulus vectors.
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 hex = { version = "0.4", features = ["serde"] }
@@ -155,8 +152,7 @@ ml-kem = { version = "0.3", default-features = false, features = ["hazmat"] }
 getrandom = { version = "0.4", features = ["sys_rng"] }
 rsa = { version = "0.10", features = ["pkcs1v15"] }
 # HACL*'s curves, which rind runs nowhere: the X25519 oracle on every tier,
-# Ed25519's except on the portable backend, where rind runs HACL*'s
-# SHA-512, and P-256's on armv7 and the portable backend, where rind and
+# Ed25519's, and P-256's on armv7 and the portable backend, where rind and
 # aws-lc-rs both run fiat-crypto's field arithmetic.
 libcrux-curve25519 = "0.0.10"
 libcrux-ed25519 = "0.0.11"
@@ -204,7 +200,7 @@ vrf-rfc9381 = { version = "0.0.7", default-features = false, features = ["p256"]
 fips205 = "0.5"
 # Encodes RustCrypto's SLH-DSA keys.
 pkcs8 = { version = "0.11", default-features = false, features = ["alloc"] }
-slh-dsa = "=0.2.0-rc.5"
+slh-dsa = "=0.2.0"
 # RFC 9591's FROST, which aws-lc-rs does not offer: the Zcash Foundation's
 # reference crates, with the `rand_core` their dealer and nonces draw from.
 frost-ed25519 = { version = "3", default-features = false }
@@ -266,8 +262,7 @@ unexpected_cfgs = { level = "warn", check-cfg = [
   # src/low/entry.rs, `leave_secret`).
   "cfg(rind_dit_sticky)",
   # Picks the barrier after setting DIT on any target, to measure its cost:
-  # "apple" (the default on Apple's targets, and in the FIPS module's code,
-  # though the module sets no DIT), "isb", or "none" (the default elsewhere;
+  # "apple" (the default on Apple's targets), "isb", or "none" (the default elsewhere;
   # see src/low/aarch64/cpu.rs, `barrier_after_set`).
   'cfg(rind_dit_barrier, values("apple", "isb", "none"))',
   # Leaves DIT on between calls for a bounded batch, to measure coalescing
@@ -277,12 +272,6 @@ unexpected_cfgs = { level = "warn", check-cfg = [
   "cfg(rind_vartime_planted)",
   # Forces the portable backend, for testing it on x86_64 (see build.rs).
   "cfg(rind_portable)",
-  # Builds the FIPS module's source, which draws every random value from its
-  # DRBG (`src/fips_rng.rs`).
-  "cfg(rind_fips)",
-  # Builds the FIPS module so `RIND_FIPS_BREAK` corrupts the self-test it
-  # names, as a lab checks each failure path (`src/fips.rs`).
-  "cfg(rind_fips_break)",
   # curve25519-dalek's backend overrides, which armv7 refuses.
   'cfg(curve25519_dalek_bits, values("32", "64"))',
   'cfg(curve25519_dalek_backend, values("fiat", "serial", "simd", "avx512"))',

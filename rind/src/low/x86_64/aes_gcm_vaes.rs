@@ -29,7 +29,7 @@ use core::arch::x86_64::*;
 
 use super::aes::HwKey;
 use super::cpu::{HaveAvx512ForAesGcm, HaveVaesAvx2ForAesGcm};
-use super::ghash::Ghash;
+use super::ghash::{Clmul, Ghash};
 
 /// Which kernel runs, decided once from the CPU's features.
 #[derive(Clone, Copy)]
@@ -82,24 +82,20 @@ impl VaesKernel {
         Self { htable, width }
     }
 
-    /// The GHASH key's powers in its table, H^n down to H^1: H^8 for the
-    /// 256-bit kernel, after which its table holds their Karatsuba terms,
-    /// and H^16 for the 512-bit one.
-    pub(crate) fn powers(&self) -> &[__m128i] {
-        let halves = self.halves();
-        match self.width {
-            Width::Avx2(_) => &halves[0],
-            Width::Avx512(_) => halves.as_flattened(),
-        }
+    /// The 512-bit kernel's table, H^16 down to H^1, which only
+    /// `GhashTableAvx512`, the one holder of a 512-bit kernel, reads.
+    pub(crate) fn powers(&self) -> &[__m128i; 16] {
+        // SAFETY: as `halves`'.
+        unsafe { &*(&raw const self.htable).cast() }
     }
 
     /// H^8 down to H^1, which the PCLMULQDQ path multiplies by: the 256-bit
     /// kernel's first eight blocks, and the 512-bit kernel's last eight.
-    pub(crate) fn low_powers(&self) -> &[__m128i; 8] {
+    pub(crate) fn low_powers(&self) -> Clmul<'_> {
         let [first, last] = self.halves();
         match self.width {
-            Width::Avx2(_) => first,
-            Width::Avx512(_) => last,
+            Width::Avx2(token) => Clmul::new(first, token.aes_hardware()),
+            Width::Avx512(token) => Clmul::new(last, token.aes_hardware()),
         }
     }
 

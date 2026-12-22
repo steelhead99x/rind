@@ -79,7 +79,7 @@ impl Key {
 
     fn aes_gcm(&self) -> &AesGcm {
         match &self.key.0 {
-            Inner::AesGcm(sealer) => &sealer.key,
+            Inner::AesGcm(expanded) => &expanded.key,
             Inner::ChaCha20Poly1305(_) => unreachable!("`new` expands only AES"),
         }
     }

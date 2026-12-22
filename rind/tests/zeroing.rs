@@ -591,6 +591,7 @@ fn argon2() {
 fn aead() {
     use rind::aead::{
         AES_128_GCM, AES_192_GCM, AES_256_GCM, CHACHA20_POLY1305, Key, Nonce, RandomizedNonceKey,
+        Sealer,
     };
 
     for algorithm in [&AES_128_GCM, &AES_192_GCM, &AES_256_GCM, &CHACHA20_POLY1305] {
@@ -610,6 +611,15 @@ fn aead() {
         });
     }
     check_zeroed_on_drop(Box::pin(RandomizedNonceKey::new(&[0xffu8; 32])));
+
+    // A sealer mid-block, holding unused keystream and a partial block.
+    for algorithm in [&AES_128_GCM, &CHACHA20_POLY1305] {
+        let key = Key::new(algorithm, &[0xffu8; 32][..algorithm.key_len()]).unwrap();
+        let nonce = Nonce::assume_unique_for_key([0xff; 12]);
+        let mut sealer = Sealer::new(&key, nonce, &[0xff; 3]).unwrap();
+        sealer.update(&mut [0xff; 21]).unwrap();
+        check_zeroed_on_drop(Box::pin(sealer));
+    }
 
     use rind::aead::gcm::{self, TagLength};
     use rind::cipher;

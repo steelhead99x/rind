@@ -71,6 +71,28 @@ impl Argon2Kernel {
             Self::Neon => unsafe { neon::compress(x, y, out) },
         }
     }
+
+    /// Fetches `block`'s 16 cache lines toward L1, whatever its kernel.
+    #[inline(always)]
+    pub(in crate::low) fn prefetch(self, block: *const Argon2Block) {
+        prefetch_block(block);
+    }
+}
+
+/// Fetches `block`'s 16 cache lines toward L1 with `prfm pldl1keep`.
+#[inline(always)]
+fn prefetch_block(block: *const Argon2Block) {
+    for offset in (0..size_of::<Argon2Block>()).step_by(64) {
+        // SAFETY: a prefetch never faults and is not architecturally
+        // visible, whatever the address.
+        unsafe {
+            core::arch::asm!(
+                "prfm pldl1keep, [{ptr}]",
+                ptr = in(reg) block.cast::<u8>().wrapping_add(offset),
+                options(readonly, nostack, preserves_flags)
+            )
+        };
+    }
 }
 
 /// `x + y + 2 * (x mod 2^32) * (y mod 2^32)` for two pairs of lanes at once,
@@ -477,7 +499,14 @@ mod sha3 {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
+    use crate::low::abi::call;
     use crate::low::generic::argon2::assert_matches_portable;
+
+    #[test]
+    fn abi() {
+        let block = Argon2Block::ZERO;
+        call!(prefetch_block, &raw const block);
+    }
 
     #[test]
     fn neon_matches_portable() {

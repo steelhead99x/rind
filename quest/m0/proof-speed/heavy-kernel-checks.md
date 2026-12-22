@@ -19,4 +19,4 @@ Steps:
 
 ## Related
 
-- [Add --fast Lean proof driver, deduplicate translations, and cache hosted Lake builds](/quest/m0/nightly-green/prove-lean-time-limit.md) - the hosted `lean` job's time and memory limits
+- [Check the Lean proofs on a self-hosted runner](/quest/m0/nightly-green/prove-lean-time-limit.md) - brings the `lean` job back, off hosted runners

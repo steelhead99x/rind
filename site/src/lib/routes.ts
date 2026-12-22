@@ -21,13 +21,3 @@ export const routes: Route[] = [
 	{ slug: "object_store", upstream: "object_store", title: "Run object_store on rind", crate: "rind-object-store" },
 	{ slug: "openmls", upstream: "openmls", title: "Run openmls on rind", crate: "rind-openmls" },
 ];
-
-// The landing page's way to a reader's own library: a link to each page, and to
-// the list of crates that pick a backend for you.
-export const picker = {
-	title: "Switch from the library you use",
-	links: [
-		...routes.map((r) => ({ label: r.upstream, href: `/from/${r.slug}` })),
-		{ label: "another crate", href: "/from" },
-	],
-};

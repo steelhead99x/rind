@@ -87,7 +87,7 @@ impl GhashTable {
         }
         if let Some(token) = HaveVaesAvx2ForAesGcm::check() {
             let vaes = VaesKernel::avx2(h, token);
-            let vale = AvxKernel::new(Clmul(vaes.low_powers()), h, token.avx_movbe());
+            let vale = AvxKernel::new(vaes.low_powers(), h, token.avx_movbe());
             return Self::VaesAvx2(vaes, vale);
         }
         if let Some(token) = HaveAvxMovbeForAesGcm::check() {
@@ -105,7 +105,7 @@ impl GhashTable {
         match self {
             Self::Clmul(table) | Self::Avx(table, _) => Some(table.clmul()),
             Self::VaesAvx2(vaes, _) | Self::Avx512(GhashTableAvx512 { vaes, .. }) => {
-                Some(Clmul(vaes.low_powers()))
+                Some(vaes.low_powers())
             }
             Self::Ssse3(_) | Self::Nohw(_) => None,
         }
@@ -167,12 +167,18 @@ impl ClmulTable {
 
 /// Powers of a GHASH key, H^8 down to H^1, which the PCLMULQDQ path
 /// multiplies by: a view of a [`ClmulTable`], or of the table a VAES kernel
-/// already holds, so it is not copied. Each table it views proves the CPU has
-/// PCLMULQDQ.
+/// already holds, so it is not copied. Only a `HaveAesHardware` token builds
+/// one, so a `Clmul` proves the CPU has PCLMULQDQ and SSSE3.
 #[derive(Clone, Copy)]
-pub(crate) struct Clmul<'a>(pub(crate) &'a [__m128i; 8]);
+pub(crate) struct Clmul<'a>(&'a [__m128i; 8]);
 
-impl Clmul<'_> {
+impl<'a> Clmul<'a> {
+    /// Views `powers`, H^8 down to H^1, on a CPU the token proves can
+    /// multiply by them.
+    pub(crate) fn new(powers: &'a [__m128i; 8], _: HaveAesHardware) -> Self {
+        Self(powers)
+    }
+
     /// H^(8-i), and its halves XORed, the factor of the middle Karatsuba
     /// term: one shuffle and XOR on the power already loaded, rather than a
     /// third of the table to build at key setup and load here.
@@ -298,11 +304,9 @@ impl GhashTableAvx512 {
     /// H^16, H^15, ... H^1: descending, so a tail of `n` blocks multiplies
     /// by the last `n`.
     fn powers(&self) -> &[__m512i; 4] {
-        let powers = self.vaes.powers();
-        assert_eq!(powers.len(), 16);
-        // SAFETY: the 512-bit kernel's table holds 16 powers, 64-byte
+        // SAFETY: 16 `__m128i` are four `__m512i`, the table is 64-byte
         // aligned as `__m512i` needs, and any bits are a valid `__m512i`.
-        unsafe { &*powers.as_ptr().cast() }
+        unsafe { &*core::ptr::from_ref(self.vaes.powers()).cast() }
     }
 
     #[target_feature(enable = "vpclmulqdq,avx512bw,avx512f,avx512vl")]
@@ -334,7 +338,7 @@ impl GhashTableAvx512 {
 
         // A short input, such as AAD or the length block, has too few blocks
         // to fill vectors, so it is quicker to hash it by the PCLMULQDQ path.
-        Clmul(self.vaes.low_powers()).add(remainder, current)
+        self.vaes.low_powers().add(remainder, current)
     }
 }
 
@@ -362,7 +366,7 @@ impl<'a> Ghash<'a> {
                 return;
             }
             GhashTable::Clmul(table) | GhashTable::Avx(table, _) => table.clmul(),
-            GhashTable::VaesAvx2(vaes, _) => Clmul(vaes.low_powers()),
+            GhashTable::VaesAvx2(vaes, _) => vaes.low_powers(),
             GhashTable::Ssse3(table) => {
                 return self.add_by(bytes, |xi, blocks| table.ghash(xi, blocks));
             }
@@ -370,7 +374,8 @@ impl<'a> Ghash<'a> {
                 return self.add_by(bytes, |xi, blocks| table.ghash(xi, blocks));
             }
         };
-        // SAFETY: each table `clmul` views proves PCLMULQDQ.
+        // SAFETY: only a `HaveAesHardware` token builds a `Clmul`, which
+        // proves PCLMULQDQ and SSSE3.
         self.current = unsafe { clmul.add(bytes, self.current) };
     }
 
@@ -398,8 +403,8 @@ impl<'a> Ghash<'a> {
         let Some(clmul) = self.table.clmul() else {
             return self.add(&block.to_be_bytes());
         };
-        // SAFETY: each table `clmul` views proves PCLMULQDQ, and every x86_64
-        // CPU has SSE2.
+        // SAFETY: only a `HaveAesHardware` token builds a `Clmul`, which
+        // proves PCLMULQDQ and SSSE3, and every x86_64 CPU has SSE2.
         self.current = unsafe { clmul.mul_h(_mm_xor_si128(self.current, u128_to_m128i(block))) };
     }
 

@@ -41,7 +41,7 @@ str0m = { version = "0.26", default-features = false }
 str0m-aws-lc-rs = "0.7"
 # SLH-DSA, which aws-lc-rs lacks, and the traits that encode its keys.
 pkcs8 = { version = "0.11", default-features = false, features = ["alloc"] }
-slh-dsa = "=0.2.0-rc.5"
+slh-dsa = "=0.2.0"
 # Each primitive's independent oracle beside aws-lc, which shares no code
 # with the path rind runs, as TESTING.md's primitives table names it.
 aes = "0.9"
@@ -105,10 +105,6 @@ path = "../rind"
 rind-python = { path = "../rind-python" }
 pyo3 = { version = "0.30", features = ["auto-initialize"] }
 
-# The FIPS module builds only here, as rind-fips's build script decides.
-[target.'cfg(all(target_os = "linux", target_env = "gnu", target_endian = "little", target_pointer_width = "64", any(target_arch = "x86_64", target_arch = "aarch64")))'.dependencies]
-rind-fips = { path = "../rind-fips" }
-
 [[bin]]
 name = "legacy"
 path = "fuzzer/legacy.rs"
@@ -147,6 +143,13 @@ bench = false
 [[bin]]
 name = "aead"
 path = "fuzzer/aead.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sealer"
+path = "fuzzer/sealer.rs"
 test = false
 doc = false
 bench = false
@@ -280,13 +283,6 @@ bench = false
 [[bin]]
 name = "str0m"
 path = "fuzzer/str0m.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "fips"
-path = "fuzzer/fips.rs"
 test = false
 doc = false
 bench = false

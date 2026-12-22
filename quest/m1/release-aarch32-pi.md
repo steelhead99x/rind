@@ -2,7 +2,7 @@
 
 ## Goal
 
-The release checks' armv7 leg and Android's `arm-linux-androideabi`, `armv7-linux-androideabi` and `aarch64-linux-android` test binaries run natively on the Raspberry Pi 5 `public-aarch32` runner class, with no qemu binfmt handler involved, and each leg's time on the Pi is recorded against its qemu run. The scheduled batches keep running the same legs on GitHub's hosted runners under qemu, as kixel-ai/dotfiles' plan keeps public async work there. (`qemu (armv6)` and `qemu (armv6-softfloat)` are retired by [trim-qemu-matrix](/quest/m0/slim-down/trim-qemu-matrix.md), and `python.yml` is retired by [remove-python](/quest/m0/slim-down/remove-python.md).)
+The release checks' armv7 leg and Android's `arm-linux-androideabi`, `armv7-linux-androideabi` and `aarch64-linux-android` test binaries run natively on the Raspberry Pi 5 `public-aarch32` runner class, with no qemu binfmt handler involved, and each leg's time on the Pi is recorded against its qemu run. The scheduled batches keep running the same legs on GitHub's hosted runners under qemu, as kixel-ai/dotfiles' plan keeps public async work there. (`qemu (armv6)` and `qemu (armv6-softfloat)` were retired by [kixel-ai/rind#1815](https://github.com/kixel-ai/rind/pull/1815), and `python.yml` is retired by [remove-python](/quest/m0/slim-down/remove-python.md).)
 
 Non-goals: the Pi itself, which kixel-ai/dotfiles provisions; big-endian targets ([s390x-ibm](/quest/m1/release-s390x-ibm.md)).
 

@@ -70,12 +70,6 @@ impl<const N: usize> Blockwise<N> {
     }
 
     // Only Poly1305 uses it.
-    #[cfg(any(
-        rind_backend = "x86_64",
-        all(rind_backend = "portable", target_pointer_width = "64"),
-        rind_poly1305_32,
-        test
-    ))]
     #[expect(
         clippy::arithmetic_side_effects,
         reason = "used <= N always, and take <= space = N - used, so used + take <= N"
@@ -94,12 +88,6 @@ impl<const N: usize> Blockwise<N> {
     }
 
     // Only Poly1305 uses it.
-    #[cfg(any(
-        rind_backend = "x86_64",
-        all(rind_backend = "portable", target_pointer_width = "64"),
-        rind_poly1305_32,
-        test
-    ))]
     pub(crate) fn take(&mut self) -> Option<[u8; N]> {
         if self.used == N {
             self.used = 0;
@@ -110,12 +98,6 @@ impl<const N: usize> Blockwise<N> {
     }
 
     // Only Poly1305's tail reads it.
-    #[cfg(any(
-        rind_backend = "x86_64",
-        all(rind_backend = "portable", target_pointer_width = "64"),
-        rind_poly1305_32,
-        test
-    ))]
     pub(crate) fn peek_remaining(&self) -> Option<&[u8]> {
         if self.used > 0 {
             Some(&self.buffer[..self.used])
@@ -130,12 +112,6 @@ impl<const N: usize> Blockwise<N> {
     }
 
     // Only Poly1305 uses it.
-    #[cfg(any(
-        rind_backend = "x86_64",
-        all(rind_backend = "portable", target_pointer_width = "64"),
-        rind_poly1305_32,
-        test
-    ))]
     #[expect(
         clippy::arithmetic_side_effects,
         reason = "Poly1305 adds its under-N-byte remainder only once used is 0, or when the remainder is empty"

@@ -272,7 +272,7 @@ macro_rules! arg4 {
     clippy::arithmetic_side_effects,
     reason = "a u64 slice is at most isize::MAX / 8 words long, so sums and small multiples of lengths fit in usize"
 )]
-pub(crate) fn bignum_coprime(x: &[u64], y: &[u64], t: &mut [u64]) -> bool {
+pub(crate) fn bignum_coprime(x: &[u64], y: &[u64], t: &mut [u64]) -> u64 {
     assert!(t.len() >= 2 * core::cmp::max(x.len(), y.len()));
     // SAFETY: the arguments passed the assertions `bignum_coprime_unchecked` needs.
     unsafe { bignum_coprime_unchecked(x, y, t) }
@@ -286,7 +286,7 @@ pub(crate) fn bignum_coprime(x: &[u64], y: &[u64], t: &mut [u64]) -> bool {
 ///
 /// The arguments pass `bignum_coprime`'s assertions.
 #[inline(never)]
-unsafe fn bignum_coprime_unchecked(x: &[u64], y: &[u64], t: &mut [u64]) -> bool {
+unsafe fn bignum_coprime_unchecked(x: &[u64], y: &[u64], t: &mut [u64]) -> u64 {
     let ret: u64;
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
@@ -709,7 +709,7 @@ unsafe fn bignum_coprime_unchecked(x: &[u64], y: &[u64], t: &mut [u64]) -> bool 
         out("r9") _,
             )
     };
-    ret > 0
+    ret
 }
 
 #[cfg(test)]

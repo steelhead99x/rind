@@ -58,6 +58,7 @@ while ((${#stack[@]} > 0)); do
     case "${module#Rind.}" in
         X86_64.MlKem.*) echo X86_64.MlKem Sha256x8Ops X86_64 Der ;;
         Aarch64.MlKem.*) echo Aarch64.MlKem Aarch64 Der ;;
+        Portable.MlKem.*) echo Portable.MlKem Portable Der ;;
         X86_64.*) echo Sha256x8Ops X86_64 Der ;;
         Aarch64.*) echo Aarch64 Der ;;
         Portable.*) echo Portable Der ;;

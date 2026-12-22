@@ -73,7 +73,7 @@ impl DtlsProvider for RindDtls {
 ///
 /// Only a failing system random source fails it, on which str0m panics.
 fn generate_certificate() -> Option<DtlsCert> {
-    let key = rind_rcgen::KeyPair::generate().ok()?;
+    let key = rind_rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).ok()?;
 
     let mut name = DistinguishedName::new();
     name.push(DnType::OrganizationName, "DTLS");

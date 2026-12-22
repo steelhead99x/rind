@@ -80,7 +80,7 @@ theorem reference_spec (geometry : mid.argon2.Geometry) (pass : U32)
       refine ⟨hr', ?_⟩
       simpa [referenceRank, selected, hd, hj1'] using hcolumn
 
-/-- With the schedule's initialized prefixes, the indexes passed by an
+/-- With prefixes as `compressReady` asks, the indexes passed by an
 extracted reference selection satisfy the memory wrapper's caller contract. -/
 theorem reference_compressReady (geometry : mid.argon2.Geometry) (pass : U32)
     (slice : Usize) (lane : U32) (index : Usize) (word : U64)
@@ -91,11 +91,14 @@ theorem reference_compressReady (geometry : mid.argon2.Geometry) (pass : U32)
     (hlen : geometry.lane_len.val = 4 * geometry.segment_len.val)
     (hmem : geometry.lane_len.val < wordBase) (hslice : slice.val < 4)
     (hfirst : firstIndex pass.val slice.val ≤ index.val) (hindex : index.val < geometry.segment_len.val)
-    (hlane : lane.val < geometry.lanes.val) :
+    (hlane : lane.val < geometry.lanes.val) {set : Nat → Nat}
+    (hset : set lane.val = if pass.val = 0 then slice.val * geometry.segment_len.val + index.val
+      else 4 * geometry.segment_len.val)
+    (hbefore : pass.val = 0 → ∀ other, slice.val * geometry.segment_len.val ≤ set other)
+    (hlater : pass.val ≠ 0 → ∀ other, set other = 4 * geometry.segment_len.val) :
     let segment := geometry.segment_len.val
     let destination := slice.val * segment + index.val
     let previous := previousColumn segment destination
-    let set := initialized segment pass.val slice.val lane.val index.val
     geometry.reference pass slice lane index word ⦃ ref =>
       ref.1.val < geometry.lanes.val ∧ destination < 4 * segment ∧
       (if pass.val = 0 then destination = set lane.val else destination < set lane.val) ∧
@@ -115,7 +118,8 @@ theorem reference_compressReady (geometry : mid.argon2.Geometry) (pass : U32)
     · exact Nat.mod_lt _ hl
   obtain ⟨hcount, _⟩ := referenceCount_bounds hsegment hslice hfirst hindex hforced
   obtain ⟨_, hoffset⟩ := referenceOrdinal_lt hcount (Nat.mod_lt word.val (by decide : 0 < wordBase))
-  have hready := compressReady hsegment hslice hfirst hindex hlane href hoffset
+  have hready := compressReady hsegment hslice hfirst hindex hlane href hoffset hset
+    (fun hp => hbefore hp _) (fun hp => hlater hp _)
   have hcol :
       ref.2.val = (referenceStart geometry.segment_len.val pass.val slice.val +
         referenceOrdinal (referenceCount geometry.segment_len.val pass.val slice.val index.val sameLane)

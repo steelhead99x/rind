@@ -100,11 +100,6 @@ bash sh/ci.sh >/dev/null 2>&1
 expect "test --tier nightly --base $parent --query
 test --tier nightly --base $parent --only rs --only semver"
 
-# rs-extended runs the FIPS checks itself, so fips is left out beside it.
-PICKED='{"include":[{"task":"fips","tier":"pr"},{"task":"rs-extended","tier":"nightly"}]}' bash sh/ci.sh >/dev/null 2>&1
-expect "test --tier nightly --base $parent --query
-test --tier nightly --base $parent --only rs-extended"
-
 # A branch deleting a file owes the site's link check.
 git rm -q doomed
 commit 'Delete'
@@ -118,15 +113,15 @@ q="--tier pr --base $parent --fail-fast --no-local-cache"
 CHECK_QUEUE=1 bash sh/ci.sh "$parent" >/dev/null 2>&1
 expect "test $q --query
 test $q --only rs"
-PICKED='{"include":[{"task":"fips","tier":"pr"},{"task":"rs-extended","tier":"nightly"}]}' CHECK_QUEUE=1 bash sh/ci.sh "$parent" >/dev/null 2>&1
+PICKED='{"include":[{"task":"wasm-fixture","tier":"pr"},{"task":"rs-extended","tier":"nightly"}]}' CHECK_QUEUE=1 bash sh/ci.sh "$parent" >/dev/null 2>&1
 expect "test $q --query
-test $q --only fips"
+test $q --only wasm-fixture"
 # The queue's CHECK_MODULES keeps only the affected tasks it names, and runs
 # nothing when it names none of them.
-PICKED='{"include":[{"task":"fips","tier":"pr"},{"task":"format","tier":"pr"},{"task":"rs","tier":"pr"}]}' CHECK_QUEUE=1 CHECK_MODULES='rs fips' bash sh/ci.sh "$parent" >/dev/null 2>&1
+PICKED='{"include":[{"task":"wasm-fixture","tier":"pr"},{"task":"format","tier":"pr"},{"task":"rs","tier":"pr"}]}' CHECK_QUEUE=1 CHECK_MODULES='rs wasm-fixture' bash sh/ci.sh "$parent" >/dev/null 2>&1
 expect "test $q --query
-test $q --only fips --only rs"
-PICKED='{"include":[{"task":"format","tier":"pr"}]}' CHECK_QUEUE=1 CHECK_MODULES='rs fips' bash sh/ci.sh "$parent" >/dev/null 2>&1
+test $q --only wasm-fixture --only rs"
+PICKED='{"include":[{"task":"format","tier":"pr"}]}' CHECK_QUEUE=1 CHECK_MODULES='rs wasm-fixture' bash sh/ci.sh "$parent" >/dev/null 2>&1
 expect "test $q --query"
 
 # Adding a file under rind/src/{low,mid,high}/ owes admin/test-scope's check,
