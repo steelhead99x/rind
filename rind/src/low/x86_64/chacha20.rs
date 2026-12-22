@@ -61,7 +61,6 @@ impl ChaCha20 {
     /// with `mid::chacha20::check_counter`.
     pub(crate) fn cipher(&mut self, buffer: &mut [u8]) {
         match (self.vg, self.ssse3, buffer.len()) {
-            (Some(vg), _, VG_MIN_LEN..) => cipher_vg(vg, &self.key, &self.counter_nonce, buffer),
             (Some(vg), _, 65..) => cipher_vg(vg, &self.key, &self.counter_nonce, buffer),
             // SAFETY: the buffer is at least `SSSE3_4X_MIN_LEN` bytes.
             (None, Some(t), SSSE3_4X_MIN_LEN..) => unsafe {
@@ -212,10 +211,6 @@ fn words<const B: usize, const W: usize>(bytes: &[u8; B]) -> [u32; W] {
     words
 }
 
-/// This is the primary verified-garbage threshold. Shorter buffers on AVX2 or
-/// AVX-512 VL use the same routines from the 65-byte accelerated-path cutoff.
-const VG_MIN_LEN: usize = 256;
-
 /// From this length aws-lc runs its SSSE3 routine, which computes four
 /// blocks at a time, rather than its integer one.
 const SSSE3_4X_MIN_LEN: usize = 129;
@@ -276,6 +271,10 @@ unsafe extern "sysv64" fn chacha20_ctr32_ssse3_4x(
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    /// A length past the 65-byte cutoff from which AVX2 and AVX-512 VL buffers
+    /// use verified-garbage's routines, for the BINSEC check of those routines.
+    const VG_MIN_LEN: usize = 256;
+
     use super::*;
     use crate::low::ct;
     use crate::low::x86_64::adx_mux::tests::Rng;

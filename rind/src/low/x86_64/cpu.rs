@@ -744,8 +744,6 @@ pub(crate) fn is_intel() -> bool {
 /// AMD's Zen 5 Granite Ridge die (family 1Ah model 44h: Ryzen 9000
 /// desktops, Fire Range laptops, and EPYC 4005), by CPUID leaf 1 and vendor.
 const DESKTOP_ZEN5: u32 = 1 << 26;
-/// Intel's Coffee Lake U0, by CPUID leaf 1's processor signature and vendor.
-const COFFEE_LAKE_U0: u32 = 1 << 25;
 /// What rind's AVX2 kernels use, for [`HaveAvx2`].
 const AVX2_KERNELS: u32 = AVX | AVX2 | BMI1 | BMI2 | POPCNT | SSSE3;
 /// What the AES-GCM kernels for wider vectors build on: the AVX2 ISA, AES-NI
@@ -822,7 +820,6 @@ fn detect() -> u32 {
         (FAMILY_19H, "family19h"),
         (FAMILY_1AH, "family1ah"),
         (DESKTOP_ZEN5, "desktop_zen5"),
-        (COFFEE_LAKE_U0, "coffee_lake_u0"),
     ]
     .into_iter()
     .filter(|&(bit, name)| found & bit != 0 && !super::super::cpu_denied(name))
@@ -840,10 +837,6 @@ fn decode(r: Registers) -> u32 {
     // Family 1Ah, model 44h, at any stepping.
     if r.amd && r.eax1 & 0x0fff_0ff0 == 0x00b4_0f40 {
         features |= DESKTOP_ZEN5;
-    }
-    // Intel lists 06-9e-0a as Coffee Lake U0 in its microcode release notes.
-    if r.intel && r.eax1 & 0x0fff_0fff == 0x0009_06ea {
-        features |= COFFEE_LAKE_U0;
     }
     features
 }
@@ -925,8 +918,7 @@ mod tests {
     #[test]
     fn detects_what_std_does() {
         assert_eq!(
-            (decode(registers()) | ENABLED)
-                & !(INTEL | FAMILY_19H | FAMILY_1AH | DESKTOP_ZEN5 | COFFEE_LAKE_U0),
+            (decode(registers()) | ENABLED) & !(INTEL | FAMILY_19H | FAMILY_1AH | DESKTOP_ZEN5),
             std_detected()
         );
     }
@@ -1120,32 +1112,6 @@ mod tests {
             ..r
         };
         assert_eq!(decode(avx), INTEL | AVX | BMI1 | BMI2);
-    }
-
-    #[test]
-    fn recognizes_coffee_lake_u0() {
-        let coffee_lake = Registers {
-            intel: true,
-            eax1: 0x0009_06ea,
-            ..Registers::default()
-        };
-        assert_eq!(decode(coffee_lake), INTEL | COFFEE_LAKE_U0);
-        for eax1 in [0x0009_06e9, 0x0009_06eb, 0x0003_06a9] {
-            assert_eq!(
-                decode(Registers {
-                    eax1,
-                    ..coffee_lake
-                }),
-                INTEL
-            );
-        }
-        assert_eq!(
-            decode(Registers {
-                intel: false,
-                ..coffee_lake
-            }),
-            0
-        );
     }
 
     #[test]

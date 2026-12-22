@@ -1132,7 +1132,6 @@ class Verified(unittest.TestCase):
             {"adx": 1, "intel": 1},
             {"adx": 0},
             {"adx": 1, "zen3": 1},
-            {"adx": 1, "intel": 1, "coffee_lake_u0": 1},
         ]:
             h = {"main": "HEAD", "cpu": {"arch": "x86_64"}, "os": "Linux", "rind_cpu": {"cpuid": avx2 | cpu}}
             entry = br.proof_for(table, "rind", "ed25519-verify", h)
