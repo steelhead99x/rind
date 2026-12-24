@@ -1378,7 +1378,7 @@ SPEC_FUZZ_SERVER="$PWD/proofs/.lake/build/bin/spec-server" \
 The heavy suites run weekly on GitHub's hosted runners: `fuzz`, `ctgrind`,
 and `bench` on Saturday, `miri`, `x86-cpu`, `timing`, `nanoda`, `spec-fuzz`, and the
 ESP32-S3 Poly1305 check on Sunday (UTC),
-each hours from the others, as their `cron:` lines set, so no two fill the
+each at least an hour from the others, as their `cron:` lines set, so no two fill the
 organization's 60 concurrent hosted jobs together, and off the hour, which
 GitHub delays most. `ctgrind` alone exceeds that cap, so some rows queue.
 Its six-hour portable jobs can overlap `bench`, which starts five hours later.
