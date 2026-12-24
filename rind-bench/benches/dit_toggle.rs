@@ -2,7 +2,8 @@
 //!
 //! Every rind call that handles a secret enters at its start and leaves at its
 //! end; on an aarch64 core with DIT that sets data-independent timing on and
-//! then off, with Apple's speculation barrier after the set on Apple's cores.
+//! then off, with Apple's speculation barrier after the set on Apple's
+//! targets and on aarch64 Linux.
 //! These rows time calls that do almost nothing, so the toggle is nearly all
 //! of what they measure. As in every other rind row, `rind` is timed holding
 //! [`rind::cpu::Dit`], and the `dit-per-call/` module times it again without:
@@ -35,8 +36,9 @@ use std::hint::black_box;
 use common::{Dit, dit};
 
 /// Says on stderr whether this CPU reports `dit` and `sb`, which pick what the
-/// guard runs (on Apple's cores, `sb` after setting DIT where there is one,
-/// `dsb nsh; isb sy` where not), and whether a fresh guard turned DIT on.
+/// guard runs (on Apple's targets and aarch64 Linux, `sb` after setting DIT
+/// where there is one, `dsb nsh; isb sy` where not), and whether a fresh guard
+/// turned DIT on.
 #[cfg(not(target_arch = "xtensa"))]
 fn report_features() {
     #[cfg(target_arch = "aarch64")]

@@ -352,8 +352,8 @@ fn detect() -> u8 {
         | (if sha3 { SHA3 } else { 0 })
         | (if sve2 { SVE2 } else { 0 })
         | (if dit { DIT } else { 0 });
-    // Apple's barrier after setting DIT, and a `rind_dit_barrier="apple"`
-    // build anywhere, use `sb` where the core has it.
+    // Apple's barrier after setting DIT (on Apple's targets, aarch64 Linux,
+    // and a `rind_dit_barrier="apple"` build) uses `sb` where the core has it.
     features
         | if test_toggle("sb", detected!("sb")) {
             SB
@@ -652,16 +652,27 @@ mod dit {
     }
 
     /// The barrier after `msr DIT, #1`: Apple's sequence on Apple's targets,
-    /// none on any other aarch64 target.
+    /// and on every aarch64 Linux target, whatever the core. Linux runs on
+    /// Apple silicon, bare or in a VM (Asahi, OrbStack, UTM), where
+    /// `aarch64-unknown-linux-gnu` is still the core Apple's advice is for.
+    /// Choosing by `MIDR_EL1` would put a branch between the `msr` and the
+    /// barrier, and a mispredicted branch would run the caller's code
+    /// speculatively with no barrier, so Linux does not branch after the
+    /// `msr`: every path that sets DIT there is followed by the barrier
+    /// (`maybe_enable`'s feature and already-on checks remain ordinary
+    /// branches, as on Apple's targets). Whether DIT is set at all still
+    /// depends on the kernel reporting it. Elsewhere no barrier runs: of the
+    /// other targets, rind finds DIT only on Android or when compiled with
+    /// `+dit` (PLATFORMS.md).
     ///
     /// The Arm architecture needs none. "Writes to PSTATE occur in program
     /// order without the need for additional synchronization" (Arm ARM DDI
     /// 0487 M.d, C5.1.3.3), and "Instructions speculatively executed between
     /// the change of PSTATE.DIT from 0 to 1 and the change of PSTATE.DIT from
     /// 1 to 0 are considered part of the data-independent-time sequence of
-    /// code" (B1.5.6). So on a core that is not Apple's, rind relies on that
-    /// architectural rule alone. No core other than Apple's has been tested
-    /// for it here. The sources are in benchmarks/apple-dit-barrier.md.
+    /// code" (B1.5.6). Off Linux and Apple's targets rind relies on that
+    /// rule alone. No core other than Apple's has been tested for it here.
+    /// The sources are in benchmarks/apple-dit-barrier.md.
     ///
     /// Apple asks for a speculation barrier after setting DIT: "To ensure
     /// that subsequent instruction timing reflects the updated DIT processor
@@ -691,7 +702,7 @@ mod dit {
             rind_dit_barrier = "apple",
             all(
                 not(any(rind_dit_barrier = "isb", rind_dit_barrier = "none")),
-                target_vendor = "apple"
+                any(target_vendor = "apple", target_os = "linux")
             )
         ))]
         apple_barrier();
@@ -710,7 +721,7 @@ mod dit {
             rind_dit_barrier = "apple",
             all(
                 not(any(rind_dit_barrier = "isb", rind_dit_barrier = "none")),
-                target_vendor = "apple"
+                any(target_vendor = "apple", target_os = "linux")
             )
         )),
         allow(
@@ -743,7 +754,7 @@ mod dit {
             rind_dit_barrier = "apple",
             all(
                 not(any(rind_dit_barrier = "isb", rind_dit_barrier = "none")),
-                target_vendor = "apple"
+                any(target_vendor = "apple", target_os = "linux")
             )
         )),
         allow(
