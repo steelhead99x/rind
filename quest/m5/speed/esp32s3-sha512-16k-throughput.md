@@ -1,17 +1,15 @@
-# [M] ESP32-S3 rind SHA-512 uses less energy per 16 KiB digest than hardware mbedTLS
+# [M] ESP32-S3 rind SHA-512 beats hardware mbedTLS throughput at 16 KiB
 
 ## Goal
 
-Use fewer metered USB microjoules per aligned 16 KiB one-shot SHA-512
-digest than hardware-backed mbedTLS on the same 240 MHz ESP32-S3.
-Also beat mbedTLS throughput at that size and preserve the streaming API
-and the SDK's shared peripheral lock.
+Beat hardware-backed mbedTLS throughput for aligned 16 KiB one-shot
+SHA-512 on the same 240 MHz ESP32-S3. Preserve the streaming API and
+the SDK's shared peripheral lock.
 
 ## Plan
 
-- Maintainer decision, 2026-12-06: ✅ make µJ per digest the primary acceptance
-  metric for the 16 KiB follow-up to the initial hardware backend. Limit this quest to SHA-512 on
-  the ESP32-S3.
+- Maintainer decision, 2026-12-12: accept this change on throughput and
+  shared-lock behavior. Earlier USB energy captures remain historical data.
 - The baseline from [#442](https://github.com/steelhead99x/rind/pull/442) is
   75.5 µJ per 16 KiB digest for hardware rind and 62.3 µJ for ESP-IDF
   5.5.1 hardware mbedTLS. Both drew about 0.315 W on the metered USB path.
@@ -28,19 +26,16 @@ and the SDK's shared peripheral lock.
 - Interleave the baseline, candidate, and mbedTLS on the same firmware
   harness at 240 MHz with identical aligned input. Use at least five valid
   windows per size and compare each run's mbedTLS control with its candidate.
-  The candidate's median energy per digest must be below the matched
-  mbedTLS control, and its median throughput must be higher at 16 KiB.
+  The candidate's median throughput must be higher than the matched
+  mbedTLS control at 16 KiB.
   Record 16, 243, and 1,500
   bytes, 17-byte streaming updates, and throughput under concurrent mbedTLS.
   Check for small-message regressions and measure longest lock hold so the
   16 KiB gain does not conceal contention costs.
-- Compute gross metered USB energy per digest from mean FNB58 watts divided
-  by completed digests per second. Report idle watts separately and use the
-  same meter wiring for all candidates and controls. Record firmware size
-  and repeat the differential checks for aligned, unaligned,
-  and flash input, padding boundaries, cloned and interleaved contexts,
-  and concurrent mbedTLS. If the candidate fails either target within the
-  shared-lock constraints, record the bottleneck and measurements.
+- Record firmware size and repeat the differential checks for aligned,
+  unaligned, and flash input, padding boundaries, cloned and interleaved
+  contexts, and concurrent mbedTLS. If the candidate misses the throughput
+  target within the shared-lock constraints, record the bottleneck.
 - Candidate, 2026-12-06: raising the acquisition bound from 32 to 128 blocks
   (4 KiB to 16 KiB) on #442's reviewed head `121eb8491` is saved on the fork
   branch `esp32s3-sha512-16k-candidate` (`4c5c6115c`). Across six paired

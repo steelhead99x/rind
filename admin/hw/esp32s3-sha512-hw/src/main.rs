@@ -11,6 +11,9 @@
 //! digests, then prints `DONE` and idles. admin/hw/esp32s3-sha512-hw.sh reads
 //! every line; each starts with a fixed keyword.
 
+#[cfg(feature = "lock-probe")]
+mod lock_probe;
+
 use std::ffi::{c_int, c_void};
 use std::hint::black_box;
 use std::sync::Arc;
@@ -42,7 +45,10 @@ struct GdmaAllocConfig {
 
 const HW: bool = cfg!(feature = "hw");
 const SIZES: [usize; 4] = [16, 243, 1500, 16384];
-const PATTERN_LEN: usize = 70 * 128 + 64;
+/// The most rind hashes per acquisition of the SHA peripheral: `BATCH_BLOCKS`
+/// (128) blocks, in rind/src/mid/sha2/esp32s3.rs.
+const BATCH: usize = 128 * 128;
+const PATTERN_LEN: usize = 2 * BATCH + 64;
 
 /// FIPS 180-4's SHA-512 examples (the two-block one is 896 bits) and the
 /// million `a`s, which goes through 1,000-byte updates.
@@ -223,7 +229,7 @@ impl Check {
     }
 }
 
-/// Every length to 1,024 bytes, then the DMA chunk (3,968), batch (4,096),
+/// Every length to 1,024 bytes, then the DMA chunk (3,968), batch (16,384),
 /// and multi-batch edges.
 fn lengths() -> Vec<usize> {
     (0..=1024)
@@ -241,6 +247,10 @@ fn lengths() -> Vec<usize> {
             8191,
             8192,
             70 * 128,
+            BATCH - 1,
+            BATCH,
+            BATCH + 1,
+            2 * BATCH + 5,
         ])
         .collect()
 }
@@ -336,7 +346,7 @@ fn differential(totals: &mut (u32, u32)) {
     }
 
     // Two updates at the padding (111, 112), compression (127 to 129), DMA
-    // threshold (256, 257), DMA chunk (3968), and batch (4096) edges.
+    // threshold (256, 257), DMA chunk (3968), and batch (16384) edges.
     let m = &all[..PATTERN_LEN];
     let mut c = Check::new("split-updates");
     let split_lens = [
@@ -358,6 +368,10 @@ fn differential(totals: &mut (u32, u32)) {
         4097,
         4096 + 128 * 3 + 5,
         8192,
+        BATCH - 1,
+        BATCH,
+        BATCH + 1,
+        2 * BATCH + 5,
         PATTERN_LEN,
     ];
     let wants = [
@@ -366,7 +380,21 @@ fn differential(totals: &mut (u32, u32)) {
     ];
     for (i, len) in split_lens.into_iter().enumerate() {
         for split in [
-            0, 1, 63, 111, 112, 127, 128, 129, 256, 257, 3968, 4096, 4097,
+            0,
+            1,
+            63,
+            111,
+            112,
+            127,
+            128,
+            129,
+            256,
+            257,
+            3968,
+            4096,
+            4097,
+            BATCH,
+            BATCH + 1,
         ] {
             if split > len {
                 continue;
@@ -388,7 +416,22 @@ fn differential(totals: &mut (u32, u32)) {
     // Many updates of one chunk size.
     let mut c = Check::new("chunked-updates");
     let want = reference(m);
-    for chunk in [1, 3, 64, 111, 127, 128, 129, 300, 1500, 3968, 4096, 4097] {
+    for chunk in [
+        1,
+        3,
+        64,
+        111,
+        127,
+        128,
+        129,
+        300,
+        1500,
+        3968,
+        4096,
+        4097,
+        BATCH,
+        BATCH + 1,
+    ] {
         let mut ctx = Context::new(&SHA512);
         for piece in m.chunks(chunk) {
             ctx.update(piece);
@@ -633,6 +676,8 @@ fn main() {
         "SHA512-HW v1 label={label} hw={} mhz={mhz} psram={psram} phase={phase} rounds={rounds} window_ms={ms}",
         u8::from(HW)
     );
+    #[cfg(feature = "lock-probe")]
+    lock_probe::run(mhz);
     if phase == 1 {
         let mut totals = (0, 0);
         kats(&mut totals);
