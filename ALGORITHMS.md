@@ -1535,8 +1535,13 @@ libcrux bitsliced block cipher it replaced for AES-GCM from 1200 bytes. On a
 shared 2-core VM the SSE2 one took 0.49-0.77x the four-block port's time for
 AES-GCM, AES-CTR, and CBC decryption at 1200 bytes and 16 KB, and 0.67-1.05x
 the time of aws-lc's C, which bitslices eight blocks into SSE2 registers on
-that row. NEON on aarch64, VSX on powerpc64le, and wasm's simd128 wait on
-measurements on their own targets (`quest/m5/speed/portable-aes-vectors`).
+that row. aarch64 keeps four blocks. On an Apple M1 Pro under `--cfg
+rind_portable`, eight blocks in NEON words took 0.62-0.84x the four-block
+port's time for AES-GCM, AES-CTR, and CBC decryption at 1200 bytes and up,
+but 1.29-1.46x for one to 64 bytes of AES-GCM and AES-CTR, 1.35-1.40x for CBC
+encryption, and 1.58-1.79x to make a key, and little-endian aarch64 with NEON
+runs the aarch64 backend anyway. VSX on powerpc64le and wasm's simd128 wait
+on measurements on their own targets (`quest/m5/speed/portable-aes-vectors`).
 
 AES-192 takes each of these paths with 12 rounds, but for three sources with
 no AES-192: Vale's AES-GCM, so x86_64 runs the by-8 code where Vale would
