@@ -9,8 +9,8 @@ public import VerifiedGarbage.Proof.Framework.X86_64.ResidueScrub
 public import VerifiedGarbage.Proof.Framework.Registration
 public import VerifiedGarbage.Proof.Gcm.X86_64.PrepareCT
 public import VerifiedGarbage.Proof.Gcm.X86_64.PrepareZ
-public import VerifiedGarbage.Proof.Gcm.X86_64.Prepare16
-public import VerifiedGarbage.Proof.Gcm.X86_64.PrepareAvx.Ok
+public import VerifiedGarbage.Proof.Framework.X86_64.Lane0
+public import VerifiedGarbage.Proof.Gcm.Poly
 import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.AddrArith
 import VerifiedGarbage.Proof.Gcm.PreparedPowers
@@ -152,28 +152,6 @@ theorem z_scrubbed :
 
 /-- `vg_aes_gcm_prepare_vpclmul_avx512` as emitted writes `rsp` only in its frames and calls. -/
 theorem z_spSafeFn : Impl.Gcm.X86_64.Fn.prepareZ.all (fun i => !VG.X86_64.isa.writesSp i) = true :=
-  scrubKs_spSafe (by lit_decide)
-
-/-- `vg_aes_gcm_prepare_vpclmul` as emitted (`Impl.Gcm.X86_64.Fn.prepare16`) meets its contract in
-constant time and returns without secret residue. -/
-theorem p16_scrubbed :
-    VerifiedScrubbed target Impl.Gcm.X86_64.Fn.prepare16 (Spec.Gcm.prepareApi.contract X86_64.abi 0) 0 :=
-  verifiedScrubbedAll (api := Spec.Gcm.prepareApi) { code := Impl.Gcm.X86_64.Flag.prepareFlagged 16 Impl.Gcm.X86_64.Prepare16.prepare16, verified := Proof.Gcm.X86_64.Prepare16.prepareFlagged_verified } .avx
-    (prepareOut _)
-
-/-- `vg_aes_gcm_prepare_vpclmul` as emitted writes `rsp` only in its frames and calls. -/
-theorem p16_spSafeFn : Impl.Gcm.X86_64.Fn.prepare16.all (fun i => !VG.X86_64.isa.writesSp i) = true :=
-  scrubKs_spSafe (by lit_decide)
-
-/-- `vg_aes_gcm_prepare_pclmul_avx` as emitted (`Impl.Gcm.X86_64.Fn.prepareAvx`) meets its contract in
-constant time and returns without secret residue. -/
-theorem avx_scrubbed :
-    VerifiedScrubbed target Impl.Gcm.X86_64.Fn.prepareAvx (Spec.Gcm.prepareApi.contract X86_64.abi 0) 0 :=
-  verifiedScrubbedAll (api := Spec.Gcm.prepareApi) { code := Impl.Gcm.X86_64.Flag.prepareFlagged 16 Impl.Gcm.X86_64.PrepareAvx.prepare16, verified := Proof.Gcm.X86_64.PrepareAvx.prepareFlagged_verified } .avx
-    (prepareOut _)
-
-/-- `vg_aes_gcm_prepare_pclmul_avx` as emitted writes `rsp` only in its frames and calls. -/
-theorem avx_spSafeFn : Impl.Gcm.X86_64.Fn.prepareAvx.all (fun i => !VG.X86_64.isa.writesSp i) = true :=
   scrubKs_spSafe (by lit_decide)
 
 /-- `vg_aes_gcm_prepare` as emitted (`Impl.Gcm.X86_64.Fn.prepareAbsent`) meets its contract in

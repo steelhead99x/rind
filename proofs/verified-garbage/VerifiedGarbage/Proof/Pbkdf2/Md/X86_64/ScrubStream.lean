@@ -57,37 +57,6 @@ theorem hmacFinOut (I : Spec.Hmac.Instance) (hD : I.S.digestBytes < 2 ^ 64) (sta
     rw [Sha256.Stream.bytesAt_congr ho]
     exact h k0 text h1 h2 hri hc hro
 
-/-- HMAC's `finalize` over the variant `v`: `finalize_scratch` with its
-working space in a frame of its own (`MdHash.hmacFinF`), with what its
-cleanup (`Impl.Scrub.X86_64.scrubSel`) needs of its code (`sel`), which the
-variant evaluates once, where it is defined. -/
-structure FinImpl where
-  v : MdHash
-  hD : v.I.S.digestBytes < 2 ^ 64 := by decide
-  sel : SelScrub v.I.finalizeApi.sig (16 + hmacFrame v.H) ((Spec.Hmac.finalizeSig v.I.S).retBits 64)
-    (Impl.StackScratch.X86_64.withStackScratch (hmacFrame v.H) .r8 v.H.hmacFin)
-
-/-- `f`'s function before its cleanup. -/
-def FinImpl.plain (f : FinImpl) : Unscrubbed f.v.I.finalizeApi target where
-  suffix := f.v.suffix
-  code := Impl.StackScratch.X86_64.withStackScratch (hmacFrame f.v.H) .r8 f.v.H.hmacFin
-  stack := 16 + hmacFrame f.v.H
-  verified := f.v.hmacFinF
-  spSafe := X86_64.withStackScratch_spSafe_of f.v.hmacFinSp
-
-/-- `f`'s code as emitted, its code and then its cleanup
-(`Impl.Pbkdf2.Md.X86_64.Fn.hmacFinalize`), meets its contract in constant
-time and returns without secret residue. -/
-theorem FinImpl.scrubbed (f : FinImpl) :
-    VerifiedScrubbed target (Impl.Pbkdf2.Md.X86_64.Fn.hmacFinalize f.sel.level f.sel.runs f.v.H)
-      f.plain.contract ((Spec.Hmac.finalizeSig f.v.I.S).retBits 64) :=
-  SelScrub.scrubbed f.plain f.sel (hmacFinOut f.v.I f.hD _)
-
-/-- No instruction of `f`'s code as emitted writes `rsp`. -/
-theorem FinImpl.spSafeFn (f : FinImpl) :
-    (Impl.Pbkdf2.Md.X86_64.Fn.hmacFinalize f.sel.level f.sel.runs f.v.H).all (fun i => !isa.writesSp i) = true :=
-  scrubKs_spSafe f.plain.spSafe
-
 /-- HMAC's `init`'s postcondition reads the memory on return only within
 its two states, for a key of at most a block and of any length. -/
 theorem hmacInitOut (I : Spec.Hmac.Instance) (hR : Proof.Hmac.ReprLocal I.S) (hS : I.S.stateBytes < 2 ^ 64)

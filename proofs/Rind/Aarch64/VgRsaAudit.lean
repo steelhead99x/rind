@@ -1,6 +1,8 @@
 module
 public import Rind.HypothesisWitness
-public import Rind.Aarch64.RsaKey
+public import Rind.Aarch64.RsaLoad
+import Rind.Aarch64.VgCallSail
+import Rind.Aarch64.VgReady
 import all Rind.VgAudit.Artifacts.Rsa.AArch64
 public section
 
@@ -19,18 +21,16 @@ theorem rsaPrecomputePost_eq :
   rfl
 
 theorem rsaPrecomputeRuns : RsaPrecomputeExec := by
-  intro s hp
-  have printed : Cosim.Progs.aarch64Routines.lookup "vg_rsa_public_precompute" =
-      some rsaPrecomputeCode := rfl
-  have code := Option.some.inj (rind.vg.aarch64.vg_rsa_public_precompute.printed.symm.trans printed)
   have contract : rind.vg.aarch64.vg_rsa_public_precompute.contract =
       VG.Spec.Rsa.publicPrecomputeContract VG.AArch64.abi 0 := by
     change rind.vg.aarch64.vg_rsa_public_precompute.artifact.contract = _
     rw [rind.vg.aarch64.vg_rsa_public_precompute.artifact.ofApi]
     rfl
-  rw [rsaPrecomputeInputs_eq, ← contract] at hp
-  rw [rsaPrecomputePost_eq, ← contract, ← code]
-  exact rind.vg.aarch64.vg_rsa_public_precompute.functional s hp
+  unfold RsaPrecomputeExec
+  rw [rsaPrecomputeInputs_eq, rsaPrecomputePost_eq, ← contract]
+  exact ArmPilot.Routine.vgRuns rind.vg.aarch64.vg_rsa_public_precompute
+    (ArmPilot.Routine.Linked.artifactInputs rind.vg.aarch64.vg_rsa_public_precompute.artifact rfl)
+    rfl (by decide) rsa_ready
 
 theorem rsaPrecomputeClosed
     (self : low.aarch64.rsa_vg.Precompute) (pre : Slice U64) (n : Slice U8)
@@ -51,6 +51,29 @@ theorem pubPrecomputeClosed (hrun : Runs) (pre : Slice U64) (n : Slice U8) (bits
         2 ^ (128 * ((bits.val + 63) / 64)) % beNat n.val ⦄ :=
   pub_precompute_spec hrun rsaPrecomputeRuns pre n bits hn h0 hbits hodd hsz1 hsz2 hpre
 
+/-! ## The key loaders, assuming only the entry guard -/
+
+theorem rsa_signature_from_pkcs1_closed (h : Runs) (hheld : low.entry.Entry.assert_held = ok ())
+    (der : Slice U8) :
+    high.signature.rsa.PublicKey.from_pkcs1 der ⦃ r => rsaLoadDer rind.der.pkcs1Components der.val r ⦄ :=
+  rsa_signature_from_pkcs1_load_spec h ⟨hheld, rsaPrecomputeRuns⟩ der
+
+theorem rsa_signature_from_spki_closed (h : Runs) (hheld : low.entry.Entry.assert_held = ok ())
+    (der : Slice U8) :
+    high.signature.rsa.PublicKey.from_spki der ⦃ r => rsaLoadDer rind.der.spkiComponents der.val r ⦄ :=
+  rsa_signature_from_spki_load_spec h ⟨hheld, rsaPrecomputeRuns⟩ der
+
+theorem rsa_key_pair_from_pkcs1_closed (h : Runs) (hheld : low.entry.Entry.assert_held = ok ())
+    (der : Slice U8) :
+    high.signature.rsa.KeyPair.from_pkcs1 der ⦃ r => KeyPairLoad rind.der.privateComponents der.val r ⦄ :=
+  rsa_key_pair_from_pkcs1_spec h ⟨hheld, rsaPrecomputeRuns⟩ der
+
+theorem rsa_key_pair_from_pkcs8_closed (h : Runs) (hheld : low.entry.Entry.assert_held = ok ())
+    (der : Slice U8) :
+    high.signature.rsa.KeyPair.from_pkcs8 der ⦃ r =>
+      KeyPairLoad rind.der.pkcs8PrivateComponents der.val r ⦄ :=
+  rsa_key_pair_from_pkcs8_spec h ⟨hheld, rsaPrecomputeRuns⟩ der
+
 namespace witness
 
 private def modulusBytes := (Array.make 128#usize
@@ -62,6 +85,10 @@ theorem rsaPrecompute : hypotheses_of% rsaPrecomputeClosed :=
 theorem pubPrecompute (h : Runs) : hypotheses_of% pubPrecomputeClosed := by
   refine ⟨h, (Array.repeat 32#usize 0#u64).to_slice, modulusBytes, 1017#usize, ?_, ?_, ?_, ?_,
     ?_, ?_, ?_, trivial⟩ <;> decide +kernel
+
+theorem rsaLoadClosed (h : Runs) (held : low.entry.Entry.assert_held = ok ()) :
+    hypotheses_of% rsa_signature_from_pkcs1_closed :=
+  ⟨h, held, modulusBytes, trivial⟩
 
 end witness
 end rind.aarch64

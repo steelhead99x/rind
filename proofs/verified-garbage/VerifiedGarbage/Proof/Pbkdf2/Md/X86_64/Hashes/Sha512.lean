@@ -229,26 +229,6 @@ def ok {I : Spec.Hmac.Instance} {D : Nat} {initN : String} {iv : Spec.Sha512.Has
   updDepth := Callees.updD K C
   finDepth := Callees.finD K C
 
-/-- The streaming `update` made with `v`, which keeps its working space in a frame of its own. -/
-def updFn (v : Compress) : StreamFn :=
-  { api := Spec.Sha512.updateApi
-    code := Impl.StackScratch.X86_64.withStackScratch 1384 .r8 (Impl.Sha512.X86_64.Stream.update v.callee)
-    contract := Spec.Sha512.updateContract X86_64.abi (8 + 1384)
-    stack := 8 + 1384
-    verified := Proof.Sha512.X86_64.Shared.update v.ok v.mxcsr v.spSafe v.noStack
-    spSafe := X86_64.withStackScratch_spSafe (by decide)
-      (Proof.Sha512.X86_64.Shared.update_spSafe v.spSafe) }
-
-/-- The streaming `finalize` made with `v`, likewise. -/
-def finFn (v : Compress) : StreamFn :=
-  { api := Spec.Sha512.finalizeApi
-    code := Impl.StackScratch.X86_64.withStackScratch 1384 .rcx (Impl.Sha512.X86_64.Stream.finalize v.callee)
-    contract := Spec.Sha512.finalizeContract X86_64.abi (8 + 1384)
-    stack := 8 + 1384
-    verified := Proof.Sha512.X86_64.Shared.finalize v.ok v.mxcsr v.spSafe v.noStack
-    spSafe := X86_64.withStackScratch_spSafe (by decide)
-      (Proof.Sha512.X86_64.Shared.finalize_spSafe v.spSafe) }
-
 /-- SHA-512's one-shot `digest` made with `v`. -/
 def digFn (v : Compress) : StreamFn :=
   { api := Spec.Sha512.digest512Api
@@ -259,116 +239,10 @@ def digFn (v : Compress) : StreamFn :=
       (fun m => List.take_of_length_le (Nat.le_of_eq (Proof.Sha512.md.digest_length _))) v.ok v.mxcsr v.spSafe v.noStack
     spSafe := Proof.Sha512.X86_64.OneShot.spSafe Proof.Sha512.X86_64.OneShot.code512 H0_512 v.spSafe }
 
-/-- The streaming `update` and `finalize` made with `v`, and SHA-512's one-shot `digest`. -/
-def stream (v : Compress) : List StreamFn := [updFn v, finFn v, digFn v]
-
-/-- SHA-384's `finalize` made with `v`, which writes its digest (`finalizeDigest`). -/
-def fin384Fn (v : Compress) : StreamFn :=
-  { api := Spec.Sha512.finalize384Api
-    code := Impl.StackScratch.X86_64.withStackScratch 1384 .rcx
-      (Impl.Sha512.X86_64.Stream.finalizeDigest Impl.Sha512.X86_64.Stream.params384 v.callee)
-    contract := Spec.Sha512.finalizeDigestContract X86_64.abi H0_384 48 Spec.Sha512.sha384 (8 + 1384)
-    stack := 8 + 1384
-    verified := Proof.Sha512.X86_64.Shared.finalizeDigestStack Proof.Sha512.X86_64.Shared.digest384
-      (fun _ => rfl) v.ok v.mxcsr v.spSafe v.noStack
-    spSafe := X86_64.withStackScratch_spSafe (by decide)
-      (Proof.Sha512.X86_64.Shared.digest384.spSafe v.callee v.spSafe) }
-
-/-- SHA-384's one-shot `digest` made with `v`. -/
-def dig384Fn (v : Compress) : StreamFn :=
-  { api := Spec.Sha512.digest384Api
-    code := Proof.Sha512.X86_64.OneShot.digest (Impl.MdStream.X86_64.out64 6) H0_384 v.callee
-    contract := Spec.Sha512.digestContract X86_64.abi 48 Spec.Sha512.sha384 (8 + Proof.Sha512.X86_64.OneShot.frame)
-    stack := 8 + Proof.Sha512.X86_64.OneShot.frame
-    verified := Proof.Sha512.X86_64.OneShot.verified Proof.Sha512.X86_64.OneShot.code384
-      (fun _ => rfl) v.ok v.mxcsr v.spSafe v.noStack
-    spSafe := Proof.Sha512.X86_64.OneShot.spSafe Proof.Sha512.X86_64.OneShot.code384 H0_384 v.spSafe }
-
-/-- SHA-384's `finalize` and one-shot `digest` made with `v`. -/
-def stream384 (v : Compress) : List StreamFn := [fin384Fn v, dig384Fn v]
-
-/-- SHA-512/256's `finalize` made with `v`, which writes its digest (`finalizeDigest`). -/
-def fin512_256Fn (v : Compress) : StreamFn :=
-  { api := Spec.Sha512.finalize512_256Api
-    code := Impl.StackScratch.X86_64.withStackScratch 1384 .rcx
-      (Impl.Sha512.X86_64.Stream.finalizeDigest Impl.Sha512.X86_64.Stream.params512_256 v.callee)
-    contract := Spec.Sha512.finalizeDigestContract X86_64.abi H0_512_256 32 Spec.Sha512.sha512_256 (8 + 1384)
-    stack := 8 + 1384
-    verified := Proof.Sha512.X86_64.Shared.finalizeDigestStack Proof.Sha512.X86_64.Shared.digest512_256
-      (fun _ => rfl) v.ok v.mxcsr v.spSafe v.noStack
-    spSafe := X86_64.withStackScratch_spSafe (by decide)
-      (Proof.Sha512.X86_64.Shared.digest512_256.spSafe v.callee v.spSafe) }
-
-/-- SHA-512/256's one-shot `digest` made with `v`. -/
-def dig512_256Fn (v : Compress) : StreamFn :=
-  { api := Spec.Sha512.digest512_256Api
-    code := Proof.Sha512.X86_64.OneShot.digest (Impl.MdStream.X86_64.out64 4) H0_512_256 v.callee
-    contract := Spec.Sha512.digestContract X86_64.abi 32 Spec.Sha512.sha512_256 (8 + Proof.Sha512.X86_64.OneShot.frame)
-    stack := 8 + Proof.Sha512.X86_64.OneShot.frame
-    verified := Proof.Sha512.X86_64.OneShot.verified Proof.Sha512.X86_64.OneShot.code512_256
-      (fun _ => rfl) v.ok v.mxcsr v.spSafe v.noStack
-    spSafe := Proof.Sha512.X86_64.OneShot.spSafe Proof.Sha512.X86_64.OneShot.code512_256 H0_512_256 v.spSafe }
-
-/-- SHA-512/256's `finalize` and one-shot `digest` made with `v`. -/
-def stream512_256 (v : Compress) : List StreamFn := [fin512_256Fn v, dig512_256Fn v]
-
-/-- SHA-512/224's `finalize` made with `v`, which writes its digest (`finalizeDigest`). -/
-def fin512_224Fn (v : Compress) : StreamFn :=
-  { api := Spec.Sha512.finalize512_224Api
-    code := Impl.StackScratch.X86_64.withStackScratch 1384 .rcx
-      (Impl.Sha512.X86_64.Stream.finalizeDigest Impl.Sha512.X86_64.Stream.params512_224 v.callee)
-    contract := Spec.Sha512.finalizeDigestContract X86_64.abi H0_512_224 28 Spec.Sha512.sha512_224 (8 + 1384)
-    stack := 8 + 1384
-    verified := Proof.Sha512.X86_64.Shared.finalizeDigestStack Proof.Sha512.X86_64.Shared.digest512_224
-      (fun _ => rfl) v.ok v.mxcsr v.spSafe v.noStack
-    spSafe := X86_64.withStackScratch_spSafe (by decide)
-      (Proof.Sha512.X86_64.Shared.digest512_224.spSafe v.callee v.spSafe) }
-
-/-- SHA-512/224's one-shot `digest` made with `v`. -/
-def dig512_224Fn (v : Compress) : StreamFn :=
-  { api := Spec.Sha512.digest512_224Api
-    code := Proof.Sha512.X86_64.OneShot.digest (Impl.MdStream.X86_64.out64 3 ++ Impl.Sha512.X86_64.Stream.outHi 3) H0_512_224 v.callee
-    contract := Spec.Sha512.digestContract X86_64.abi 28 Spec.Sha512.sha512_224 (8 + Proof.Sha512.X86_64.OneShot.frame)
-    stack := 8 + Proof.Sha512.X86_64.OneShot.frame
-    verified := Proof.Sha512.X86_64.OneShot.verified Proof.Sha512.X86_64.OneShot.code512_224
-      (fun _ => rfl) v.ok v.mxcsr v.spSafe v.noStack
-    spSafe := Proof.Sha512.X86_64.OneShot.spSafe Proof.Sha512.X86_64.OneShot.code512_224 H0_512_224 v.spSafe }
-
-/-- SHA-512/224's `finalize` and one-shot `digest` made with `v`. -/
-def stream512_224 (v : Compress) : List StreamFn := [fin512_224Fn v, dig512_224Fn v]
-
-/-! ### With the working space the compression function uses
-
-The same functions made for an implementation `v` of the compression
-function verified with `so` bytes of scratch space (`hv`), which give it
-only that much (`Stream.paramsS`): their frames shrink with it. -/
-
 section S
 
 variable (v : Compress) {so : Nat} (h : so = 0 ∨ so = 192)
   (hv : Verified X86_64.target v.callee.code (Proof.Sha512.compressWideX86_64S so))
-
-/-- The streaming `update` made with `v`, in a frame of `so + 56` bytes. -/
-def updFnS : StreamFn :=
-  { api := Spec.Sha512.updateApi
-    code := Impl.StackScratch.X86_64.withStackScratch (so + 56) .r8
-      (Impl.MdStream.X86_64.update (Proof.Sha512.X86_64.Stream.paramsS so) v.callee.name v.callee.code)
-    contract := Spec.Sha512.updateContract X86_64.abi (8 + (so + 56))
-    stack := 8 + (so + 56)
-    verified := Proof.Sha512.X86_64.Shared.updateS h v.ok hv v.mxcsr v.spSafe v.noStack
-    spSafe := X86_64.withStackScratch_spSafe (by rcases h with rfl | rfl <;> decide)
-      (Proof.Sha512.X86_64.Shared.updateS_spSafe h v.spSafe) }
-
-/-- The streaming `finalize` made with `v`, likewise. -/
-def finFnS : StreamFn :=
-  { api := Spec.Sha512.finalizeApi
-    code := Impl.StackScratch.X86_64.withStackScratch (so + 56) .rcx
-      (Impl.MdStream.X86_64.finalize (Proof.Sha512.X86_64.Stream.paramsS so) v.callee.name v.callee.code)
-    contract := Spec.Sha512.finalizeContract X86_64.abi (8 + (so + 56))
-    stack := 8 + (so + 56)
-    verified := Proof.Sha512.X86_64.Shared.finalizeS h v.ok hv v.mxcsr v.spSafe v.noStack
-    spSafe := X86_64.withStackScratch_spSafe (by rcases h with rfl | rfl <;> decide)
-      (Proof.Sha512.X86_64.Shared.finalizeS_spSafe h v.spSafe) }
 
 /-- `digFn`, in a frame holding a buffer of `Proof.Sha512.X86_64.OneShot.wordsS so` words. -/
 def digFnS : StreamFn :=
@@ -379,72 +253,6 @@ def digFnS : StreamFn :=
     verified := Proof.Sha512.X86_64.OneShot.verifiedS (Proof.Sha512.X86_64.OneShot.code512S h)
       (fun m => List.take_of_length_le (Nat.le_of_eq (Proof.Sha512.md.digest_length _))) v.ok hv v.mxcsr v.spSafe v.noStack
     spSafe := Proof.Sha512.X86_64.OneShot.spSafeS (Proof.Sha512.X86_64.OneShot.code512S h) H0_512 v.spSafe }
-
-/-- `fin384Fn`, in a frame of `so + 56` bytes. -/
-def fin384FnS : StreamFn :=
-  { api := Spec.Sha512.finalize384Api
-    code := Impl.StackScratch.X86_64.withStackScratch (so + 56) .rcx
-      (Impl.Sha512.X86_64.Stream.finalizeDigest { Proof.Sha512.X86_64.Stream.paramsS so with out := Impl.MdStream.X86_64.out64 6 } v.callee)
-    contract := Spec.Sha512.finalizeDigestContract X86_64.abi H0_384 48 Spec.Sha512.sha384 (8 + (so + 56))
-    stack := 8 + (so + 56)
-    verified := Proof.Sha512.X86_64.Shared.finalizeDigestStackS (Proof.Sha512.X86_64.Shared.digest384S h)
-      (fun _ => rfl) v.ok hv v.mxcsr v.spSafe v.noStack
-    spSafe := X86_64.withStackScratch_spSafe (by rcases h with rfl | rfl <;> decide)
-      ((Proof.Sha512.X86_64.Shared.digest384S h).spSafe v.callee v.spSafe) }
-
-/-- `dig384Fn`, in a frame holding a buffer of `Proof.Sha512.X86_64.OneShot.wordsS so` words. -/
-def dig384FnS : StreamFn :=
-  { api := Spec.Sha512.digest384Api
-    code := Proof.Sha512.X86_64.OneShot.digestS so (Impl.MdStream.X86_64.out64 6) H0_384 v.callee
-    contract := Spec.Sha512.digestContract X86_64.abi 48 Spec.Sha512.sha384 (8 + Proof.Sha512.X86_64.OneShot.frameS so)
-    stack := 8 + Proof.Sha512.X86_64.OneShot.frameS so
-    verified := Proof.Sha512.X86_64.OneShot.verifiedS (Proof.Sha512.X86_64.OneShot.code384S h)
-      (fun _ => rfl) v.ok hv v.mxcsr v.spSafe v.noStack
-    spSafe := Proof.Sha512.X86_64.OneShot.spSafeS (Proof.Sha512.X86_64.OneShot.code384S h) H0_384 v.spSafe }
-
-/-- `fin512_256Fn`, in a frame of `so + 56` bytes. -/
-def fin512_256FnS : StreamFn :=
-  { api := Spec.Sha512.finalize512_256Api
-    code := Impl.StackScratch.X86_64.withStackScratch (so + 56) .rcx
-      (Impl.Sha512.X86_64.Stream.finalizeDigest { Proof.Sha512.X86_64.Stream.paramsS so with out := Impl.MdStream.X86_64.out64 4 } v.callee)
-    contract := Spec.Sha512.finalizeDigestContract X86_64.abi H0_512_256 32 Spec.Sha512.sha512_256 (8 + (so + 56))
-    stack := 8 + (so + 56)
-    verified := Proof.Sha512.X86_64.Shared.finalizeDigestStackS (Proof.Sha512.X86_64.Shared.digest512_256S h)
-      (fun _ => rfl) v.ok hv v.mxcsr v.spSafe v.noStack
-    spSafe := X86_64.withStackScratch_spSafe (by rcases h with rfl | rfl <;> decide)
-      ((Proof.Sha512.X86_64.Shared.digest512_256S h).spSafe v.callee v.spSafe) }
-
-/-- `dig512_256Fn`, in a frame holding a buffer of `Proof.Sha512.X86_64.OneShot.wordsS so` words. -/
-def dig512_256FnS : StreamFn :=
-  { api := Spec.Sha512.digest512_256Api
-    code := Proof.Sha512.X86_64.OneShot.digestS so (Impl.MdStream.X86_64.out64 4) H0_512_256 v.callee
-    contract := Spec.Sha512.digestContract X86_64.abi 32 Spec.Sha512.sha512_256 (8 + Proof.Sha512.X86_64.OneShot.frameS so)
-    stack := 8 + Proof.Sha512.X86_64.OneShot.frameS so
-    verified := Proof.Sha512.X86_64.OneShot.verifiedS (Proof.Sha512.X86_64.OneShot.code512_256S h)
-      (fun _ => rfl) v.ok hv v.mxcsr v.spSafe v.noStack
-    spSafe := Proof.Sha512.X86_64.OneShot.spSafeS (Proof.Sha512.X86_64.OneShot.code512_256S h) H0_512_256 v.spSafe }
-
-/-- `fin512_224Fn`, in a frame of `so + 56` bytes. -/
-def fin512_224FnS : StreamFn :=
-  { api := Spec.Sha512.finalize512_224Api
-    code := Impl.StackScratch.X86_64.withStackScratch (so + 56) .rcx
-      (Impl.Sha512.X86_64.Stream.finalizeDigest { Proof.Sha512.X86_64.Stream.paramsS so with out := Impl.MdStream.X86_64.out64 3 ++ Impl.Sha512.X86_64.Stream.outHi 3 } v.callee)
-    contract := Spec.Sha512.finalizeDigestContract X86_64.abi H0_512_224 28 Spec.Sha512.sha512_224 (8 + (so + 56))
-    stack := 8 + (so + 56)
-    verified := Proof.Sha512.X86_64.Shared.finalizeDigestStackS (Proof.Sha512.X86_64.Shared.digest512_224S h)
-      (fun _ => rfl) v.ok hv v.mxcsr v.spSafe v.noStack
-    spSafe := X86_64.withStackScratch_spSafe (by rcases h with rfl | rfl <;> decide)
-      ((Proof.Sha512.X86_64.Shared.digest512_224S h).spSafe v.callee v.spSafe) }
-
-/-- `dig512_224Fn`, in a frame holding a buffer of `Proof.Sha512.X86_64.OneShot.wordsS so` words. -/
-def dig512_224FnS : StreamFn :=
-  { api := Spec.Sha512.digest512_224Api
-    code := Proof.Sha512.X86_64.OneShot.digestS so (Impl.MdStream.X86_64.out64 3 ++ Impl.Sha512.X86_64.Stream.outHi 3) H0_512_224 v.callee
-    contract := Spec.Sha512.digestContract X86_64.abi 28 Spec.Sha512.sha512_224 (8 + Proof.Sha512.X86_64.OneShot.frameS so)
-    stack := 8 + Proof.Sha512.X86_64.OneShot.frameS so
-    verified := Proof.Sha512.X86_64.OneShot.verifiedS (Proof.Sha512.X86_64.OneShot.code512_224S h)
-      (fun _ => rfl) v.ok hv v.mxcsr v.spSafe v.noStack
-    spSafe := Proof.Sha512.X86_64.OneShot.spSafeS (Proof.Sha512.X86_64.OneShot.code512_224S h) H0_512_224 v.spSafe }
 
 end S
 

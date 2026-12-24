@@ -98,16 +98,6 @@ structure KeyImpl where
 
 namespace KeyImpl
 
-/-- `vg_aes_expand_key_scratch`, in the baseline ISA. -/
-def scalar : KeyImpl where
-  fn := ⟨"vg_aes_expand_key_scratch", Impl.Aes.AArch64.expandKey⟩
-  noFrames := by lit_decide
-  ok := Proof.Aes.AArch64.expandKey_correct
-  ct := Proof.Aes.AArch64.expandKey_ct
-  keepsV := by lit_decide
-  clear := Impl.Aes.AArch64.ExpandKey.scalar.clear
-  side := by lit_decide
-
 /-- `vg_aes_expand_key_scratch_aes`. -/
 def aese : KeyImpl where
   fn := ⟨"vg_aes_expand_key_scratch_aes", Impl.Aes.AArch64.Aese.expandKey⟩

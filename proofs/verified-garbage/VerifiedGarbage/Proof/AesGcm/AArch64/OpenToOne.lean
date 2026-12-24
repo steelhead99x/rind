@@ -4,8 +4,8 @@ public import VerifiedGarbage.Impl.AesGcm.AArch64
 public import VerifiedGarbage.Impl.StackScratch.AArch64
 public import VerifiedGarbage.Proof.AesGcm.AArch64.Callee
 public import VerifiedGarbage.Proof.AesGcm.AArch64.Contract
-public import VerifiedGarbage.Proof.AesGcm.RoundsTo
-public import VerifiedGarbage.Proof.AesGcm.ScratchOpenTo
+public import VerifiedGarbage.Proof.AesGcm.Rounds
+public import VerifiedGarbage.Proof.Framework.Scratch
 public import VerifiedGarbage.Proof.Framework.Contract
 public import VerifiedGarbage.Proof.AesGcm.AArch64.Open
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Open
@@ -27,7 +27,6 @@ import VerifiedGarbage.Proof.Framework.AArch64.RelCT
 meta import VerifiedGarbage.Proof.Framework.AArch64.RelCT
 import VerifiedGarbage.Proof.Framework.AArch64.StackArgScratch
 import VerifiedGarbage.Proof.Framework.AArch64.VecPreserved
-meta import VerifiedGarbage.Impl.Aes.AArch64.Alloc
 
 /-!
 # AES-GCM on AArch64: `vg_aes_gcm_open_to` in one pass, constant time and `Verified`
@@ -177,39 +176,10 @@ def openToSat : State where
   rd := [⟨0x1000, 256⟩, ⟨0x2000, 0⟩, ⟨0x3000, 0⟩, ⟨0x4000, 0⟩, ⟨0, 0⟩, ⟨0x8000, 40⟩]
   wr := [⟨0, 0⟩, ⟨0x5000, 2560⟩]
 
-theorem openTo_verified (v : GcmImpl) :
-    Verified AArch64.target (openG v.callees true 4) (Proof.AesGcm.openToScratchContract AArch64.abi) :=
-  Verified.of_correct (openTo_correct (Wn := 2560) v) (openTo_ct (Wn := 2560) v) (by
-    sig_implies [Proof.AesGcm.openToScratchContract, Proof.AesGcm.openToScratchSig, Spec.Gcm.openToPre,
-      Proof.AesGcm.openToRoundsPost, Spec.Gcm.openToLeak, openToAArch64, openToPreXW, List.append_nil, onePub,
-      openToRes, openToPostOf, openToLeakOf, args, rounds, AArch64.abi, AArch64.argRegs, AArch64.stackArg,
-      AArch64.stackArgAddr, List.getD, List.range, List.range.loop]
-      [openToSat, stackArg, stackArgAddr, Mem.readW, Mem.read] using openToSat)
-
 /-- A state satisfying `vg_aes_gcm_open_to`'s precondition, without the
 working space: its four other stack arguments. -/
 def openToFrameSat : State :=
   { openToSat with rd := [⟨0x1000, 256⟩, ⟨0x2000, 0⟩, ⟨0x3000, 0⟩, ⟨0x4000, 0⟩, ⟨0, 0⟩, ⟨0x8000, 32⟩],
                    wr := [⟨0, 0⟩] }
-
-theorem openToFrameSat_pre : ∃ s, (Proof.AesGcm.openToRoundsContract AArch64.abi 2608).pre s := by
-  implies_sat [Proof.AesGcm.openToRoundsContract, Spec.Gcm.openToSig, Spec.Gcm.openToPre,
-    Proof.AesGcm.openToRoundsPost, Spec.Gcm.openToLeak, AArch64.abi, AArch64.argRegs, AArch64.stackArg,
-    AArch64.stackArgAddr, List.getD, List.range, List.range.loop] [openToFrameSat, openToSat, stackArg,
-    stackArgAddr, Mem.readW, Mem.read] using openToFrameSat
-
-/-- `open_to` in a frame of 2608 bytes holding its working space and copies of
-its four other stack arguments. -/
-theorem openTo_framed (v : GcmImpl) :
-    Verified AArch64.target
-      (Impl.StackScratch.AArch64.withStackArgScratch 2608 4 (openG v.callees true 4))
-      (Proof.AesGcm.openToRoundsContract AArch64.abi 2608) :=
-  AArch64.Verified.stackArgScratch (sig := Spec.Gcm.openToSig) (nm := "work") (e := .u64)
-    (n := 320) (pre := Spec.Gcm.openToPre AArch64.abi.ptrBits)
-    (post := Proof.AesGcm.openToRoundsPost AArch64.abi.ptrBits) (wa := true) (stack := 0) (bytes := 2608)
-    (leak := some (Spec.Gcm.openToLeak AArch64.abi.ptrBits))
-    (openTo_verified v) (by decide) (by decide) (Proof.AesGcm.openToPre_local _)
-    (Proof.AesGcm.openToRoundsPostBase_local _)
-    (Proof.AesGcm.openToPostOut_local _) openToFrameSat_pre (hleak := Proof.AesGcm.openToLeakBase_local _)
 
 end VG.Proof.AesGcm.AArch64

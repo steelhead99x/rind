@@ -5,7 +5,7 @@ public import VerifiedGarbage.Proof.Weierstrass.X86_64.JacAdd
 import VerifiedGarbage.Proof.Weierstrass.X86_64.JacMixedAdd
 import VerifiedGarbage.Proof.Weierstrass.X86_64.JacDoubleForward
 import VerifiedGarbage.Proof.Weierstrass.X86_64.JacDouble
-import VerifiedGarbage.Proof.Weierstrass.PointContract
+import VerifiedGarbage.Impl.Weierstrass.Layout.Point
 import VerifiedGarbage.Proof.Weierstrass.X86_64.JacZero
 import VerifiedGarbage.Proof.Weierstrass.X86_64.ForwardField
 import VerifiedGarbage.Proof.Weierstrass.X86_64.JacState

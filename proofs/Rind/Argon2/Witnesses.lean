@@ -43,12 +43,7 @@ private theorem holds (n : Usize) : Holds geo (memory n) (fun _ => n.val) := by
   interval_cases l
   rfl
 
-private def kernel : low.Argon2Kernel where
-  compress := portableCompress
-  G := blockG
-  correct x y out := by
-    obtain ⟨r, hr, he⟩ := returned (scalar_compress_spec x y out)
-    exact hr.trans (congrArg ok he)
+private abbrev kernel := portableKernel
 
 -- Exercise the comparison contract with a backend that returns the
 -- comparison flag directly, independent of either target's assembly.
@@ -148,10 +143,11 @@ theorem allocationFailure (ha : low.argon2Allocates 1#usize 8#usize = false) :
     allocates.trans ha, trivial⟩
 
 theorem wrongLength : hypotheses_of% wrong_length_spec :=
-  ⟨_, backend, params, bytes, empty, tagBytes, by simp [ValidLengths, empty], trivial⟩
+  ⟨_, backend, params, bytes, empty, tagBytes, by simp [ValidLengths, RfcLengths, empty], trivial⟩
 
 theorem reserveFailure (ha : reserveSucceeds 0 32 = false) : hypotheses_of% reserve_failure_spec :=
-  ⟨_, backend, params, bytes, bytes, tagBytes, by simp [ValidLengths, bytes, tagBytes, U32.max_eq], ha, trivial⟩
+  ⟨_, backend, params, bytes, bytes, tagBytes, by simp [ValidLengths, RfcLengths, bytes, tagBytes],
+    by decide, ha, trivial⟩
 
 private theorem fresh : ∃ ctx, Hashes ctx 32 [] :=
   WP.spec_exists (blake2b_new_spec 32#usize (by decide) (by decide))

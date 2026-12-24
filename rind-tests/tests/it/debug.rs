@@ -18,16 +18,10 @@ fn errors_describe_the_failure() {
         assert!(error.to_string().contains(reason), "{error:?}: {error}");
     }
 
-    use rind::agreement::{PrivateKey, X448, X25519};
-    for (algorithm, name) in [(&X25519, "X25519"), (&X448, "X448")] {
-        let key = PrivateKey::generate(algorithm).unwrap();
-        let error = rind::KeyPair::from_pkcs8(key.to_pkcs8().as_ref()).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains(&format!("{name} key, which cannot sign"))
-        );
-    }
+    use rind::agreement::{PrivateKey, X25519};
+    let key = PrivateKey::generate(&X25519).unwrap();
+    let error = rind::KeyPair::from_pkcs8(key.to_pkcs8().as_ref()).unwrap_err();
+    assert!(error.to_string().contains("X25519 key, which cannot sign"));
 }
 
 #[test]
@@ -250,7 +244,7 @@ fn rsa() {
 
 #[test]
 fn signature() {
-    use rind::{ecdsa, ed448, ed25519, ml_dsa, rsa};
+    use rind::{ecdsa, ed25519, ml_dsa, rsa};
     let ecdsa = r#"Ecdsa { curve: P256, hash: Sha256, encoding: Asn1 }"#;
     assert_eq!(
         format!("{:?}", ecdsa::verify::P256_SHA256_ASN1),
@@ -303,18 +297,6 @@ fn signature() {
     assert_eq!(format!("{public:?}"), format!("PublicKey({bytes})"));
 
     let pair = ed25519::KeyPair::generate().unwrap();
-    let bytes = format!("{:?}", pair.public_key().as_ref());
-    assert_eq!(
-        format!("{pair:?}"),
-        format!("KeyPair {{ public_key: {bytes}, .. }}")
-    );
-    assert_eq!(
-        format!("{:?}", pair.public_key()),
-        format!("PublicKey({bytes})")
-    );
-    assert_eq!(format!("{:?}", pair.to_seed()), "Seed(..)");
-
-    let pair = ed448::KeyPair::generate().unwrap();
     let bytes = format!("{:?}", pair.public_key().as_ref());
     assert_eq!(
         format!("{pair:?}"),

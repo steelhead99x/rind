@@ -21,11 +21,11 @@
       inputs.flake-utils.follows = "flake-utils";
     };
     # swole, which runs rind-bench's benchmarks: it counts the weekly bench's
-    # instructions under the Valgrind its own nixpkgs pins, and times the
+    # instructions under SwoleSim, its own x86_64 translator, and times the
     # native rows and the benchmark report's hosts. Bumping the rev can move
-    # every count, and a new Valgrind starts new series: keep its nixpkgs, not
-    # ours. Cargo.toml pins its `swole` harness: move both together.
-    swole.url = "github:kixel-ai/swole/123c9e7f25515c13e8a911a6f2648db0c7ef8a64";
+    # every count and start new series. Cargo.toml pins its
+    # `swole` harness: move both together.
+    swole.url = "github:kixel-ai/swole/f71ab4f5698518430d13efc46183c6b5597a4a29";
   };
 
   outputs =
@@ -84,6 +84,9 @@
               "aarch64-unknown-none"
               "armv7a-none-eabi"
               "x86_64-unknown-none"
+              # And without compare-and-swap.
+              "riscv32imc-unknown-none-elf"
+              "thumbv6m-none-eabi"
             ];
           };
 
@@ -1327,18 +1330,6 @@
                 pkgs.pkg-config
                 pkgs.openssl
               ];
-              # Valgrind hides ADX, which every CPU since Broadwell has, so
-              # rind takes its ADX routines anyway, as under `admin/ctgrind`.
-              # See UPSTREAM.md, "Valgrind hides ADX from `cpuid`".
-              env.VALGRIND_BUG_494162 = "1";
-              # swole lists the benchmarks natively, where that forced
-              # ADX would fault on a CPU without it, such as Haswell.
-              shellHook = ''
-                if ! grep -qw adx /proc/cpuinfo; then
-                  echo "the bench shell needs a CPU with ADX (Broadwell or later)" >&2
-                  exit 1
-                fi
-              '';
             };
           }
           // msrv-shells;

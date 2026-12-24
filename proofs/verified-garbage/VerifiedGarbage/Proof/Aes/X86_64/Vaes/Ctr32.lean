@@ -24,7 +24,6 @@ meta import VerifiedGarbage.Impl.Aes.X86_64.Vaes
 meta import VerifiedGarbage.Proof.Framework.Contract
 meta import VerifiedGarbage.Proof.Framework.Offset
 meta import VerifiedGarbage.Proof.Framework.RegionsSub
-public import VerifiedGarbage.Proof.Gcm.Contract
 
 @[expose] public section
 

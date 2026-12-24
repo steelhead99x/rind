@@ -6,12 +6,11 @@ public import Rind.X86_64.X25519Agreement
 public import Rind.X86_64.P256Agreement
 public import Rind.X86_64.P384Agreement
 public import Rind.X86_64.P521Agreement
-public import Rind.X86_64.X448
 public import Rind.X86_64.Setup.Funs
 public import Rind.X86_64.EcdsaPublicKey
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.hpke
-open rind.x86_64.curves rind.x86_64.kdf rind.x86_64.nist
+open rind.x86_64.curves rind.x86_64.kdf rind.x86_64.nist rind.x86_64.mlkem
 
 /-!
 # HPKE base mode over the agreement and KEM APIs
@@ -251,23 +250,6 @@ theorem x25519_parse (h : Runs) (b : Slice U8) :
   · obtain ⟨_, rfl, _⟩ := hr
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, ite_eq_left (show b.length = 32 by assumption)]
     apply WP.spec_bind (from_encoding .X25519 b (by omega))
-    exact fun pk hp => (WP.spec_ok _).mpr ⟨pk, rfl, hp⟩
-  · subst r
-    simp [*, core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
-
-theorem x448_parse (b : Slice U8) :
-    high.agreement.PublicKey.new .X448 b ⦃ r =>
-      if b.length = 56 then ∃ pk, r = .Ok pk ∧ pk.algorithm = .X448 ∧
-        high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref pk ⦃ out => out = b ⦄
-      else r = .Err (.KeyRejected .WrongLength) ⦄ := by
-  unfold high.agreement.PublicKey.new high.agreement.x448_public_key
-  apply WP.spec_bind (X448.try_from_slice_spec b)
-  intro r hr
-  split at hr
-  · obtain ⟨_, rfl, _⟩ := hr
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, ite_eq_left (show b.length = 56 by assumption)]
-    apply WP.spec_bind (from_encoding .X448 b (by omega))
     exact fun pk hp => (WP.spec_ok _).mpr ⟨pk, rfl, hp⟩
   · subst r
     simp [*, core.result.Result.Insts.CoreOpsTry.branch,
@@ -540,24 +522,24 @@ theorem dh_encap (d : high.hpke.DhKem) (hr : RunsHmac d.kdf)
 
 /-- The model keeps a live key of the precise KEM inside each handle.
 The Rust wrapper match supplies the link to the translated HPKE code. -/
-inductive PublicHandle : (A : high.kem.Algorithm) → high.kem.EncapsulationKey A → high.hpke.Encap → Prop where
+inductive PublicHandle : (A : high.kem.Impl) → high.kem.Impl.EncapsulationKey A → high.hpke.Encap → Prop where
   | ml512 k : PublicHandle (MlKemApi.alg .ML_KEM_512) k (.MlKem512 k)
   | ml768 k : PublicHandle (MlKemApi.alg .ML_KEM_768) k (.MlKem768 k)
   | ml1024 k : PublicHandle (MlKemApi.alg .ML_KEM_1024) k (.MlKem1024 k)
   | xwing k : PublicHandle XWingApi.xwing k (.XWing k)
 
-inductive PrivateHandle : (A : high.kem.Algorithm) → high.kem.DecapsulationKey A → high.hpke.Decap → Prop where
+inductive PrivateHandle : (A : high.kem.Impl) → high.kem.Impl.DecapsulationKey A → high.hpke.Decap → Prop where
   | ml512 k : PrivateHandle (MlKemApi.alg .ML_KEM_512) k (.MlKem512 k)
   | ml768 k : PrivateHandle (MlKemApi.alg .ML_KEM_768) k (.MlKem768 k)
   | ml1024 k : PrivateHandle (MlKemApi.alg .ML_KEM_1024) k (.MlKem1024 k)
   | xwing k : PrivateHandle XWingApi.xwing k (.XWing k)
 
-variable {A : high.kem.Algorithm} {ek : high.kem.EncapsulationKey A}
-  {dk : high.kem.DecapsulationKey A} {sender : high.hpke.Encap} {recipient : high.hpke.Decap}
+variable {A : high.kem.Impl} {ek : high.kem.Impl.EncapsulationKey A}
+  {dk : high.kem.Impl.DecapsulationKey A} {sender : high.hpke.Encap} {recipient : high.hpke.Decap}
 
 theorem pq_public (h : PublicHandle A ek sender) :
     high.hpke.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref ⟨kem, sender⟩ =
-      high.kem.EncapsulationKey.as_ref A ek := by cases h <;> rfl
+      high.kem.EncapsulationKey.Insts.CoreConvertAsRefSliceU8.as_ref A.inst ek := by cases h <;> rfl
 
 theorem pq_ciphertext (b : Slice U8) :
     high.hpke.Enc.kem b = ok (.Kem b) ∧
@@ -569,14 +551,14 @@ theorem pq_ciphertext (b : Slice U8) :
 theorem pq_encap_result (h : PublicHandle A ek sender) :
     (∀ (ct raw : Slice U8),
       raw.length ≤ 64 →
-      high.kem.EncapsulationKey.encapsulate A ek ⦃ r =>
-        ∃ c s, r = .Ok (c, s) ∧ high.kem.Ciphertext.as_ref A c ⦃ b => b = ct ⦄ ∧
-          high.kem.SharedSecret.as_ref A s ⦃ b => b = raw ⦄ ⦄ →
+      high.kem.EncapsulationKey.encapsulate A.inst ek ⦃ r =>
+        ∃ c s, r = .Ok (c, s) ∧ high.kem.Ciphertext.Insts.CoreConvertAsRefSliceU8.as_ref A.inst c ⦃ b => b = ct ⦄ ∧
+          high.kem.SharedSecret.Insts.CoreConvertAsRefSliceU8.as_ref A.inst s ⦃ b => b = raw ⦄ ⦄ →
       high.hpke.PublicKey.encapsulate ⟨kem, sender⟩ ⦃ r =>
         ∃ sh, r = .Ok (.Kem ct, sh) ∧ SharedSecretOf kem (bv raw.val) sh ⦄) ∧
-    (high.kem.EncapsulationKey.encapsulate A ek ⦃ _ => False ⦄div →
+    (high.kem.EncapsulationKey.encapsulate A.inst ek ⦃ _ => False ⦄div →
       high.hpke.PublicKey.encapsulate ⟨kem, sender⟩ ⦃ _ => False ⦄div) ∧
-    (∀ e, high.kem.EncapsulationKey.encapsulate A ek ⦃ r => r = .Err e ⦄ →
+    (∀ e, high.kem.EncapsulationKey.encapsulate A.inst ek ⦃ r => r = .Err e ⦄ →
       high.hpke.PublicKey.encapsulate ⟨kem, sender⟩ ⦃ r => r = .Err e ⦄) := by
   refine ⟨?_, ?_, ?_⟩
   · intro ct raw hr hk
@@ -617,9 +599,9 @@ theorem pq_encap_result (h : PublicHandle A ek sender) :
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
 
 theorem pq_encap (h : PublicHandle A ek sender) (ct raw : Slice U8) (hr : raw.length ≤ 64)
-    (hk : high.kem.EncapsulationKey.encapsulate A ek ⦃ r =>
-      ∃ c s, r = .Ok (c, s) ∧ high.kem.Ciphertext.as_ref A c ⦃ b => b = ct ⦄ ∧
-        high.kem.SharedSecret.as_ref A s ⦃ b => b = raw ⦄ ⦄) :
+    (hk : high.kem.EncapsulationKey.encapsulate A.inst ek ⦃ r =>
+      ∃ c s, r = .Ok (c, s) ∧ high.kem.Ciphertext.Insts.CoreConvertAsRefSliceU8.as_ref A.inst c ⦃ b => b = ct ⦄ ∧
+        high.kem.SharedSecret.Insts.CoreConvertAsRefSliceU8.as_ref A.inst s ⦃ b => b = raw ⦄ ⦄) :
     high.hpke.PublicKey.encapsulate ⟨kem, sender⟩ ⦃ r =>
       ∃ sh, r = .Ok (.Kem ct, sh) ∧ SharedSecretOf kem (bv raw.val) sh ⦄ :=
   (pq_encap_result (kem := kem) h).1 ct raw hr hk
@@ -627,12 +609,12 @@ theorem pq_encap (h : PublicHandle A ek sender) (ct raw : Slice U8) (hr : raw.le
 theorem pq_decap_result (h : PrivateHandle A dk recipient) (pub : high.hpke.PublicKey) :
     (∀ (raw : Slice U8),
       raw.length ≤ 64 →
-      high.kem.Ciphertext.new A wire ⦃ r =>
-        ∃ c, r = .Ok c ∧ high.kem.DecapsulationKey.decapsulate A dk c ⦃ s =>
-          high.kem.SharedSecret.as_ref A s ⦃ b => b = raw ⦄ ⦄ ⦄ →
+      high.kem.Ciphertext.new A.inst wire ⦃ r =>
+        ∃ c, r = .Ok c ∧ high.kem.DecapsulationKey.decapsulate A.inst dk c ⦃ s =>
+          high.kem.SharedSecret.Insts.CoreConvertAsRefSliceU8.as_ref A.inst s ⦃ b => b = raw ⦄ ⦄ ⦄ →
       high.hpke.PrivateKey.decapsulate ⟨recipient, pub⟩ wire ⦃ r =>
         ∃ sh, r = .Ok sh ∧ SharedSecretOf pub.kem (bv raw.val) sh ⦄) ∧
-    (high.kem.Ciphertext.new A wire ⦃ r => r = .Err .WrongLength ⦄ →
+    (high.kem.Ciphertext.new A.inst wire ⦃ r => r = .Err .WrongLength ⦄ →
       high.hpke.PrivateKey.decapsulate ⟨recipient, pub⟩ wire ⦃ r =>
         r = .Err (.KeyRejected .WrongLength) ⦄) := by
   constructor
@@ -662,15 +644,15 @@ theorem pq_decap_result (h : PrivateHandle A dk recipient) (pub : high.hpke.Publ
 
 theorem pq_decap (h : PrivateHandle A dk recipient) (pub : high.hpke.PublicKey)
     (raw : Slice U8) (hr : raw.length ≤ 64)
-    (hk : high.kem.Ciphertext.new A wire ⦃ r =>
-      ∃ c, r = .Ok c ∧ high.kem.DecapsulationKey.decapsulate A dk c ⦃ s =>
-        high.kem.SharedSecret.as_ref A s ⦃ b => b = raw ⦄ ⦄ ⦄) :
+    (hk : high.kem.Ciphertext.new A.inst wire ⦃ r =>
+      ∃ c, r = .Ok c ∧ high.kem.DecapsulationKey.decapsulate A.inst dk c ⦃ s =>
+        high.kem.SharedSecret.Insts.CoreConvertAsRefSliceU8.as_ref A.inst s ⦃ b => b = raw ⦄ ⦄ ⦄) :
     high.hpke.PrivateKey.decapsulate ⟨recipient, pub⟩ wire ⦃ r =>
       ∃ sh, r = .Ok sh ∧ SharedSecretOf pub.kem (bv raw.val) sh ⦄ :=
   (pq_decap_result (wire := wire) h pub).1 raw hr hk
 
 theorem pq_bad_length (h : PrivateHandle A dk recipient) (pub : high.hpke.PublicKey)
-    (hk : high.kem.Ciphertext.new A wire ⦃ r => r = .Err .WrongLength ⦄) :
+    (hk : high.kem.Ciphertext.new A.inst wire ⦃ r => r = .Err .WrongLength ⦄) :
     high.hpke.PrivateKey.decapsulate ⟨recipient, pub⟩ wire ⦃ r =>
       r = .Err (.KeyRejected .WrongLength) ⦄ :=
   (pq_decap_result (wire := wire) h pub).2 hk
@@ -698,8 +680,8 @@ theorem private_bytes (b : Slice U8) (hb : b.length ≤ 66) :
 
 theorem pq_seed (he : ∃ e, low.entry.Entry.new_secret = ok e) (h : PrivateHandle A dk recipient)
     (pub : high.hpke.PublicKey) (b : Slice U8) (hb : b.length ≤ 66)
-    (hk : high.kem.DecapsulationKey.to_seed A dk ⦃ r =>
-      ∃ seed, r = some seed ∧ high.kem.Seed.as_ref A seed ⦃ out => out = b ⦄ ⦄) :
+    (hk : high.kem.DecapsulationKey.to_seed A.inst dk ⦃ r =>
+      ∃ seed, r = some seed ∧ high.kem.Seed.Insts.CoreConvertAsRefSliceU8.as_ref A.inst seed ⦃ out => out = b ⦄ ⦄) :
     high.hpke.PrivateKey.to_bytes ⟨recipient, pub⟩ ⦃ out => Encodes (· = b.val) out ⦄ := by
   obtain ⟨_, he⟩ := he
   simp only [high.hpke.PrivateKey.to_bytes, he, bind_ok]
@@ -714,20 +696,21 @@ theorem pq_seed (he : ∃ e, low.entry.Entry.new_secret = ok e) (h : PrivateHand
 
 /-- ML-KEM HPKE serializes the 64-byte seed retained by `from_seed` and
 `generate`, never the expanded decapsulation key. -/
-theorem mlkem_seed (h : Runs) (ps : Spec.MLKEM.ParameterSet)
-    (key : high.kem.DecapsulationKey (MlKemApi.alg ps))
+theorem mlkem_seed (h : Runs) (held : low.entry.Entry.assert_secret_held = ok ()) (ps : Spec.MLKEM.ParameterSet)
+    (key : high.kem.Impl.DecapsulationKey (MlKemApi.alg ps))
     (hh : PrivateHandle (MlKemApi.alg ps) key recipient) (pub : high.hpke.PublicKey)
     (kept : key.seed.held ≠ 0#u64) :
     high.hpke.PrivateKey.to_bytes ⟨recipient, pub⟩ ⦃ out => Encodes (· = key.seed.bytes.val) out ⦄ := by
   rw [← Array.val_to_slice key.seed.bytes]
   apply pq_seed h.1 hh pub key.seed.bytes.to_slice (by simp)
-  apply WP.spec_mono (MlKemApi.to_seed_spec h ps key)
+  apply WP.spec_mono (MlKemApi.to_seed_spec h held ps key)
   intro opt ho
   rw [ite_eq_right kept] at ho
   exact ⟨key.seed.bytes, ho, (WP.spec_ok _).mpr rfl⟩
 
 /-- X-Wing retains the 32-byte input to its expansion. -/
-theorem xwing_seed (h : Runs) (key : high.kem.DecapsulationKey XWingApi.xwing)
+theorem xwing_seed (h : Runs) (held : low.entry.Entry.assert_secret_held = ok ())
+    (key : high.kem.Impl.DecapsulationKey XWingApi.xwing)
     (pub : high.hpke.PublicKey) (kept : key.seed.held ≠ 0#u64) :
     high.hpke.PrivateKey.to_bytes ⟨.XWing key, pub⟩ ⦃ out => Encodes (· = key.seed.bytes.val) out ⦄ := by
   rw [← Array.val_to_slice key.seed.bytes]
@@ -735,13 +718,13 @@ theorem xwing_seed (h : Runs) (key : high.kem.DecapsulationKey XWingApi.xwing)
   unfold high.kem.DecapsulationKey.to_seed
   rw [ite_eq_right kept]
   step with new_secret_spec h
-  simp only [mid.mlkem.FixedArray.array, bind_ok]
+  simp only [held, mid.mlkem.FixedArray.array, bind_ok]
   exact (WP.spec_ok _).mpr ⟨key.seed.bytes, rfl, (WP.spec_ok _).mpr rfl⟩
 
 /-- The concrete ciphertext parsers, including the exact wire lengths, feed
 the same HPKE error path. -/
 theorem mlkem_bad_length (ps : Spec.MLKEM.ParameterSet)
-    (key : high.kem.DecapsulationKey (MlKemApi.alg ps))
+    (key : high.kem.Impl.DecapsulationKey (MlKemApi.alg ps))
     (hh : PrivateHandle (MlKemApi.alg ps) key recipient) (pub : high.hpke.PublicKey)
     (hn : wire.length ≠ 32 * (Spec.MLKEM.dᵤ ps * Spec.MLKEM.k ps + Spec.MLKEM.dᵥ ps)) :
     high.hpke.PrivateKey.decapsulate ⟨recipient, pub⟩ wire ⦃ r =>
@@ -749,21 +732,20 @@ theorem mlkem_bad_length (ps : Spec.MLKEM.ParameterSet)
   apply pq_bad_length hh
   simpa only [ite_eq_right hn] using MlKemApi.ciphertext_new_spec ps wire
 
-theorem xwing_bad_length (key : high.kem.DecapsulationKey XWingApi.xwing)
+theorem xwing_bad_length (key : high.kem.Impl.DecapsulationKey XWingApi.xwing)
     (pub : high.hpke.PublicKey) (hn : wire.length ≠ 1120) :
     high.hpke.PrivateKey.decapsulate ⟨.XWing key, pub⟩ wire ⦃ r =>
       r = .Err (.KeyRejected .WrongLength) ⦄ := by
   apply pq_bad_length (.xwing key)
   simpa only [ite_eq_right hn] using XWing.ciphertext_new XWingApi.mlkem wire
 
-/-- The serialized scalar is little-endian on X25519 and X448 and big-endian on NIST curves. -/
+/-- The serialized scalar is little-endian on X25519 and big-endian on NIST curves. -/
 def ScalarOf (k : high.agreement.Private) (b : List U8) : Prop :=
   match k with
   | .X25519 x => b.length = 32 ∧ leNat b = wordsNat x.key.val
   | .P256 x => b.length = 32 ∧ beNat b = wordsNat x.key.scalar.val
   | .P384 x => b.length = 48 ∧ beNat b = wordsNat x.key.scalar.val
   | .P521 x => b.length = 66 ∧ beNat b = P521.scNat x.key.scalar
-  | .X448 x => b = x.key.val
 
 def HpkeScalar (k : high.agreement.Private) : Prop :=
   match k with
@@ -809,17 +791,13 @@ theorem scalar_bytes (he : ∃ e, low.entry.Entry.new_secret = ok e)
     | .X25519 x => high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey.encode_scalar x.key
     | .P256 x => high.curve.P256.Insts.RindHighAgreementAgreePrivateKey.encode_scalar x.key
     | .P384 x => high.curve.P384.Insts.RindHighAgreementAgreePrivateKey.encode_scalar x.key
-    | .P521 x => high.curve.P521.Insts.RindHighAgreementAgreePrivateKey.encode_scalar x.key
-    | .X448 x => high.agreement.X448Curve.Insts.RindHighAgreementAgreePrivateKey.encode_scalar x.key) (Array.repeat 66#usize 0#u8).to_slice ⦃ r =>
+    | .P521 x => high.curve.P521.Insts.RindHighAgreementAgreePrivateKey.encode_scalar x.key) (Array.repeat 66#usize 0#u8).to_slice ⦃ r =>
       ∃ b, r.1 = .Ok b ∧ b.length ≤ 66 ∧ r.2.length = 66 ∧
         r.2.val.take b.length = b.val ∧ ScalarOf k.private b.val ⦄ := by
     cases hkey : k.private <;> rw [hkey] at hk
     · rename_i x
       exact copy_scalar (n := 32#usize) (by decide) _ _ (WP.spec_mono (u64x4_to_le_spec x.key)
         fun a ha => ⟨a.property, ha⟩)
-    · rename_i x
-      exact copy_scalar (n := 56#usize) (by decide) _ (ScalarOf (.X448 x))
-        ((WP.spec_ok _).mpr rfl)
     · rename_i x
       simp only [high.curve.P256.Insts.RindHighAgreementAgreePrivateKey.encode_scalar, mid.p256.Scalar.BYTES]
       exact copy_scalar (n := 32#usize) (by decide) _ (ScalarOf (.P256 x)) (WP.spec_mono (P256.u64x4_to_be_spec x.key.scalar)
@@ -879,7 +857,8 @@ theorem first_seal (he : ∃ e, low.entry.Entry.new_secret = ok e)
     {encrypt : List Byte → List Byte → List Byte → List Byte → List Byte × List Byte}
     {decrypt : List Byte → List Byte → List Byte → List Byte → List Byte → List Byte × Bool}
     {limit : Nat → Prop}
-    (hc : ∀ key k, holds key k → Cipher key k buf.length (Seals aad) (encrypt key) (decrypt key) limit)
+    (hc : ∀ key k, holds key k → Cipher key k buf.length (fun len => aad.length < 2 ^ 63 ∧ Seals aad len)
+      (encrypt key) (decrypt key) limit)
     [Decidable (limit aad.length)] :
     high.hpke.Sender.seal_in_place_append_tag VecAsMut VecExtend s aad buf ⦃ r =>
       if limit aad.length then r = (.Err .WrongLength, s, buf)
@@ -899,7 +878,8 @@ theorem first_open (he : ∃ e, low.entry.Entry.new_secret = ok e) (held : Held)
     (aad buf : Slice U8) {encrypt : List Byte → List Byte → List Byte → List Byte → List Byte × List Byte}
     {decrypt : List Byte → List Byte → List Byte → List Byte → List Byte → List Byte × Bool}
     {limit : Nat → Prop}
-    (hc : ∀ key k, holds key k → Cipher key k (buf.length - 16) (Opens aad) (encrypt key) (decrypt key) limit)
+    (hc : ∀ key k, holds key k → Cipher key k (buf.length - 16) (fun len => aad.length < 2 ^ 63 ∧ Opens aad len)
+      (encrypt key) (decrypt key) limit)
     [Decidable (limit aad.length)] :
     high.hpke.Recipient.open_in_place s aad buf ⦃ r =>
       if buf.length < 16 then r.1 = .Err .DecryptFailed ∧ r.2.2 = s else
@@ -1184,19 +1164,6 @@ theorem dh_derive_x25519 {o : Option low.x86_64.curve25519_ifma.Curve25519Ifma}
     derive_montgomery (kem := kem) d hr (by omega) hm (x25519Key o)
       (by rw [ha, hn]; exact x25519_from_scalar h hi) ikm hlen
 
-/-- RFC 9180 §7.1.3 for X448 loads the unclamped 56-byte scalar. -/
-theorem dh_derive_x448 (d : high.hpke.DhKem) (hr : RunsHmac d.kdf) (h : Runs)
-    (ha : d.agreement = high.agreement.X448)
-    (hn : d.scalar_len.val = 56) (hm : d.candidate_mask = none)
-    (hid : kem.id.val = 33) (ht : tagLen d.kdf = 64)
-    (ikm : Slice U8) (hlen : ikm.length ≤ 2 ^ 56) :
-    high.hpke.DhKem.derive_dh d kem ikm ⦃ r =>
-      ∃ key, r = .Ok (.Dh key d, .Dh key.public d) ∧
-        x448Key (leNat (ofBv (deriveX448 (hmacOf d.kdf) (bv ikm.val)))) key ⦄ := by
-  simpa only [hid, ht, hn, deriveX448] using
-    derive_montgomery (kem := kem) d hr (by omega) hm x448Key
-      (by rw [ha, hn]; exact x448_from_scalar h) ikm hlen
-
 /-- `agreement::PublicKey::from_spki`, from the algorithm dispatch quoted
 in `Setup/FunsExternal`. NIST accepts both RFC 5480 algorithm identifiers. -/
 def high.agreement.PublicKey.from_spki (a : high.agreement.Algorithm) (der : Slice U8) :=
@@ -1204,7 +1171,6 @@ def high.agreement.PublicKey.from_spki (a : high.agreement.Algorithm) (der : Sli
   let parse := high.agreement.PublicKey.new a
   match a with
   | .X25519 => spkiThen (Array.make 1#usize [rind.der.x25519Oid]).to_slice none parse der
-  | .X448 => spkiThen (Array.make 1#usize [rind.der.x448Oid]).to_slice none parse der
   | .ECDH_P256 => spkiThen ec (some (.ObjectId rind.der.prime256v1Oid)) parse der
   | .ECDH_P384 => spkiThen ec (some (.ObjectId rind.der.secp384r1Oid)) parse der
   | .ECDH_P521 => spkiThen ec (some (.ObjectId rind.der.secp521r1Oid)) parse der
@@ -1213,7 +1179,6 @@ theorem agreement_spki_panic_free (h : Runs) (held : Held) (a : high.agreement.A
     PanicFree (high.agreement.PublicKey.from_spki a der) := by
   cases a <;> unfold high.agreement.PublicKey.from_spki <;> apply spkiThen_safe <;> intro b
   · exact .of_spec (x25519_parse h b)
-  · exact .of_spec (x448_parse b)
   · exact .of_spec (p256_parse h held b)
   · exact .of_spec (p384_parse h b)
   · exact .of_spec (p521_parse h b)

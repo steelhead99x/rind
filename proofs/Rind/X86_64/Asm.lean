@@ -68,6 +68,19 @@ theorem ex_of_eq {α : Type} {o : Option (α × List Leak)} {x : α} {t t' : Lis
     (h : o = some (x, t)) (ht : t = t') (hp : P x) : ∃ s', o = some (s', t') ∧ P s' :=
   ⟨x, ht ▸ h, hp⟩
 
+/-- The block completes without fault, with some address trace. -/
+def Runs (l : List Ins) (s u : S) : Prop := ∃ t, execBlock I l s = some (u, t)
+
+theorem Runs.append {a b : List Ins} {s u w : S} (ha : Runs a s u) (hb : Runs b u w) :
+    Runs (a ++ b) s w := by
+  obtain ⟨t, h⟩ := ha
+  obtain ⟨t', h'⟩ := hb
+  exact ⟨t ++ t', by rw [execBlock_append, h]; simp [h']⟩
+
+theorem runs_of_eq {l : List Ins} {s u : S} {t : List Leak} {P : S → Prop}
+    (h : execBlock I l s = some (u, t)) (hp : P u) : ∃ u, Runs l s u ∧ P u :=
+  ⟨u, ⟨t, h⟩, hp⟩
+
 /-! ## Folded state updates -/
 
 /-- The state with memory `m`. -/
@@ -140,7 +153,19 @@ theorem load64_of {a : Addr} (h : InRegions (s.rd ++ s.wr) a 8) : s.load64 a = s
 theorem store64_of {a : Addr} {v : BitVec 64} (h : InRegions s.wr a 8) :
     s.store64 a v = some (setMem s (s.mem.writeW a v)) := by
   simp [State.store64, h, setMem]
+theorem load32_of {a : Addr} (h : InRegions (s.rd ++ s.wr) a 4) : s.load32 a = some (s.mem.readW a 32) := by
+  simp [State.load32, h]
+theorem store32_of {a : Addr} {v : BitVec 32} (h : InRegions s.wr a 4) :
+    s.store32 a v = some (setMem s (s.mem.writeW a v)) := by
+  simp [State.store32, h, setMem]
+
+/-- Read a different register through a write, for a proof whose registers vary by round. The
+possible rotations are checked by reduction, independently of the data. -/
+theorem different (d e : Reg) (v : BitVec 64) (h : e ≠ d) : (s.setReg d v).gpr e = s.gpr e := by simp [h]
+theorem written (d : Reg) (v : BitVec 64) : (s.setReg d v).gpr d = v := by simp
 end
+
+theorem low_extend (x : BitVec 32) : (x.setWidth 64).setWidth 32 = x := by simp
 
 @[simp] theorem signExtend_zero : (0#32).signExtend 64 = 0 := by decide
 
@@ -246,6 +271,72 @@ theorem ofNat_sub_ofNat (n a c : Nat) (h : c ≤ a) :
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]
   omega
+
+/-! ## The stack pointer -/
+
+namespace stack
+
+/-- `g` once `rsp` is `v`, the first of the `n` bytes claimed. -/
+def grow (g : VG.X86_64.State) (v : Addr) (n : Nat) (rest : List Region) : VG.X86_64.State :=
+  { g.setReg .rsp v with wr := ⟨v, n⟩ :: rest }
+
+section
+variable (g : VG.X86_64.State) (v : Addr) (n : Nat) (rest : List Region)
+theorem gpr_grow (r : Reg) : (grow g v n rest).gpr r = if r = .rsp then v else g.gpr r := rfl
+theorem wr_grow : (grow g v n rest).wr = ⟨v, n⟩ :: rest := rfl
+theorem mem_grow : (grow g v n rest).mem = g.mem := rfl
+theorem rd_grow : (grow g v n rest).rd = g.rd := rfl
+theorem syms_grow : (grow g v n rest).syms = g.syms := rfl
+end
+
+theorem moveSp_down (s : S) (v : Addr) {n : Nat} {rest : List Region}
+    (hw : s.vg.wr = ⟨s.vg.gpr .rsp, n⟩ :: rest)
+    (h : s.lo.toNat ≤ v.toNat ∧ v.toNat ≤ (s.vg.gpr .rsp).toNat) :
+    Rind.X86_64.moveSp s v =
+      some {s with vg := grow s.vg v (n + ((s.vg.gpr .rsp).toNat - v.toNat)) rest} := by
+  simp only [Rind.X86_64.moveSp, Rind.X86_64.claimed, hw, ↓reduceIte, Option.bind_some, h,
+    List.tail_cons, grow, and_self]
+
+theorem push_of (s : S) (r : Reg) {n : Nat} {rest : List Region}
+    (hr : r ≠ .rsp) (hw : s.vg.wr = ⟨s.vg.gpr .rsp, n⟩ :: rest)
+    (hl : s.lo.toNat + 8 ≤ (s.vg.gpr .rsp).toNat) :
+    Rind.X86_64.exec (.push r) s = some
+      {s with vg := setMem (grow s.vg (s.vg.gpr .rsp - 8) (n+8) rest) (s.vg.mem.writeW (s.vg.gpr .rsp - 8) (s.vg.gpr r))} := by
+  have e : (s.vg.gpr .rsp - 8).toNat + 8 = (s.vg.gpr .rsp).toNat := by
+    bv_omega
+  rw [Rind.X86_64.exec, ite_eq_right hr, moveSp_down s _ hw ⟨by omega, by omega⟩,
+    show (s.vg.gpr .rsp).toNat - (s.vg.gpr .rsp - 8).toNat = 8 by omega, Option.bind_some]
+  rw [store64_of, Option.map_some]
+  · rfl
+  · apply inR List.mem_cons_self
+    simp [grow]
+
+/-- `u` once `rsp` is back at `sp`, the `n` bytes below it lost and `k` still claimed. -/
+def release (u : S) (sp fp : Addr) (k : Nat) (rest : List Region) : S :=
+  let n := sp.toNat - fp.toNat
+  { u with vg := { u.vg.setReg .rsp sp with
+      wr := ⟨sp, k⟩ :: rest
+      mem := lose u.vg.mem fp n u.vg.unknowns
+      unknowns := fun i => u.vg.unknowns (i + 2 * ((n + 7) / 8)) } }
+
+theorem moveSp_up (u : S) (sp fp : Addr) {k : Nat} {rest : List Region}
+    (hw : u.vg.wr = ⟨fp, k + (sp.toNat - fp.toNat)⟩ :: rest) (hs : u.vg.gpr .rsp = fp)
+    (lt : fp.toNat < sp.toNat) : Rind.X86_64.moveSp u sp = some (release u sp fp k rest) := by
+  simp only [Rind.X86_64.moveSp, Rind.X86_64.claimed, hw, hs, ↓reduceIte, Option.bind_some, List.tail_cons]
+  rw [ite_eq_right (by omega), ite_eq_left (by omega), Nat.add_sub_cancel]
+  rfl
+
+/-- `and rsp, -64` -/
+theorem round_down (x : Addr) :
+    let y := x &&& (-64 : BitVec 32).signExtend 64
+    y.toNat ≤ x.toNat ∧ x.toNat ≤ y.toNat + 63 ∧ y.toNat % 16 = 0 := by
+  have eq : x &&& (-64 : BitVec 32).signExtend 64 = x >>> 6 <<< 6 := by
+    rw [BitVec.shiftLeft_ushiftRight]; rfl
+  simp only [eq, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, Nat.shiftLeft_eq,
+    Nat.shiftRight_eq_div_pow]
+  omega
+
+end stack
 
 /-! ## Frames and loops -/
 

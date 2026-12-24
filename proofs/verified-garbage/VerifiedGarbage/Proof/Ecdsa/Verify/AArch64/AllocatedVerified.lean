@@ -21,7 +21,6 @@ public import VerifiedGarbage.Proof.P256.VerifyAllocated.JacTail
 public import VerifiedGarbage.Proof.P256.VerifyAllocated.MixedHead
 public import VerifiedGarbage.Proof.P256.VerifyAllocated.MixedTail
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.ArithmeticCachedHead
-public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.ArithmeticJacHead
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.ArithmeticJacTail
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.ArithmeticMixedHead
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.ArithmeticMixedTail
@@ -100,11 +99,9 @@ meta import VerifiedGarbage.Proof.Weierstrass.CombLay
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.JointFixedTiming
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.FastNaf9
 import VerifiedGarbage.Proof.Ecdsa.Verify.AArch64.AllocatedFixedDigitTiming
-import VerifiedGarbage.Proof.Weierstrass.AArch64.JointFixedDigitTiming
 meta import VerifiedGarbage.Proof.Weierstrass.AArch64.JointFixedTiming
 meta import VerifiedGarbage.Proof.Ecdsa.Verify.AArch64.AllocatedFixedDigitTiming
 meta import VerifiedGarbage.Proof.Ecdsa.Verify.AArch64.JointInitTiming
-meta import VerifiedGarbage.Proof.Weierstrass.AArch64.JointFixedDigitTiming
 meta import VerifiedGarbage.Proof.Ecdsa.Verify.AArch64.NafWindowTiming
 meta import VerifiedGarbage.Proof.Ecdsa.AArch64.Stages
 public import VerifiedGarbage.Proof.Ecdsa.Verify.AArch64.AllocatedFieldTiming

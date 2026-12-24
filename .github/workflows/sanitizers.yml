@@ -1,17 +1,22 @@
 name: sanitizers
 
-# Nightly only, never on pull requests: a sanitizer finds what no gating check
-# does, but too slowly to gate a merge. Dispatch it to check a change first.
+# Nightly only, called by nightly.yml, never on pull requests: a sanitizer finds
+# what no gating check does, but too slowly to gate a merge. Dispatch it to
+# check a change first.
 on:
-  schedule:
-    - cron: "0 18 * * *"
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to test; empty tests the run's own.
+        type: string
+        default: ""
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: sanitizers-${{ github.ref }}
+  group: sanitizers-${{ github.workflow }}-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -46,6 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Install nightly toolchain
@@ -82,6 +88,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Install nightly toolchain

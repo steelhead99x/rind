@@ -6,15 +6,14 @@
 /// agree in length, and they total under the rate.
 pub(crate) fn sha3_keccak4x_shake256<const P: usize>(
     inputs: &[[&[u8]; P]; 4],
-    rc: &[u64; 24],
     out: &mut [[u8; 32]; 4],
 ) -> bool {
     #[cfg(rind_backend = "x86_64")]
     if let Some(avx2) = super::super::x86_64::cpu::HaveAvx2::check() {
-        super::super::x86_64::sha3_keccak4x_avx2::sha3_keccak4x_shake256(avx2, inputs, rc, out);
+        super::super::x86_64::sha3_keccak4x_avx2::sha3_keccak4x_shake256(avx2, inputs, out);
         return true;
     }
-    let _ = (inputs, rc, out);
+    let _ = (inputs, out);
     false
 }
 
@@ -22,15 +21,14 @@ pub(crate) fn sha3_keccak4x_shake256<const P: usize>(
 /// Keccak-f takes them at once; otherwise `false`.
 pub(crate) fn sha3_keccak8x_shake256<const P: usize>(
     inputs: &[[&[u8]; P]; 8],
-    rc: &[u64; 24],
     out: &mut [[u8; 32]; 8],
 ) -> bool {
     #[cfg(rind_backend = "x86_64")]
     if let Some(vl) = super::super::x86_64::cpu::HaveAvx512Vl::check() {
-        super::super::x86_64::sha3_keccak8_f1600::sha3_keccak8x_shake256(inputs, rc, out, vl);
+        super::super::x86_64::sha3_keccak8_f1600::sha3_keccak8x_shake256(inputs, out, vl);
         return true;
     }
-    let _ = (inputs, rc, out);
+    let _ = (inputs, out);
     false
 }
 

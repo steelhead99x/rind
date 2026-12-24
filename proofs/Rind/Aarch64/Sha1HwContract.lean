@@ -20,23 +20,6 @@ open ArmPilot ArmPilot.Routine VG rind.spec
 
 abbrev W := BitVec 32
 
-/-- FIPS 180-4 §4.2.1's four constants, each in four lanes, as `CONST` holds them. -/
-def constants : List W :=
-  [0x5a827999, 0x5a827999, 0x5a827999, 0x5a827999, 0x6ed9eba1, 0x6ed9eba1, 0x6ed9eba1, 0x6ed9eba1,
-   0x8f1bbcdc, 0x8f1bbcdc, 0x8f1bbcdc, 0x8f1bbcdc, 0xca62c1d6, 0xca62c1d6, 0xca62c1d6, 0xca62c1d6]
-
-/-- The 16-byte frame saves x29 and x30. The routine reads the digest, input
-and table before its only stores, the final digest, so each need only be
-separate from the frame. -/
-structure Pre (a : Machine) (table : Addr) : Prop where
-  positive : 0 < (a.x 2).toNat
-  size : 64 * (a.x 2).toNat < 2^64
-  align : a.sp.toNat % 16 = 0
-  stateFrame : Mem.Sep (a.x 0) 20 (a.sp - 16) 16
-  dataFrame : Mem.Sep (a.x 1) (64 * (a.x 2).toNat) (a.sp - 16) 16
-  tableFrame : Mem.Sep table 64 (a.sp - 16) 16
-  table : (elements table 4 16).map (fun q => readLE a.mem q 4) = constants
-
 /-- The only branch is CBNZ at word 110, back to word 9. The four remaining
 words include the return. -/
 def fetches (a : Machine) : List Addr :=
@@ -50,10 +33,6 @@ def addresses (a : Machine) (table : Addr) : List Addr :=
   let h := elements (a.x 0) 4 5
   elements (a.sp - 16) 8 2 ++ h ++ elements table 4 16 ++
     ((elements (a.x 1) 64 (a.x 2).toNat).flatMap fun p => elements p 1 64) ++ h ++ [a.sp - 16]
-
-/-- Only the digest and the callee's stack frame may change. -/
-def writable (a : Machine) (p : Addr) : Bool :=
-  (p - a.x 0).toNat < 20 || (p - (a.sp - 16)).toNat < 16
 
 /-- Functional result, frame, ABI and public data trace through RET. The
 routine writes v0–v7 and v16–v22 alone among the vector registers. -/

@@ -532,7 +532,11 @@ theorem verify_expanded_spec (h : RunsSha3) {X PK SK Sig : Type} (P : mid.mldsa.
     rw [h7, hs5, List.drop_zero, Nat.zero_add, hs4l, List.nil_append, hs2v, hw1p, Std.Array.val_to_slice]
     rfl
   rw [← h6, ← hm]
-  step with ct_equal_spec h.2.1 s6 s7 as ⟨b, hb⟩
+  -- armv7: have hs6l : s6.length < 2 ^ 32 := by
+  -- armv7:   show s6.val.length < _
+  -- armv7:   rw [h6, List.length_take]
+  -- armv7:   omega
+  step with ct_equal_spec h.2.1 s6 s7 /- armv7: hs6l -/ as ⟨b, hb⟩
   subst hb
   simp only [bytes_inj]
   by_cases hc : s6.val = s7.val <;> simp [hc]

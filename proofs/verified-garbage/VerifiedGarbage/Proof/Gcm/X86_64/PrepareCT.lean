@@ -14,11 +14,11 @@ import VerifiedGarbage.Proof.Framework.SigEval
 meta import VerifiedGarbage.Proof.Framework.SigEval
 import VerifiedGarbage.Proof.Framework.Block
 meta import VerifiedGarbage.Proof.Framework.Block
-public import VerifiedGarbage.Impl.Gcm.X86_64.PrepareAvx
+public import VerifiedGarbage.Impl.Gcm.X86_64.StitchAvx8
+meta import VerifiedGarbage.Impl.Gcm.X86_64.StitchAvx8
 public import VerifiedGarbage.Impl.Gcm.X86_64.PrepareZ
 import VerifiedGarbage.Proof.Framework.X86_64.Taint
 public import VerifiedGarbage.Spec.Gcm.Prepared
-public import VerifiedGarbage.Impl.Gcm.X86_64.Prepare16
 public import VerifiedGarbage.Proof.Framework.X86_64.Abi
 import VerifiedGarbage.Proof.Framework.Offset
 public import VerifiedGarbage.Proof.Framework.Contract
@@ -26,11 +26,9 @@ public import VerifiedGarbage.Proof.Framework.Mem
 import VerifiedGarbage.Proof.Framework.RegionsSub
 public import VerifiedGarbage.Proof.Zeroize.Common
 public import VerifiedGarbage.Proof.Framework.X86_64.FlagBranch
-meta import VerifiedGarbage.Impl.Gcm.X86_64.PrepareAvx
 meta import VerifiedGarbage.Impl.Gcm.X86_64.PrepareZ
 meta import VerifiedGarbage.Proof.Framework.X86_64.Taint
 meta import VerifiedGarbage.Spec.Gcm.Prepared
-meta import VerifiedGarbage.Impl.Gcm.X86_64.Prepare16
 meta import VerifiedGarbage.Proof.Framework.X86_64.Abi
 meta import VerifiedGarbage.Proof.Framework.Offset
 meta import VerifiedGarbage.Proof.Framework.Contract
@@ -165,7 +163,6 @@ its powers are proven in `Stitch/Ok.lean`. -/
 namespace VG.Proof.Gcm.X86_64.Prepare16
 
 open VG VG.X86_64
-open VG.Impl.Gcm.X86_64.Prepare16 (prepare16)
 
 /-- `vg_aes_gcm_prepare16`'s contract, on the registers. -/
 def prepare16X86_64 : Contract isa where
@@ -174,21 +171,6 @@ def prepare16X86_64 : Contract isa where
   post s s' := Spec.Aes.bytesAt s'.mem (s.gpr .rdi) 256 = Spec.Aes.bytesAt s.mem (s.gpr .rdi) 256 ∧
     Spec.Gcm.PreparedPowers16Repr s'.mem (s.gpr .rdi)
   pub s₁ s₂ := s₁.gpr .rdi = s₂.gpr .rdi
-
-theorem prepare16_ct : ConstantTime isa prepare16X86_64.pre prepare16X86_64.pub prepare16 := by
-  refine VG.Taint.constantTime (A := taint) (Taint.ofRegs [.rdi]) ?_ (by taint_decide)
-  intro s₁ s₂ _ _ h
-  refine Taint.agree_ofRegs fun r hr => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-  subst hr; exact h
-
-theorem prepare16Avx_ct :
-    ConstantTime isa prepare16X86_64.pre prepare16X86_64.pub Impl.Gcm.X86_64.PrepareAvx.prepare16 := by
-  refine VG.Taint.constantTime (A := taint) (Taint.ofRegs [.rdi]) ?_ (by taint_decide)
-  intro s₁ s₂ _ _ h
-  refine Taint.agree_ofRegs fun r hr => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-  subst hr; exact h
 
 open VG.Proof.Gcm.X86_64.Prepare (bytesAt_frame satState)
 
@@ -501,32 +483,6 @@ theorem flaggedZ_ct :
   refine Taint.agree_ofRegs fun r hr => ?_
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
   subst hr; exact h
-
-theorem flagged16_ct :
-    ConstantTime isa flaggedX86_64.pre flaggedX86_64.pub (prepareFlagged 16 Impl.Gcm.X86_64.Prepare16.prepare16) := by
-  refine VG.Taint.constantTime (A := taint) (Taint.ofRegs [.rdi]) ?_ (by taint_decide)
-  intro s₁ s₂ _ _ h
-  refine Taint.agree_ofRegs fun r hr => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-  subst hr; exact h
-
-theorem flaggedAvx_ct :
-    ConstantTime isa flaggedX86_64.pre flaggedX86_64.pub (prepareFlagged 16 Impl.Gcm.X86_64.PrepareAvx.prepare16) := by
-  refine VG.Taint.constantTime (A := taint) (Taint.ofRegs [.rdi]) ?_ (by taint_decide)
-  intro s₁ s₂ _ _ h
-  refine Taint.agree_ofRegs fun r hr => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-  subst hr; exact h
-
-/-! `vg_aes_gcm_wipe_prepared` (`wipe avx`): `onFlag 48`, `onFlag 16` and
-`onFlag 8` choose among four blocks that zero the context from a zero vector
-register, 32 bytes at a time from `ymm0` with AVX and 16 from `xmm0` without:
-the first 1024 bytes where the count is at least 48, 512 where it is at least
-16, 384 where it is at least 8, and 256 where it is less. Each block is
-verified against `wipePreparedContract` with the count's range in its
-precondition and no leak (`wipeBranch`), and `Verified.of_onFlagCtx` joins
-them: each choice leaks `flagLeak`, and the choices nested in it `flagLeak`
-again, which the contract's one `flagLeak` gives (`Verified.leak_mono`). -/
 
 open VG.Impl.Gcm.X86_64.Flag (storeBytes zeroStore zeroStores zeroReg zeroBlocks wipe)
 open VG.Proof.Zeroize (Prefix prefix_writeW prefix_spec)

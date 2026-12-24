@@ -1,7 +1,7 @@
 module
 
 public import VerifiedGarbage.Proof.Ecdsa.X86_64.Main
-public import VerifiedGarbage.Impl.Ecdsa.P384.X86_64.Ifma
+meta import VerifiedGarbage.Impl.Fe48.X86_64.P384Comb
 public import VerifiedGarbage.Proof.Fe48.X86_64.P384Comb
 public import VerifiedGarbage.Proof.Ecdsa.X86_64.P384.Verified
 import VerifiedGarbage.Proof.Ecdsa.X86_64.P384.VerifiedAdx
@@ -14,23 +14,18 @@ import VerifiedGarbage.Proof.P384.Comb7Shape
 import VerifiedGarbage.Proof.P384.Point
 import VerifiedGarbage.Proof.P384.Order
 public import VerifiedGarbage.Proof.Ecdsa.X86_64.Layout
-public import VerifiedGarbage.Proof.Ecdsa.Contract
 import VerifiedGarbage.Proof.Framework.KernelRfl
-import VerifiedGarbage.Proof.Ecdsa.X86_64.RspMxcsr
 import VerifiedGarbage.Proof.P384.Prime
 import VerifiedGarbage.Proof.Weierstrass.X86_64.CallVerified
 import VerifiedGarbage.Proof.Framework.X86_64.CallInlineSig
-import VerifiedGarbage.Proof.Ecdsa.X86_64.P384.LitIfma
 import VerifiedGarbage.Proof.Weierstrass.X86_64.FieldErase
 meta import VerifiedGarbage.Proof.Ecdsa.X86_64.P384.Verified
 meta import VerifiedGarbage.Proof.Ecdsa.X86_64.Layout
-meta import VerifiedGarbage.Proof.Ecdsa.X86_64.RspMxcsr
 meta import VerifiedGarbage.Proof.P384.Prime
 meta import VerifiedGarbage.Proof.P384.Point
 meta import VerifiedGarbage.Proof.Weierstrass.X86_64.CallVerified
 meta import VerifiedGarbage.Proof.Framework.X86_64.CallInlineSig
 meta import VerifiedGarbage.Proof.Ecdsa.X86_64.Main
-meta import VerifiedGarbage.Proof.Ecdsa.X86_64.P384.LitIfma
 meta import VerifiedGarbage.Proof.Weierstrass.X86_64.FieldErase
 
 /-!
@@ -51,7 +46,7 @@ open VG.Proof.Fe48.X86_64.P384 (Cv)
 open VG.Impl.Fe48.X86_64.P384 (rInv)
 open VG.Proof.Fe48.X86_64.Comb (words_eq)
 open VG.Proof.Weierstrass.OddComb (Hyp)
-open VG.Proof.Fe48.X86_64.P384.Comb (MP tm Tab fW comb_ok rho rho_mul)
+open VG.Proof.Fe48.X86_64.P384.Comb (MP tm Tab fW rho rho_mul)
 open VG.Spec.P384 (p)
 
 attribute [local irreducible] VG.Spec.P384.p
@@ -125,112 +120,6 @@ theorem tm6 {n : Nat} (hn : n = 6) {base : Addr} {s : State} {x : Nat} : tmv Cv 
   subst hn; rfl
 
 theorem saved_at : ∀ q ∈ p384x.mulBaseSaved, 1456 ≤ q.2 ∧ q.2 + 8 ≤ 1504 := by decide
-
-theorem mulBaseIfma_gMul (hI : InvSounds) (hL : Law Spec.P384.curve)
-    (hT : CombOkW Spec.P384.curve 7 55 Impl.P384.p384Comb7 Impl.P384.p384Comb7Start) :
-    GMul p384x true mulBaseP384Ifma.inline mbW := by
-  have hc := (p384x_ok hI).toBaseCfgOk
-  refine ⟨fixed_mbW, by decide, fun {hs s₀} hp {s} hS => ?_⟩
-  obtain ⟨hTM, hout⟩ := tbl_of (d := p384d) (by rw [p384x_comb]; rfl) hp hS.rd hS.unch
-  rw [← hS.syms] at hTM hout
-  generalize hb : s₀.gpr .r8 = base at *
-  have hs := hS.scr
-  have hn := hs.nowrap
-  have hsz : size = 8192 := rfl
-  show WP isa (.seq (.block (Spill.saveCode .rdi p384x.mulBaseSaved)) (.seq (Impl.Fe48.X86_64.P384.Comb.comb p384x.MP').inline
-    (.block (Spill.restoreCode .rdi p384x.mulBaseSaved)))) s _
-  refine WP.seq (WP.mono_syms (Spill.save_ok .rdi p384x.mulBaseSaved s fun q hq => ?_) fun s₁ ⟨g₁, rd₁, wr₁, m₁⟩ sy₁ => ?_)
-  · rw [hs.rdi]
-    have := saved_at q hq
-    exact ⟨_, hs.wr, Offset.contains_base base (by omega_using [hsz, this]) (by omega_using [hn, this])⟩
-  rw [hs.rdi] at m₁
-  have U₁ : Unch base [(1456, 48)] s.mem s₁.mem := m₁ ▸ saveMem_unch_of _ _ _ _ _ fun q hq => by
-    have := saved_at q hq
-    exact ⟨_, List.mem_singleton_self _, this.1, by dsimp only; omega_using [this], by dsimp only; omega_using []⟩
-  have sv₁ : Spill.Saved s₁.mem base s.gpr p384x.mulBaseSaved := m₁ ▸ Spill.saveMem_saved _ _ _ _ (mulBaseSaved_spill hc (by decide))
-  have hs₁ : Scr s₁ base size := ⟨by rw [g₁]; exact hs.rdi, by rw [wr₁]; exact hs.wr, hn⟩
-  have F₁ := hS.fixed.unch hc.n10 hn (by unfold FixedOk; decide) U₁
-  have hTM₁ := hTM.of_unch (s' := s₁) (by rw [rd₁, wr₁]) U₁ (by decide) hout
-  have hlen : (p384.combWords p384d).length = 42240 := p384W_length
-  rw [words6 rfl rfl p384d] at hlen
-  rw [words6 n6 cp p384d] at hTM₁ hout
-  have hk : wordsVal s₁.mem base 1552 6 = kv p384x s₀ := (U₁.wordsVal (by decide) (by decide)).trans hS.k
-  refine WP.seq (WP.mono_syms (comb_ok ⟨rfl, rfl, rfl⟩ hs₁ (modP_of hc F₁.mp) F₁.zero
-    (tab_of (by rw [sy₁]) (by decide +kernel) (p_lt6 (n := p384x.n) (m := p384x.C.p) rfl rfl hc.p_lt) hTM₁ hlen hout)
-    (fun k' h h' => hyp_of hL hT (p384x_ok hI).am3 h h') hk) fun s₂ ⟨K₂, U₂, M₂, L₂, R₂⟩ sy₂ => ?_)
-  have sv₂ : Spill.Saved s₂.mem base s.gpr p384x.mulBaseSaved := fun q hq => by
-    have := saved_at q hq
-    refine (U₂.word (d := q.2) (fun w hw => ?_) (by omega_using [hn, this])).trans (sv₁ q hq)
-    have ap : 1504 ≤ w.1 ∨ w.1 + w.2 ≤ 1456 := (by decide : ∀ w ∈ fW, 1504 ≤ w.1 ∨ w.1 + w.2 ≤ 1456) w hw
-    omega_using [ap, this]
-  have rdi₂ : s₂.gpr .rdi = base := by rw [K₂.gpr _ (by decide), g₁, hs.rdi]
-  refine WP.mono_syms (Spill.restore_ok .rdi p384x.mulBaseSaved s.gpr s₂ (by decide) (fun q hq => ?_) (by rw [rdi₂]; exact sv₂))
-    fun s' ⟨gs, go, ms, rds, wrs⟩ sy' => ?_
-  · rw [rdi₂, K₂.wr, wr₁]
-    have := saved_at q hq
-    exact ⟨_, List.mem_append_right _ hs.wr, Offset.contains_base base (by omega_using [hsz, this]) (by omega_using [hn, this])⟩
-  refine ⟨⟨fun r hr => ?_, by rw [rds, K₂.rd, rd₁], by rw [wrs, K₂.wr, wr₁]⟩, by rw [ms]; exact U₁.trans U₂, by rw [ms]; exact M₂, by rw [ms]; exact L₂, fun h h' => ?_⟩
-  · by_cases h : r ∈ p384x.mulBaseSaved.map Prod.fst
-    · exact gs r h
-    · rw [go r h, K₂.gpr r hr, g₁]
-  · have := R₂ h h'
-    rw [← ms, ← tm6 (s := s') n6, ← tm6 (s := s') n6, ← tm6 (s := s') n6] at this
-    exact this
-/-- `InlineOk`, checked once for every theorem that needs it. -/
-theorem sign_inlineOk_ifma : signP384Ifma.InlineOkN 2 = true := by lit_decide
-
-theorem sign_inlineAll_ifma : signP384Ifma.inlineAll = signP p384x mulBaseP384Ifma.inline := by kernel_rfl
-
-theorem sign_x86_ifma (hL : Law Spec.P384.curve)
-    (hT : CombOkW Spec.P384.curve 7 55 Impl.P384.p384Comb7 Impl.P384.p384Comb7Start)
-    (hI : InvSounds) (s : State)
-    (hs : signX86_64.pre s) :
-    ∃ t s', Exec isa signP384Ifma.inlineAll s t s' ∧ abiPreserved s s' ∧ signX86_64.post s s' := by
-  obtain ⟨t, s', he, hsv, hpost⟩ := sign_okP (p384x_ok hI).toBaseCfgOk hL (mulBaseIfma_gMul hI hL hT) (pre_of_x hs)
-  rw [← sign_inlineAll_ifma] at he
-  have hsp := Code.clobbers_rsp_of_inlineOkN sign_inlineOk_ifma
-  have hmx : signP384Ifma.inlineAll.allInstrs (fun i => !loadsMxcsr i) = true := by
-    exact Code.allInstrs_inlineAll (by lit_decide)
-  have F := (Exec.regions he (Code.noCalls_inlineAll sign_inlineOk_ifma)).2.2
-  obtain ⟨-, hwr, -, -, -, -, -, -, -, hro, hrs, -, -, -⟩ := hs
-  refine ⟨t, s', he, abiPreserved_of_exec hmx he
-    ⟨fun r hr => ?_, ?_⟩, hpost⟩
-  · simp only [calleeSaved, List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact hsv _ (by decide)
-    · exact hsv _ (by decide)
-    · exact Exec.gpr hsp he
-    · exact hsv _ (by decide)
-    · exact hsv _ (by decide)
-    · exact hsv _ (by decide)
-    · exact hsv _ (by decide)
-  · rw [hwr] at F
-    exact F.readW (r := ⟨s.gpr .rsp, 8⟩) (Region.contains_self _ _) (by
-      simp only [List.mem_cons, List.not_mem_nil, or_false]
-      rintro r (rfl | rfl)
-      · exact hro
-      · exact hrs) (by decide)
-
-theorem sign_ct_ifma : ConstantTime isa signX86_64.pre signX86_64.pub signP384Ifma := by
-  refine VG.Taint.constantTime (A := taintSym ["VG_P384_COMB"])
-    (Taint.ofRegs [.rdi, .rsi, .rdx, .rcx, .r8, .rsp]) ?_ (by taint_decide)
-  exact fun _ _ _ _ ⟨h0, h1, h2, h3, h4, h5, hsy⟩ => ⟨Taint.agree_ofRegs fun r hr => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-      rcases hr with rfl | rfl | rfl | rfl | rfl | rfl
-      · exact h1
-      · exact h2
-      · exact h3
-      · exact h4
-      · exact h5
-      · exact h0, fun n hn => by simp only [List.mem_singleton] at hn; subst hn; exact hsy⟩
-
-/-- `sign_call_x86` with AVX512_IFMA. -/
-theorem sign_call_x86_ifma (hL : Law Spec.P384.curve)
-    (hT : CombOkW Spec.P384.curve 7 55 Impl.P384.p384Comb7 Impl.P384.p384Comb7Start)
-    (hI : InvSounds) (s : State) (hs : signX86_64.pre s) (hc : Clear (holeN (s.gpr .rsp) 2) s) :
-    ∃ t s', Exec isa signP384Ifma s t s' ∧ abiPreserved s s' ∧ signX86_64.post s s' :=
-  ok_of_inlineAll (k := signX86_64) sign_inlineOk_ifma (by decide) (sign_x86_ifma hL hT hI)
-    (fun s b hv u hs hc hp => post_patch s b hv u hs hc hp) s ⟨hs, hc⟩
 
 end VG.Proof.Ecdsa.X86_64.P384
 

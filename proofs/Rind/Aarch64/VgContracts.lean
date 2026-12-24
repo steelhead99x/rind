@@ -61,8 +61,8 @@ The ABI restoration and the postcondition refer to the original caller. -/
 def Correct (im : Image) (tables : Tables) (c : Prog isa) (k : Contract isa) (p : Addr) : Prop :=
   ∃ D, UniqueTrace D ∧ ∀ {s a}, k.pre s → Related s a → Valid im tables s c.aarch64Depth → a.pc = p →
     ∃ t pcs data z b, SailExec im a pcs z ∧ Related b z ∧ z.pc = a.x 30 ∧
-      abiPreserved s b ∧ k.post s b ∧ D t pcs data ∧ z.trace = a.trace ++ data ∧
-      ∃ f, Exec isa c s t f
+      abiPreserved s b ∧ k.post s b ∧ D t pcs data ∧ Logs a z data ∧
+      (∃ us v, Exec isa c { s with unknowns := us } v b) ∧ ∃ f, Exec isa c s t f
 
 def Constant (im : Image) (tables : Tables) (c : Prog isa) (k : Contract isa) (p : Addr) : Prop :=
   ∀ {s u a b}, k.pre s → k.pre u → k.pub s u → Related s a → Related u b →
@@ -75,8 +75,8 @@ machine's own word-by-word runs. -/
 def CorrectDirect (im : Image) (tables : Tables) (c : Prog isa) (k : Contract isa) (p : Addr) : Prop :=
   ∃ D, UniqueTrace D ∧ ∀ {s a}, k.pre s → Related s a → Valid im tables s c.aarch64Depth → a.pc = p →
     ∃ t pcs data z b, im.Runs a pcs z ∧ Related b z ∧ z.pc = a.x 30 ∧
-      abiPreserved s b ∧ k.post s b ∧ D t pcs data ∧ z.trace = a.trace ++ data ∧
-      ∃ f, Exec isa c s t f
+      abiPreserved s b ∧ k.post s b ∧ D t pcs data ∧ Logs a z data ∧
+      (∃ us v, Exec isa c { s with unknowns := us } v b) ∧ ∃ f, Exec isa c s t f
 
 def ConstantDirect (im : Image) (tables : Tables) (c : Prog isa) (k : Contract isa) (p : Addr) : Prop :=
   ∀ {s u a b}, k.pre s → k.pre u → k.pub s u → Related s a → Related u b →
@@ -94,9 +94,9 @@ theorem Correct.direct {im : Image} {tables : Tables} {c : Prog isa} {k : Contra
   obtain ⟨D, hd, go⟩ := h
   refine ⟨D, hd, ?_⟩
   intro s a pre rel valid pc
-  obtain ⟨t, pcs, data, z, b, path, rb, pz, abi, post, obs, trace, f, run⟩ :=
+  obtain ⟨t, pcs, data, z, b, path, rb, pz, abi, post, obs, log, run⟩ :=
     go pre rel valid.direct pc
-  exact ⟨t, pcs, data, z, b, path.run, rb, pz, abi, post, obs, trace, f, run⟩
+  exact ⟨t, pcs, data, z, b, path.run, rb, pz, abi, post, obs, log, run⟩
 
 theorem Constant.direct {im : Image} {tables : Tables} {c : Prog isa} {k : Contract isa} {p : Addr}
     (h : Constant im.direct tables c k p) : ConstantDirect im tables c k p := by
@@ -107,24 +107,22 @@ theorem Constant.direct {im : Image} {tables : Tables} {c : Prog isa} {k : Contr
 
 def RegisteredDirect {name : String}
     (src : rind.vg.Source AArch64.target Cosim.Progs.aarch64Routines name) :=
-  ∀ {im : Image} {tables r}, Lifts im.direct tables src.code (im.symbols name) r →
+  ∀ {im : Image} {tables p r}, Lifts im.direct tables src.code p r →
     im.fetch r = some (.ofNat 32 retWord) →
-    CorrectDirect im tables src.code src.contract (im.symbols name) ∧
-    ConstantDirect im tables src.code src.contract (im.symbols name)
+    CorrectDirect im tables src.code src.contract p ∧ ConstantDirect im tables src.code src.contract p
 
 /-- A registration accepts a lift of the exact printed program from its
-entry symbol to a fetched RET, independent of how the lift was proved. -/
+entry to a fetched RET, independent of how the lift was proved. -/
 def Registered {name : String} (src : rind.vg.Source AArch64.target Cosim.Progs.aarch64Routines name) :=
-  ∀ {im : Image} {tables r}, Lifts im tables src.code (im.symbols name) r →
+  ∀ {im : Image} {tables p r}, Lifts im tables src.code p r →
     im.fetch r = some (.ofNat 32 retWord) →
-    Correct im tables src.code src.contract (im.symbols name) ∧
-    Constant im tables src.code src.contract (im.symbols name)
+    Correct im tables src.code src.contract p ∧ Constant im tables src.code src.contract p
 
 theorem source {name : String} (src : rind.vg.Source AArch64.target Cosim.Progs.aarch64Routines name)
     (inputs : Independent src.contract) : Registered src := by
-  intro im tables r lift stop
+  intro im tables p r lift stop
   obtain ⟨D, hd, go⟩ := lift
-  have correct : Correct im tables src.code src.contract (im.symbols name) := by
+  have correct : Correct im tables src.code src.contract p := by
     refine ⟨Chain D (Fixed [r]), hd.chain (uniqueFixed _), ?_⟩
     intro s a pre rel valid pc
     obtain ⟨t, f, run, _⟩ := src.functional s pre
@@ -142,23 +140,24 @@ theorem source {name : String} (src : rind.vg.Source AArch64.target Cosim.Progs.
     have lr : b.gpr .x30 = s.gpr .x30 := saved.1 .x30 (by decide)
     obtain ⟨y, stepOk, ef⟩ := returns s b b z rb (by simp [ret, lr])
     refine ⟨t, _, data, y, b, .seq path (.word (pz ▸ stop) stepOk), ef.toRelated,
-      ef.pc.trans (rel.gpr .x30).symm, saved, post b ok, ?_, by simpa [log] using ef.trace, f, run⟩
+      ef.pc.trans (rel.gpr .x30).symm, saved, post b ok, ?_, by simpa using log.trans ef.logs,
+      ⟨_, _, chosen b.unknowns⟩, f, run⟩
     rw [src.ct _ _ _ _ _ _ pre h pub run (chosen b.unknowns), pz]
     simpa using (Chain.join (E := Fixed [r]) obs (u := []) (k := [r]) (y := []) ⟨rfl,rfl,rfl⟩)
   refine ⟨correct, ?_⟩
   obtain ⟨_, unique, lift⟩ := correct
   intro s u a b pre other pub rel rel' v v' pc pc'
-  obtain ⟨t, _, _, _, _, path, _, lr, _, _, obs, log, _, run⟩ := lift pre rel v pc
-  obtain ⟨w, _, _, _, _, path', _, lr', _, _, obs', log', _, run'⟩ := lift other rel' v' pc'
+  obtain ⟨t, _, _, _, _, path, _, lr, _, _, obs, log, _, _, run⟩ := lift pre rel v pc
+  obtain ⟨w, _, _, _, _, path', _, lr', _, _, obs', log', _, _, run'⟩ := lift other rel' v' pc'
   have eq := src.ct _ _ _ _ _ _ pre other pub run run'
   subst w
   obtain ⟨rfl, rfl, _⟩ := unique obs obs' (a := []) (b := []) rfl
-  exact ⟨_, _, _, _, path, path', log, log', lr, lr'⟩
+  exact ⟨_, _, _, _, path, path', log.trace, log'.trace, lr, lr'⟩
 
 theorem Registered.direct {name : String}
     (src : rind.vg.Source AArch64.target Cosim.Progs.aarch64Routines name)
     (registered : Registered src) : RegisteredDirect src := by
-  intro im tables r lift stop
+  intro im tables p r lift stop
   obtain ⟨correct, constant⟩ := registered (im := im.direct) (tables := tables) lift stop
   exact ⟨correct.direct, constant.direct⟩
 

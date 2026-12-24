@@ -1,7 +1,7 @@
 module
 
 public import VerifiedGarbage.Impl.Weierstrass.AArch64.Naf
-public import VerifiedGarbage.Impl.Weierstrass.AArch64.WindowJ
+public import VerifiedGarbage.Impl.Weierstrass.AArch64.TCombJ
 public import VerifiedGarbage.Impl.Weierstrass.CoZ
 public import VerifiedGarbage.Impl.Weierstrass.CachedJac
 
@@ -99,22 +99,6 @@ def dbluσ (K : WinCfg) (i : Nat) : Nat :=
 
 def dbluOps (K : WinCfg) : List FOp := CoZ.dblu.map (CoZ.rename (dbluσ K))
 def zadduOps (K : WinCfg) : List FOp := CoZ.zaddu.map (CoZ.rename (coZσ K))
-
-/-- `R = R + 2P` by ZADDU, `E = 2P` at the new `Z`, stored in the next entry; the sums and
-differences are calls of `F`'s functions (`WinCfg.linProg`). -/
-def tableStep (K : WinCfg) (F : Option WinCfg.LinFns) : Prog isa :=
-  .seq (WinCfg.linProg F K.M (zadduOps K)) <|
-    .block (store K ++ [.addImm .x .x20 .x20 (stride K), decCounter])
-
-/-- `R = P` (affine) into the first entry, then by co-Z arithmetic `2P` and
-`P` at one `Z`, and the seven other entries, each adding `2P`. -/
-def table (K : WinCfg) (F : Option WinCfg.LinFns) : Prog isa :=
-  .seq (.block (copyPt K.M.n K.R K.P ++ [.addImm .x .x20 .x0 0] ++ store K ++
-    [.addImm .x .x20 .x20 (stride K), .movz .x .x19 7 0])) <|
-  .seq (WinCfg.linProg F K.M (dbluOps K)) <|
-  .loop (tableStep K F) (.nonzero .x .x19)
-
-/-! ## The multiplication -/
 
 /-- Entry `a`'s `Z²` and `Z³`, after the table. -/
 def cacheAt (K : WinCfg) (a : Nat) : Nat := K.tbl + 8 * stride K + 16 * K.M.n * (a - 1)

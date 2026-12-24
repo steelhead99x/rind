@@ -37,7 +37,7 @@ macro_rules! aes_ctr8_kernel {
             round_keys: &[RoundKey; $keys],
             chunks: *mut [u8; 128],
             count: usize,
-            counter: u32,
+            counter: u64,
         ) {
             core::arch::naked_asm!(
                 ".p2align 6",
@@ -123,21 +123,21 @@ macro_rules! aes_ctr8_kernel {
         /// XORs keystream into every block of `chunks` from the counter
         /// blocks `nonce` followed by the big-endian `counter`, `counter +
         /// 1`, and so on, wrapping within 32 bits.
-        fn $name(nonce: &[u8; 12], round_keys: &[RoundKey; $keys], chunks: &mut [[u8; 128]], counter: u32) {
-            if chunks.is_empty() {
-                return;
-            }
-            // SAFETY: only a HaveCryptoExt token builds the keys these
-            // schedules come from. The kernel reads the nonce and schedule
-            // and XORs in place the `chunks.len()` chunks at `chunks`, at
-            // least one, as its loop tests the count only after a chunk.
+        ///
+        /// # Safety
+        ///
+        /// The CPU must have the AES instructions, and `chunks` must not be
+        /// empty, as the kernel's loop tests the count only after a chunk.
+        unsafe fn $name(nonce: &[u8; 12], round_keys: &[RoundKey; $keys], chunks: &mut [[u8; 128]], counter: u32) {
+            // SAFETY: the kernel reads the nonce and schedule and XORs in
+            // place the `chunks.len()` chunks at `chunks`, at least one.
             unsafe {
                 asm_call!(unsafe extern "C" $asm(
                     nonce,
                     round_keys,
                     chunks.as_mut_ptr(),
                     chunks.len(),
-                    counter
+                    u64::from(counter)
                 ))
             }
         }
@@ -153,10 +153,17 @@ aes_ctr8_kernel!(aes256_ctr8_asm, aes256_ctr8, "__TEXT,__text_ctr256", 15,
 
 impl Ctr8 for HwKey {
     fn ctr8(&self, nonce: &[u8; 12], counter: u32, chunks: &mut [[u8; 128]]) {
-        match self {
-            Self::Aes128(key) => aes128_ctr8(nonce, key.round_keys(), chunks, counter),
-            Self::Aes192(key) => aes192_ctr8(nonce, key.round_keys(), chunks, counter),
-            Self::Aes256(key) => aes256_ctr8(nonce, key.round_keys(), chunks, counter),
+        if chunks.is_empty() {
+            return;
+        }
+        // SAFETY: only a HaveCryptoExt token builds a `HwKey`, and there is
+        // at least one chunk.
+        unsafe {
+            match self {
+                Self::Aes128(key) => aes128_ctr8(nonce, key.round_keys(), chunks, counter),
+                Self::Aes192(key) => aes192_ctr8(nonce, key.round_keys(), chunks, counter),
+                Self::Aes256(key) => aes256_ctr8(nonce, key.round_keys(), chunks, counter),
+            }
         }
     }
 }

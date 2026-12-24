@@ -6,9 +6,9 @@ public import RindIsa.X86_64
 /-!
 # What Rust hands `sha3_keccak4x_avx2::permute`
 
-The caller's vectors at RDI, `CONSTANTS` at R8, and the stack below RSP,
-which `KeccakPermuteBinding` names and `KeccakPermuteProof` proves the block
-against.
+The caller's vectors at RDI, `CONSTANTS` at R8, and the stack below RSP.
+`KeccakPermuteProof` proves the block against these, and `KeccakLanesBridge`
+finds them in what Rust passes.
 -/
 
 open VG VG.X86_64
@@ -51,6 +51,9 @@ def constants : List (BitVec 64) := [
    0x8000000000008080, 0x8000000000008080, 0x8000000000008080, 0x8000000000008080,
    0x0000000080000001, 0x0000000080000001, 0x0000000080000001, 0x0000000080000001,
    0x8000000080008008, 0x8000000080008008, 0x8000000080008008, 0x8000000080008008]
+
+/-- Four 64-bit elements as a YMM register holds them, element 0 lowest. -/
+def pack (f : Nat → BitVec 64) : BitVec 256 := (f 3 ++ f 2) ++ (f 1 ++ f 0)
 
 /-- The 104 words at `a`. -/
 def words (mem : Mem) (a : Addr) : List (BitVec 64) :=

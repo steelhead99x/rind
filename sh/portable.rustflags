@@ -1,0 +1,1 @@
+--cfg rind_portable --cfg curve25519_dalek_backend="serial"

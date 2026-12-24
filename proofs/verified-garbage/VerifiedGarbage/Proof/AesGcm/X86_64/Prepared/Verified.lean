@@ -10,7 +10,7 @@ public import VerifiedGarbage.Proof.AesGcm.X86_64.OneBlocks.Call
 public import VerifiedGarbage.Proof.Gcm.X86_64.Prepared.Context
 import VerifiedGarbage.Proof.AesGcm.X86_64.Prepared.BlocksVerified
 import VerifiedGarbage.Proof.AesGcm.X86_64.OpenCT
-import VerifiedGarbage.Proof.AesGcm.X86_64.StreamCryptCT
+import VerifiedGarbage.Proof.AesGcm.X86_64.AbsorbCT
 import VerifiedGarbage.Proof.Framework.X86_64.StackArgScratch
 import VerifiedGarbage.Proof.AesGcm.X86_64.SealCT
 
@@ -79,72 +79,6 @@ theorem openPreparedCode_verified {c : Prog isa}
           | exact Region.disjoint_of_sep (by decide)
           | exact preparedPowersRepr_of_zero fun _ _ => rfl⟩ }
 
-theorem streamEncryptPrepared_verified (v : GcmImpl) (B : BlkFn CtxMode.prepared) :
-    Verified X86_64.target (streamEncrypt (v.withBlk B))
-      (Proof.AesGcm.streamEncryptPreparedScratchContract X86_64.abi 24) :=
-  Verified.of_correct (streamEncryptM_correct v B) (streamEncryptM_ct v B)
-    { pre := by sig_implies_pre [Proof.AesGcm.streamEncryptPreparedScratchContract, Proof.AesGcm.streamCryptPreparedScratchSig, Proof.AesGcm.streamCryptPrecomputedScratchSig,
-          Proof.Gcm.streamCryptPowersPre, Proof.AesGcm.streamEncryptRoundsPost, Proof.AesGcm.streamEncryptX86_64M,
-          Proof.AesGcm.streamEncryptX86_64, Proof.AesGcm.streamCryptPre, Proof.AesGcm.streamCryptPub, CtxMode.prepared, CtxMode.preparedN, VG.Proof.Gcm.X86_64.Stitch.PowersN, Spec.Gcm.PreparedPowersRepr,
-          X86_64.abi, Proof.AesGcm.arg, Proof.AesGcm.args, Proof.AesGcm.stk24, Proof.AesGcm.ret, Proof.AesGcm.rounds,
-          X86_64.stackArg, X86_64.stackArgAddr, List.getD, List.range, List.range.loop, VG.X86_64.below,
-          X86_64.argRegs]
-      post := by sig_implies_post [Proof.AesGcm.streamEncryptPreparedScratchContract, Proof.AesGcm.streamCryptPreparedScratchSig, Proof.AesGcm.streamCryptPrecomputedScratchSig,
-          Proof.Gcm.streamCryptPowersPre, Proof.AesGcm.streamEncryptRoundsPost, Proof.AesGcm.streamEncryptX86_64M,
-          Proof.AesGcm.streamEncryptX86_64, Proof.AesGcm.streamCryptPre, Proof.AesGcm.streamCryptPub, CtxMode.prepared, CtxMode.preparedN, VG.Proof.Gcm.X86_64.Stitch.PowersN, Spec.Gcm.PreparedPowersRepr,
-          X86_64.abi, Proof.AesGcm.arg, Proof.AesGcm.args, Proof.AesGcm.stk24, Proof.AesGcm.ret, Proof.AesGcm.rounds,
-          X86_64.stackArg, X86_64.stackArgAddr, List.getD, List.range, List.range.loop, VG.X86_64.below,
-          X86_64.argRegs]
-      pub := by sig_implies_pub [Proof.AesGcm.streamEncryptPreparedScratchContract, Proof.AesGcm.streamCryptPreparedScratchSig, Proof.AesGcm.streamCryptPrecomputedScratchSig,
-          Proof.Gcm.streamCryptPowersPre, Proof.AesGcm.streamEncryptRoundsPost, Proof.AesGcm.streamEncryptX86_64M,
-          Proof.AesGcm.streamEncryptX86_64, Proof.AesGcm.streamCryptPre, Proof.AesGcm.streamCryptPub, CtxMode.prepared, CtxMode.preparedN, VG.Proof.Gcm.X86_64.Stitch.PowersN, Spec.Gcm.PreparedPowersRepr,
-          X86_64.abi, Proof.AesGcm.arg, Proof.AesGcm.args, Proof.AesGcm.stk24, Proof.AesGcm.ret, Proof.AesGcm.rounds,
-          X86_64.stackArg, X86_64.stackArgAddr, List.getD, List.range, List.range.loop, VG.X86_64.below,
-          X86_64.argRegs]
-      sat := ⟨crSatP, by
-        sig_pre [Proof.AesGcm.streamEncryptPreparedScratchContract, Proof.AesGcm.streamCryptPreparedScratchSig, Proof.AesGcm.streamCryptPrecomputedScratchSig,
-          Proof.Gcm.streamCryptPowersPre, X86_64.abi, X86_64.argRegs, crSatP, crSat]
-        sig_and_intros
-        all_goals first
-          | rfl
-          | decide
-          | exact Region.disjoint_of_sep (by decide)
-          | exact preparedPowersRepr_of_zero fun _ _ => rfl⟩ }
-
-theorem streamDecryptPrepared_verified (v : GcmImpl) (B : BlkFn CtxMode.prepared) :
-    Verified X86_64.target (streamDecrypt (v.withBlk B))
-      (Proof.AesGcm.streamDecryptPreparedScratchContract X86_64.abi 24) :=
-  Verified.of_correct (streamDecryptM_correct v B) (streamDecryptM_ct v B)
-    { pre := by sig_implies_pre [Proof.AesGcm.streamDecryptPreparedScratchContract, Proof.AesGcm.streamCryptPreparedScratchSig, Proof.AesGcm.streamCryptPrecomputedScratchSig,
-          Proof.Gcm.streamCryptPowersPre, Proof.AesGcm.streamDecryptRoundsPost, Proof.AesGcm.streamDecryptX86_64M,
-          Proof.AesGcm.streamDecryptX86_64, Proof.AesGcm.streamCryptPre, Proof.AesGcm.streamCryptPub, CtxMode.prepared, CtxMode.preparedN, VG.Proof.Gcm.X86_64.Stitch.PowersN, Spec.Gcm.PreparedPowersRepr,
-          X86_64.abi, Proof.AesGcm.arg, Proof.AesGcm.args, Proof.AesGcm.stk24, Proof.AesGcm.ret, Proof.AesGcm.rounds,
-          X86_64.stackArg, X86_64.stackArgAddr, List.getD, List.range, List.range.loop, VG.X86_64.below,
-          X86_64.argRegs]
-      post := by sig_implies_post [Proof.AesGcm.streamDecryptPreparedScratchContract, Proof.AesGcm.streamCryptPreparedScratchSig, Proof.AesGcm.streamCryptPrecomputedScratchSig,
-          Proof.Gcm.streamCryptPowersPre, Proof.AesGcm.streamDecryptRoundsPost, Proof.AesGcm.streamDecryptX86_64M,
-          Proof.AesGcm.streamDecryptX86_64, Proof.AesGcm.streamCryptPre, Proof.AesGcm.streamCryptPub, CtxMode.prepared, CtxMode.preparedN, VG.Proof.Gcm.X86_64.Stitch.PowersN, Spec.Gcm.PreparedPowersRepr,
-          X86_64.abi, Proof.AesGcm.arg, Proof.AesGcm.args, Proof.AesGcm.stk24, Proof.AesGcm.ret, Proof.AesGcm.rounds,
-          X86_64.stackArg, X86_64.stackArgAddr, List.getD, List.range, List.range.loop, VG.X86_64.below,
-          X86_64.argRegs]
-      pub := by sig_implies_pub [Proof.AesGcm.streamDecryptPreparedScratchContract, Proof.AesGcm.streamCryptPreparedScratchSig, Proof.AesGcm.streamCryptPrecomputedScratchSig,
-          Proof.Gcm.streamCryptPowersPre, Proof.AesGcm.streamDecryptRoundsPost, Proof.AesGcm.streamDecryptX86_64M,
-          Proof.AesGcm.streamDecryptX86_64, Proof.AesGcm.streamCryptPre, Proof.AesGcm.streamCryptPub, CtxMode.prepared, CtxMode.preparedN, VG.Proof.Gcm.X86_64.Stitch.PowersN, Spec.Gcm.PreparedPowersRepr,
-          X86_64.abi, Proof.AesGcm.arg, Proof.AesGcm.args, Proof.AesGcm.stk24, Proof.AesGcm.ret, Proof.AesGcm.rounds,
-          X86_64.stackArg, X86_64.stackArgAddr, List.getD, List.range, List.range.loop, VG.X86_64.below,
-          X86_64.argRegs]
-      sat := ⟨crSatP, by
-        sig_pre [Proof.AesGcm.streamDecryptPreparedScratchContract, Proof.AesGcm.streamCryptPreparedScratchSig, Proof.AesGcm.streamCryptPrecomputedScratchSig,
-          Proof.Gcm.streamCryptPowersPre, X86_64.abi, X86_64.argRegs, crSatP, crSat]
-        sig_and_intros
-        all_goals first
-          | rfl
-          | decide
-          | exact Region.disjoint_of_sep (by decide)
-          | exact preparedPowersRepr_of_zero fun _ _ => rfl⟩ }
-
-/-! ### With their working space on the stack -/
-
 theorem openFrameSatPrepared_pre : ∃ s, (Proof.AesGcm.openPreparedRoundsContract X86_64.abi 2632).pre s := by
   refine ⟨openFrameSatP, ?_⟩
   sig_pre [Proof.AesGcm.openPreparedRoundsContract, Proof.Gcm.openPrecomputedSig, Proof.Gcm.openPrecomputedSig, Proof.Gcm.openPowersPre,
@@ -181,17 +115,6 @@ theorem streamEncryptFrameSatPrepared_pre : ∃ s, (Proof.AesGcm.streamEncryptPr
     | exact Region.disjoint_of_sep (by decide)
     | exact preparedPowersRepr_of_zero fun _ _ => rfl
 
-theorem streamEncryptPrepared_framed (v : GcmImpl) (B : BlkFn CtxMode.prepared) :
-    Verified X86_64.target
-      (Impl.StackScratch.X86_64.withStackArgScratch 2584 1 (streamEncrypt (v.withBlk B)))
-      (Proof.AesGcm.streamEncryptPreparedRoundsContract X86_64.abi 2608) :=
-  X86_64.Verified.stackArgScratch (hpostOut := Proof.AesGcm.streamEncryptPrecomputedPostOut_local _) (sig := Proof.Gcm.streamCryptPrecomputedSig) (nm := "scratch") (e := .u64)
-    (n := 320) (pre := Proof.Gcm.streamCryptPowersPre X86_64.abi.ptrBits)
-    (post := Proof.AesGcm.streamEncryptRoundsPost X86_64.abi.ptrBits) (wa := true) (stack := 24)
-    (bytes := 2584) (streamEncryptPrepared_verified v B) (by decide) (by decide) (by decide)
-    (streamEncryptM_spSafe v B) (streamEncryptM_xdepth v B) (Proof.AesGcm.streamCryptPreparedPre_local _)
-    (Proof.AesGcm.streamEncryptPrecomputedPost_local _) streamEncryptFrameSatPrepared_pre
-
 theorem streamDecryptFrameSatPrepared_pre : ∃ s, (Proof.AesGcm.streamDecryptPreparedRoundsContract X86_64.abi 2608).pre s := by
   refine ⟨crFrameSatP, ?_⟩
   sig_pre [Proof.AesGcm.streamDecryptPreparedRoundsContract, Proof.Gcm.streamCryptPrecomputedSig, Proof.Gcm.streamCryptPrecomputedSig,
@@ -203,16 +126,5 @@ theorem streamDecryptFrameSatPrepared_pre : ∃ s, (Proof.AesGcm.streamDecryptPr
     | decide
     | exact Region.disjoint_of_sep (by decide)
     | exact preparedPowersRepr_of_zero fun _ _ => rfl
-
-theorem streamDecryptPrepared_framed (v : GcmImpl) (B : BlkFn CtxMode.prepared) :
-    Verified X86_64.target
-      (Impl.StackScratch.X86_64.withStackArgScratch 2584 1 (streamDecrypt (v.withBlk B)))
-      (Proof.AesGcm.streamDecryptPreparedRoundsContract X86_64.abi 2608) :=
-  X86_64.Verified.stackArgScratch (hpostOut := Proof.AesGcm.streamDecryptPrecomputedPostOut_local _) (sig := Proof.Gcm.streamCryptPrecomputedSig) (nm := "scratch") (e := .u64)
-    (n := 320) (pre := Proof.Gcm.streamCryptPowersPre X86_64.abi.ptrBits)
-    (post := Proof.AesGcm.streamDecryptRoundsPost X86_64.abi.ptrBits) (wa := true) (stack := 24)
-    (bytes := 2584) (streamDecryptPrepared_verified v B) (by decide) (by decide) (by decide)
-    (streamDecryptM_spSafe v B) (streamDecryptM_xdepth v B) (Proof.AesGcm.streamCryptPreparedPre_local _)
-    (Proof.AesGcm.streamDecryptPrecomputedPost_local _) streamDecryptFrameSatPrepared_pre
 
 end VG.Proof.AesGcm.X86_64

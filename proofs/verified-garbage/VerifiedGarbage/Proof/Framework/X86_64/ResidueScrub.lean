@@ -5,7 +5,7 @@ public import VerifiedGarbage.Proof.Framework.X86_64.ResidueTaintSound
 public import VerifiedGarbage.Proof.Framework.X86_64.Scrub
 public import VerifiedGarbage.Proof.Framework.Lit
 public import VerifiedGarbage.Proof.Framework.Taint
-public import VerifiedGarbage.Proof.Framework.LitHidden
+public meta import VerifiedGarbage.Proof.Framework.TaintTactic
 public meta import Lean.Meta.Eval
 public meta import Lean.Elab.Term
 import VerifiedGarbage.Proof.Framework.X86_64.Inline

@@ -13,12 +13,12 @@ def shift (w : Width) (op : ShiftOp) (d : Gpr) (n : Nat) : _root_.Instr :=
     | .shr => .shr (.reg (g d w)) c
     | .shl => .shl (.reg (g d w)) c
 
-private theorem leftCarry {w : Nat} (a : BitVec w) {n : Nat} (lo : 1 ≤ n) (hi : n < w) :
+theorem leftCarry {w : Nat} (a : BitVec w) {n : Nat} (lo : 1 ≤ n) (hi : n < w) :
     (a <<< (n - 1)).msb = a.getLsbD (w - n) := by
   rw [BitVec.msb_eq_getLsbD_last, BitVec.getLsbD_shiftLeft]
   simp [show w - 1 < w by omega, show n - 1 ≤ w - 1 by omega, show w - 1 - (n - 1) = w - n by omega]
 
-private theorem xorFlag (a b : Bool) : (a != b) = (a ^^ b) := by cases a <;> cases b <;> rfl
+theorem xorFlag (a b : Bool) : (a != b) = (a ^^ b) := by cases a <;> cases b <;> rfl
 
 theorem shiftImm (wide : Bool) (op : ShiftOp) (d : Gpr) (n : Nat) :
     Refines (if wide then .shift op d n else .shift32 op d n)

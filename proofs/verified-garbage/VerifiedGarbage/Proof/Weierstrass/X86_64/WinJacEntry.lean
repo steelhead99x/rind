@@ -2,7 +2,7 @@ module
 
 public import VerifiedGarbage.Proof.Weierstrass.Window5
 public import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJacState
-import VerifiedGarbage.Proof.Weierstrass.PointContract
+import VerifiedGarbage.Impl.Weierstrass.Layout.Point
 import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJacBuild
 import VerifiedGarbage.Proof.Weierstrass.X86_64.TComb
 import VerifiedGarbage.Proof.Weierstrass.X86_64.Copy
@@ -17,7 +17,6 @@ import VerifiedGarbage.Proof.Framework.AddrArith
 import VerifiedGarbage.Proof.Framework.X86_64.Exec
 public import VerifiedGarbage.Proof.Mont.X86_64.Csub
 import VerifiedGarbage.Proof.Framework.Mem
-public import VerifiedGarbage.Proof.Weierstrass.MontContract
 
 /-! ### `Weierstrass.X86_64.WinJacSelect`, which this module and modules that import it used -/
 

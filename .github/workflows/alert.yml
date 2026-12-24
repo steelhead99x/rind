@@ -5,8 +5,8 @@ name: Alert
 
 permissions:
   contents: read
-  # Telling a time-limit cancellation from any other reads the run's jobs and
-  # their annotations.
+  # Naming a run's failed suites, and telling a time-limit cancellation from
+  # any other, reads its jobs and their annotations.
   actions: read
   checks: read
 
@@ -15,27 +15,14 @@ on:
     # Matched by workflow `name:`, not filename. Only workflows that run outside
     # a pull request and a manual dispatch. `sh/alert.sh check` enforces the list.
     workflows:
-      - bench
-      - build
-      - ESP32-S3 Poly1305
-      - Check
-      - coverage
-      - ctgrind
-      - fuzz
-      - kani
-      - miri
       - nanoda
+      - nightly
       - nix-cache
       - prove
-      - quality lints
-      - regenerate
-      - sanitizers
-      - Scorecard
-      - spec-fuzz
-      - Site deploy
       - Release
-      - timing
-      - x86-cpu
+      - Scorecard
+      - Site deploy
+      - weekly
     types:
       - completed
 
@@ -45,17 +32,19 @@ on:
 jobs:
   discord:
     name: Workflow alert
-    # A workflow alerts when a schedule, a push, or a branch-protection
-    # change (Scorecard's) started it, whichever workflow it is, not a dispatch, since whoever dispatched one is already
-    # watching it: prove's runs on a push to main, which gate no merge, name
-    # the commit that broke a proof here. Release alerts however it ran: it
-    # follows the queue's pushes to main, which nobody watches. So does
-    # Site deploy. A cancellation posts only when a job hit
-    # its time limit (`sh/alert.sh timed-out`), since a newer run or a hand
-    # cancel stops a run as a matter of course. Queue failures stay on the PR
-    # and go to the queue watcher and fixer.
+    # A workflow alerts when a schedule, a push, or a branch-protection change
+    # (Scorecard's) started it, whichever workflow it is, not a dispatch, since
+    # whoever dispatched one is already watching it. nightly and weekly post one
+    # alert per failed suite. prove's runs on a push to main, which gate no
+    # merge, name the commit that broke a proof here, or a later one when pushes
+    # queued up. Release alerts however it ran: it follows the queue's pushes to
+    # main, which nobody watches. So does Site deploy. A cancellation posts only
+    # when a job hit its time limit (`sh/alert.sh timed-out`), since a newer
+    # run, a hand cancel or a nightly batch with nothing to do stops a run as a
+    # matter of course. Queue failures stay on the PR and go to the queue
+    # watcher and fixer.
     if: >-
-      contains(fromJSON('["failure", "timed_out", "cancelled"]'), github.event.workflow_run.conclusion) &&
+      contains(fromJSON('["failure", "timed_out", "startup_failure", "cancelled"]'), github.event.workflow_run.conclusion) &&
       (contains(fromJSON('["schedule", "push", "branch_protection_rule"]'), github.event.workflow_run.event) ||
       contains(fromJSON('["Release", "Site deploy"]'), github.event.workflow_run.name))
     runs-on: ubuntu-latest

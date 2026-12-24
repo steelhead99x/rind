@@ -207,6 +207,7 @@ theorem from_pkcs8_spec (h : RunsSha3) (hent : ∃ e, low.entry.Entry.new_secret
     (P : ParameterSet X (Std.Array U8 n) (Std.Array U8 m) (Std.Array U8 s))
     (hpk : IsBytes P.midmldsaParamsInst.utilByteArrayPublicKeyInst) (hI : IsKeygen P.midmldsaParamsInst)
     (p : Params) (oid : rind.der.high.asn1.ObjectId) (ho : HasOid P (ok oid))
+    /- armv7: (hm : m.val < 2 ^ 32) -/
     (hM : mid.mldsa.secret_key_len P.midmldsaParamsInst = ok m)
     (hgen : ∀ (ξ : Slice U8) b pk sk, keyGenInternal p b (bv ξ.val) = some (pk, sk) →
       ∃ r, KeyPair.from_seed P ξ = ok r)
@@ -276,7 +277,8 @@ theorem from_pkcs8_spec (h : RunsSha3) (hent : ∃ e, low.entry.Entry.new_secret
       obtain ⟨kp, rfl, b, pk, sk, hg, hx⟩ := hξ.1 hl
       have hk := valid_of_expanded hg hx
       obtain ⟨v, hv, hv'⟩ := eq_ok_of_spec
-        (ct_equal_spec h.2.1 kp.pair.secret_key.to_slice both.expandedKey.octets)
+        (ct_equal_spec h.2.1 kp.pair.secret_key.to_slice both.expandedKey.octets
+          /- armv7: (by simpa [Std.Array.to_slice, Slice.length] using hm) -/)
       have heq : v = true ↔ sk = bv both.expandedKey.octets.val := by
         rw [hv', decide_eq_true_eq, Std.Array.val_to_slice, ← bv_eq_iff, hk.signs.1]
       have href : P.midmldsaParamsInst.utilByteArraySecretKeyInst.coreconvertAsRefSelfSliceU8Inst.as_ref
@@ -304,7 +306,7 @@ theorem from_pkcs8_44 (h : RunsSha3) (hmcdt : ∃ g, low.mcdt.Mcdt.enter = ok g)
     Spec mlDsa44 rind.der.mlDsa44Oid der.val (KeyPair.from_pkcs8 P der) := by
   obtain ⟨_, he, rfl⟩ := eq_ok_of_spec rind.der.id_ml_dsa_44_spec
   rw [he] at ho
-  refine from_pkcs8_spec h hent P hpk hI mlDsa44 _ ho ?_ ?_ ?_
+  refine from_pkcs8_spec h hent P hpk hI mlDsa44 _ ho /- armv7: (by decide) -/ ?_ ?_ ?_
     (from_seed_44_returns h hmcdt hent P hP hpk hI)
     (from_secret_key_44_returns h hmcdt hent _ hP hpk hI hL) der
   · exact secret_len hP (by decide) (by decide) (by decide) (by decide)
@@ -325,7 +327,7 @@ theorem from_pkcs8_65 (h : RunsSha3) (hmcdt : ∃ g, low.mcdt.Mcdt.enter = ok g)
     Spec mlDsa65 rind.der.mlDsa65Oid der.val (KeyPair.from_pkcs8 P der) := by
   obtain ⟨_, he, rfl⟩ := eq_ok_of_spec rind.der.id_ml_dsa_65_spec
   rw [he] at ho
-  refine from_pkcs8_spec h hent P hpk hI mlDsa65 _ ho ?_ ?_ ?_
+  refine from_pkcs8_spec h hent P hpk hI mlDsa65 _ ho /- armv7: (by decide) -/ ?_ ?_ ?_
     (from_seed_65_returns h hmcdt hent P hP hpk hI)
     (from_secret_key_65_returns h hmcdt hent _ hP hpk hI hL) der
   · exact secret_len hP (by decide) (by decide) (by decide) (by decide)
@@ -346,7 +348,7 @@ theorem from_pkcs8_87 (h : RunsSha3) (hmcdt : ∃ g, low.mcdt.Mcdt.enter = ok g)
     Spec mlDsa87 rind.der.mlDsa87Oid der.val (KeyPair.from_pkcs8 P der) := by
   obtain ⟨_, he, rfl⟩ := eq_ok_of_spec rind.der.id_ml_dsa_87_spec
   rw [he] at ho
-  refine from_pkcs8_spec h hent P hpk hI mlDsa87 _ ho ?_ ?_ ?_
+  refine from_pkcs8_spec h hent P hpk hI mlDsa87 _ ho /- armv7: (by decide) -/ ?_ ?_ ?_
     (from_seed_87_returns h hmcdt hent P hP hpk hI)
     (from_secret_key_87_returns h hmcdt hent _ hP hpk hI hL) der
   · exact secret_len hP (by decide) (by decide) (by decide) (by decide)

@@ -222,21 +222,18 @@ fn ct_qemu_compare_and_select() {
 
 #[test]
 #[ignore = "admin/ct-qemu runs it under qemu"]
-fn ct_qemu_x25519_x448() {
+fn ct_qemu_x25519() {
     use crate::agreement::*;
 
     let s = bytes::<600>();
 
-    for (algorithm, len) in [(&X25519, 32), (&X448, 56)] {
-        let peer = PrivateKey::from_scalar(algorithm, &[7; 56][..len]).unwrap();
-        let peer = peer.public_key().as_ref().to_vec();
-        let scalar = &s[..len];
-        traced(|| {
-            let key = PrivateKey::from_scalar(algorithm, scalar).unwrap();
-            black_box(key.public_key());
-            black_box(key.agree(&peer).is_ok());
-        });
-    }
+    let peer = PrivateKey::from_scalar(&X25519, &[7; 32]).unwrap();
+    let peer = peer.public_key().as_ref().to_vec();
+    traced(|| {
+        let key = PrivateKey::from_scalar(&X25519, &s[..32]).unwrap();
+        black_box(key.public_key());
+        black_box(key.agree(&peer).is_ok());
+    });
 }
 
 /// A scalar of `len` bytes below every NIST curve's order: one less than
@@ -299,12 +296,10 @@ fn ct_qemu_ecdsa() {
 
 #[test]
 #[ignore = "admin/ct-qemu runs it under qemu"]
-fn ct_qemu_ed25519_ed448() {
+fn ct_qemu_ed25519() {
     let s = bytes::<600>();
     traced(|| {
         let key = crate::ed25519::KeyPair::from_seed(&s[..32]).unwrap();
-        black_box(key.sign(&s[..40]));
-        let key = crate::ed448::KeyPair::from_seed(&s[..57]).unwrap();
         black_box(key.sign(&s[..40]));
     });
 }

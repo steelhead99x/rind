@@ -39,51 +39,55 @@ whatever the budget, as `slhdsa` in `cases.rs` lists, and the specs `NO_RANDOM` 
 table prints what each ran.
 
 The separate weekly `model-check` job runs `admin/prove model-check`.
-It translates the Rust dependencies of `Rind.SpecTest.ModelCheck`, links
-`model-check` and runs the same driver with `SPEC_TESTS_GROUP=models`.
-Both executables use `Rind.SpecTest.Framing` for line and binary requests.
-The core models stay with the specs and need no Rust translation.
+It translates the Rust the models call, links `model-check`, `portable-check`
+and `mcu-check`, and runs the same driver with `SPEC_TESTS_GROUP=models`. The
+driver starts each executable at its first request, and finds the last two
+beside `model-check`: every target's translation names some instances alike, so
+no two of x86_64's, Portable's and MCU's link into one. All use
+`Rind.SpecTest.Framing` for line and binary requests.
 
-The `clmul` section compares the executable PCLMULQDQ and PMULL models
+The sections named `-model`, `reuse-cache`, `ct-compare-bytes` and
+`ct-compare-16` run rind's hand-modelled Rust.
+[Hand models](hand-models.md#run-against-the-compiled-rust) lists what each
+covers, and what none does.
+
+The `clmul` section compares the executable PCLMULQDQ model
 with a Rust polynomial product. It covers every immediate byte on distinct
 lanes, zero and random inputs. `admin/spec-fuzz` drives the same comparison
 through the binary server.
 
-The `layout` and `shuffle` sections test the AES register
-layouts and byte selectors. The `gcm-kernels` section seals with rind's
-`Sealer` in two updates, including a split inside a block and input spanning
-the 192-block loop, and checks AES-NI and bitsliced seal and open with a
-PCLMUL table against the result. The `nohw-cbc`
-section tests chaining in both directions across partial and full batches.
+The `shuffle` section tests the byte selectors. The `gcm-kernels` section
+seals with rind's `Sealer` in two updates, including a split inside a block and
+input spanning the 192-block loop, and checks AES-NI and bitsliced seal and open
+with a PCLMUL table against the result.
 
 The `argon-block` section compares scalar and SIMD compression with a Rust
 implementation of RFC 9106 §3.5. The `mcu` section checks SHA-256 instruction
-RAM accessors and aligned Poly1305 word casts against Rust slice operations.
-These oracles use independent Rust references. GCM and CBC call rind
-directly. Linking the server translates the imported Rust families.
+RAM accessors against Rust slice operations and the Poly1305 word cast against
+rind's own, whose file the driver includes. The others use independent Rust
+references. GCM calls rind directly. Linking the server translates the imported Rust families.
 Running a supplied server needs no translator.
 
-The `core` section, in the `rest` group, tests the standard-library models
-the translations call, `Rind/Core.lean`'s and `Rind/CoreLittleEndian.lean`'s,
-against a Rust oracle in `admin/spec-tests/src/core_models.rs`, which the
-release profile builds with `overflow-checks = true` so that a model's panic
-must match Rust's, on fixed and random inputs.
+The `core` section tests the standard-library models
+the translations call, `Rind/Core.lean`'s, against a Rust oracle in
+`admin/spec-tests/src/core_models.rs`, which the release profile builds with
+`overflow-checks = true` so that a model's panic must match Rust's, on fixed
+and random inputs.
 `admin/spec-tests/check-core-models` reads the models from the `.olean` files
 the build wrote, so no Lean syntax hides one. Its `coverage` check, which
 `admin/prove spec-server` runs, fails unless the oracle registers every
 executable model, and exempts by name those with no behaviour to compare
 (`NON_EXECUTABLE`), such as type aliases and the `Clone` of
-`NonZeroU32Inner`, an alias of `Std.U32`. `admin/prove lean` runs the other two.
-`imports`, before the build, keeps
-`Rind.CoreLittleEndian` out of the Portable and MCU targets' imports.
-`placement`, after it, keeps the native-endian models (`_ne_bytes`, `to_be`,
-and the like) in `Rind.CoreLittleEndian` and every other standard-library
-model in `Rind.Core`, refusing one in any other hand-written module but the
-intrinsic models and the target-local `opaque`s `TARGET_LOCAL` lists. Neither
-check reads names under `Aeneas.Std`, so `placement` does not classify such a
-model: one in any hand-written module other than `Rind.Core` and
-`Rind.CoreLittleEndian` is trusted, not checked, while one in those two still
-needs an oracle registration to pass `coverage`.
+`NonZeroU32Inner`, an alias of `Std.U32`. `admin/prove lean` runs the other,
+`placement`, after the build. It keeps every standard-library model in
+`Rind.Core`, refusing one in any other hand-written module but the intrinsic
+models and the target-local `opaque`s `TARGET_LOCAL` lists. It refuses a
+native-endian one (`_ne_bytes`, `to_be`, and the like) anywhere, since the
+portable backend runs on targets of either byte order. Neither check reads
+names under `Aeneas.Std`, so `placement` does not classify such a
+model: one in any hand-written module other than `Rind.Core` is trusted, not
+checked, while one in `Rind.Core` still needs an oracle registration to pass
+`coverage`.
 
 A spec Lean cannot run fast enough, or at all, runs through an executable
 twin in `Rind/SpecTest/`, proven equal to it on the inputs the proofs pass
@@ -128,11 +132,6 @@ Curve25519 vectors and against rind on random scalars and coordinates.
 The tests exercise both settings of bit 255 of every non-canonical
 coordinate in the masked range, small-order inputs, and scalar clamping.
 X-Wing's spec tests call the same ladder.
-
-`rfcx448` runs directly on Wycheproof's 56-byte inputs and against rind
-on random scalars and coordinates. For KEM 0x0021, the RFC 9180 vectors
-check the unclamped private bytes (erratum 7121) and the HKDF-SHA512
-shared secret from the ladder output and the transmitted public keys.
 
 The Ed25519 tests use the executable group operations in
 `Rind/SpecTest/Upstream.lean` to exercise hashing, clamping, and encodings.

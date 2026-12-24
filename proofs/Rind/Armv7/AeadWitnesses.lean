@@ -2,6 +2,7 @@ module
 public import Rind.HypothesisWitness
 public import Rind.Armv7.PanicFree
 public import Rind.Armv7.AesQuicDispatch
+public import Rind.Armv7.GcmSealer
 @[expose] public section
 open rind.armv7.symmetric rind.armv7.aes rind.armv7.chacha20
 
@@ -35,29 +36,32 @@ theorem aesGcmNewSpec (h : RunsAesGcm) : hypotheses_of% aes_gcm_new_spec :=
 
 theorem aesGcmEncrypt (h : HwChecks) : hypotheses_of% aes_gcm_encrypt_spec := by
   obtain ⟨_, _, g, _, hg⟩ := keyReady h
-  exact ⟨h.1, .AES_128, _, g, hg, nonce.bytes, data, data, tag.bytes, trivial⟩
+  exact ⟨h.1, .AES_128, _, g, hg, nonce.bytes, data, data, tag.bytes, by decide, trivial⟩
 
 theorem aesGcmDecrypt (h : HwChecks) (held : Held) : hypotheses_of% aes_gcm_decrypt_spec := by
   obtain ⟨_, _, g, _, hg⟩ := keyReady h
-  exact ⟨h.1, held, .AES_128, _, g, hg, nonce.bytes, data, data, tag.bytes, trivial⟩
+  exact ⟨h.1, held, .AES_128, _, g, hg, nonce.bytes, data, data, tag.bytes, by decide, trivial⟩
 
 theorem aesGcmEncryptAny (h : HwChecks) : hypotheses_of% aes_gcm_encrypt_any_spec := by
   obtain ⟨_, _, g, _, hg⟩ := keyReady h
-  exact ⟨h.1, .AES_128, _, g, hg, data, data, data, data, by decide, trivial⟩
+  exact ⟨h.1, .AES_128, _, g, hg, data, data, data, data, by decide, by decide, by decide, trivial⟩
 
 theorem aesGcmDecryptAny (h : HwChecks) (held : Held) : hypotheses_of% aes_gcm_decrypt_any_spec := by
   obtain ⟨_, _, g, _, hg⟩ := keyReady h
-  exact ⟨h.1, held, .AES_128, _, g, hg, data, data, data, data, by decide, trivial⟩
+  exact ⟨h.1, held, .AES_128, _, g, hg, data, data, data, data, by decide, by decide, by decide, trivial⟩
 
 theorem aesGcmNew (h : RunsAesGcm) : hypotheses_of% aes_gcm_new :=
   ⟨h, .AES_128, aead.AES_128_GCM, .inl ⟨rfl, rfl⟩, data, trivial⟩
+
+theorem aesGcmSealer (h : RunsAesGcm) : hypotheses_of% aes_gcm_sealer :=
+  ⟨h, .AES_128, aead.AES_128_GCM, .inl ⟨rfl, rfl⟩, data, nonce, data, by decide, [data], trivial⟩
 
 theorem gcmNew (h : RunsAesGcm) : hypotheses_of% gcm_key_new :=
   ⟨h, cipher.AES_128, .AES_128, .inl ⟨rfl, rfl⟩, .Full, data, trivial⟩
 
 theorem aesGcmSeal (h : HwChecks) : hypotheses_of% aes_gcm_seal := by
   obtain ⟨k, hk⟩ := keyReady h
-  exact ⟨h.1, .AES_128, key, k, hk, nonce, data, data, trivial⟩
+  exact ⟨h.1, .AES_128, key, k, hk, nonce, data, data, by decide, trivial⟩
 
 private theorem extendTag (ct tag : Slice U8) (hlen : ct.length = data.length) (htag : tag.length ≤ 16) :
     VecExtend.extend (SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter U8) ⟨ct⟩ tag ⦃ _ => True ⦄ := by
@@ -74,18 +78,18 @@ private theorem extendTag (ct tag : Slice U8) (hlen : ct.length = data.length) (
 
 theorem aesGcmAppend (h : HwChecks) : hypotheses_of% aes_gcm_seal_append_tag := by
   obtain ⟨k, hk⟩ := keyReady h
-  refine ⟨h.1, .AES_128, key, k, hk, nonce, data, alloc.vec.Vec U8, VecAsMut, VecExtend,
-    buffer, data, fun s => ⟨s⟩, vec_as_mut buffer, fun _ => True, fun _ => trivial, ?_, trivial⟩
-  intro ct tag _ hlen _
+  refine ⟨h.1, .AES_128, key, k, hk, nonce, data, by decide, alloc.vec.Vec U8, VecAsMut, VecExtend,
+    buffer, data, fun s => ⟨s⟩, vec_as_mut buffer, fun _ _ _ => True, ?_, trivial⟩
+  intro ct tag hlen
   exact extendTag ct tag.to_slice hlen (by simp [Slice.length])
 
 theorem gcmSeal (h : HwChecks) : hypotheses_of% gcm_key_seal := by
   obtain ⟨k, hk⟩ := keyReady h
-  exact ⟨h.1, .AES_128, key, ⟨k, .Full⟩, hk, iv, by decide, data, data, trivial⟩
+  exact ⟨h.1, .AES_128, key, ⟨k, .Full⟩, hk, iv, by decide, by decide, data, data, by decide, trivial⟩
 
 theorem gcmAppend (h : HwChecks) : hypotheses_of% gcm_key_seal_append_tag := by
   obtain ⟨k, hk⟩ := keyReady h
-  refine ⟨h.1, .AES_128, key, ⟨k, .Full⟩, hk, iv, by decide, data, alloc.vec.Vec U8,
+  refine ⟨h.1, .AES_128, key, ⟨k, .Full⟩, hk, iv, by decide, by decide, data, by decide, alloc.vec.Vec U8,
     VecAsMut, VecExtend, buffer, data, fun s => ⟨s⟩, vec_as_mut buffer,
     fun _ => True, fun _ => trivial, ?_, trivial⟩
   intro ct tag _ hlen _ htag
@@ -98,21 +102,21 @@ theorem gcmAppend (h : HwChecks) : hypotheses_of% gcm_key_seal_append_tag := by
 
 theorem aesGcmOpen (h : HwChecks) (held : Held) : hypotheses_of% aes_gcm_open_panic_free := by
   obtain ⟨k, hk⟩ := keyReady h
-  exact ⟨h.1, held, .AES_128, key, k, hk, nonce, data, data, trivial⟩
+  exact ⟨h.1, held, .AES_128, key, k, hk, nonce, data, data, by decide, trivial⟩
 
 theorem aesGcmOpenTag (h : HwChecks) (held : Held) :
     hypotheses_of% aes_gcm_open_separate_tag_panic_free := by
   obtain ⟨k, hk⟩ := keyReady h
-  exact ⟨h.1, held, .AES_128, key, k, hk, nonce, data, tag, data, trivial⟩
+  exact ⟨h.1, held, .AES_128, key, k, hk, nonce, data, by decide, tag, data, trivial⟩
 
 theorem gcmOpen (h : HwChecks) (held : Held) : hypotheses_of% gcm_key_open_panic_free := by
   obtain ⟨k, hk⟩ := keyReady h
-  exact ⟨h.1, held, .AES_128, key, ⟨k, .Full⟩, hk, iv, by decide, data, data, trivial⟩
+  exact ⟨h.1, held, .AES_128, key, ⟨k, .Full⟩, hk, iv, by decide, by decide, data, data, by decide, trivial⟩
 
 theorem gcmOpenTag (h : HwChecks) (held : Held) :
     hypotheses_of% gcm_key_open_separate_tag_panic_free := by
   obtain ⟨k, hk⟩ := keyReady h
-  exact ⟨h.1, held, .AES_128, key, ⟨k, .Full⟩, hk, iv, by decide, data, data, data, trivial⟩
+  exact ⟨h.1, held, .AES_128, key, ⟨k, .Full⟩, hk, iv, by decide, by decide, data, data, data, by decide, trivial⟩
 
 abbrev Checks := (∃ e, low.entry.Entry.new_secret = ok e) ∧ Held ∧
   ∃ o, low.arm.cpu.HaveNeon.check = ok o

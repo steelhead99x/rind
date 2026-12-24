@@ -21,19 +21,6 @@ struct Scratch(MaybeUninit<[u64; 4096]>);
         h: Option<&[u8; 32]>,
         m: &[u8; 32],
     ) -> Option<([u8; 32], [u8; 1088])> {
-        // Apple's cores take the variant that also runs Keccak on the SHA-3
-        // instructions, as VG's dispatcher picks; it measured slower on
-        // Neoverse N2.
-        self.encaps_with(cfg!(target_vendor = "apple"), ek, h, m)
-    }
-
-    fn encaps_with(
-        self,
-        keccak_sha3: bool,
-        ek: &[u8; 1184],
-        h: Option<&[u8; 32]>,
-        m: &[u8; 32],
-    ) -> Option<([u8; 32], [u8; 1088])> {
         use vg::*;
         let mut key = [0u8; 32];
         let mut ct = [0u8; 1088];
@@ -42,14 +29,11 @@ struct Scratch(MaybeUninit<[u64; 4096]>);
         // SAFETY: every pointer is to a distinct Rust object valid for its
         // size, so none overlaps another, the stack, or the end of the
         // address space. The caller checked `ek` and that `h` is its hash.
-        // `self` proves the CPU has the SHA-3 instructions both variants
-        // need.
+        // `self` proves the CPU has the SHA-3 instructions.
         let ok = unsafe {
-            match (keccak_sha3, h) {
-                (false, None) => vg_mlkem768_encaps_x2_sha3::vg_mlkem768_encaps_x2_sha3(ek, m, k, c, s),
-                (true, None) => vg_mlkem768_encaps_x2_sha3_keccak_sha3::vg_mlkem768_encaps_x2_sha3_keccak_sha3(ek, m, k, c, s),
-                (false, Some(h)) => vg_mlkem768_encaps_h_x2_sha3::vg_mlkem768_encaps_h_x2_sha3(ek, h, m, k, c, s),
-                (true, Some(h)) => vg_mlkem768_encaps_h_x2_sha3_keccak_sha3::vg_mlkem768_encaps_h_x2_sha3_keccak_sha3(ek, h, m, k, c, s),
+            match h {
+                None => vg_mlkem768_encaps_x2_sha3_keccak_sha3::vg_mlkem768_encaps_x2_sha3_keccak_sha3(ek, m, k, c, s),
+                Some(h) => vg_mlkem768_encaps_h_x2_sha3_keccak_sha3::vg_mlkem768_encaps_h_x2_sha3_keccak_sha3(ek, h, m, k, c, s),
             }
         };
         (ok == 1).then_some((key, ct))

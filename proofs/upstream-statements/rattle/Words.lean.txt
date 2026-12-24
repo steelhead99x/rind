@@ -1,0 +1,16 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+namespace X86.Insn
+
+variable {n w : Nat}
+
+def rotateLeft (k : Nat) (x : Bits n) : Bits n := ShiftOp.apply x k .rol
+
+def rotateRight (k : Nat) (x : Bits n) : Bits n := ShiftOp.apply x k .ror
+
+def xorAll (xs : List (Bits n)) : Bits n := xs.foldl (fun x y => x ^^^ y) 0#n
+
+def xorLeftRotations (ks : List Nat) (x : Bits n) : Bits n :=
+  xorAll (ks.map fun k => rotateLeft k x)
+
+end X86.Insn

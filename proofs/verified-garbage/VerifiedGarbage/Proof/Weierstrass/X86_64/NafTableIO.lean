@@ -7,7 +7,6 @@ import VerifiedGarbage.Proof.Framework.X86_64.RegUpd
 import VerifiedGarbage.Proof.Framework.AddrArith
 import VerifiedGarbage.Proof.Framework.X86_64.Exec
 import VerifiedGarbage.Proof.Framework.Mem
-public import VerifiedGarbage.Proof.Weierstrass.MontContract
 public import VerifiedGarbage.Proof.Mont.Words
 public import VerifiedGarbage.Proof.X25519.X86_64.Step
 import VerifiedGarbage.Proof.Weierstrass.X86_64.TCombDigit

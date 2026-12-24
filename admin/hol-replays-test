@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Tests that a ✓ needs a current record of each upstream HOL Light proof it
+rests on, without HOL Light or Lean."""
+
+import copy
+import importlib.machinery
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+import tomllib
+import unittest
+from unittest import mock
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hol_replays as hr
+
+AXIOM = "rind.aarch64.bignum_eq_spec_generated"
+ENTRIES = tomllib.loads((hr.ROOT / "benchmarks/verified.toml").read_text())["verified"]
+RECORDS = json.loads(hr.RECORDS.read_text())
+
+
+def bench_report():
+    loader = importlib.machinery.SourceFileLoader("bench_report", str(hr.ROOT / "admin/bench-report"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("bench_report", loader))
+    loader.exec_module(module)
+    return module
+
+
+class Refusals(unittest.TestCase):
+    def refused(self, why, records=RECORDS, entries=ENTRIES):
+        found = hr.refusals(entries, records)
+        self.assertTrue(found)
+        for message in found:
+            self.assertRegex(message, why)
+
+    def with_file(self, path, old, new):
+        """`path` as it would read with `old` replaced, everything else as it is."""
+        text = path.read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        read_text, read_bytes = Path.read_text, Path.read_bytes
+        edited = text.replace(old, new)
+        for cached in [hr.hol_light, hr.guards]:
+            cached.cache_clear()
+            self.addCleanup(cached.cache_clear)
+        return mock.patch.multiple(
+            Path,
+            read_text=lambda self, *a, **k: edited if self == path else read_text(self, *a, **k),
+            read_bytes=lambda self: edited.encode() if self == path else read_bytes(self),
+        )
+
+    def test_the_committed_marks_have_records(self):
+        self.assertEqual(hr.refusals(ENTRIES), [])
+
+    def test_missing_record(self):
+        for name in RECORDS:
+            with self.subTest(name=name):
+                self.refused(f"entry \\d+: .* reaches {name}, which has no record", {k: v for k, v in RECORDS.items() if k != name})
+
+    def test_every_field_of_a_record_counts(self):
+        for field in RECORDS[AXIOM]:
+            for value in [None, "0" * 64]:
+                records = copy.deepcopy(RECORDS)
+                records[AXIOM][field] = value
+                with self.subTest(field=field, value=value):
+                    self.refused(f"{AXIOM}, which has a stale replay record \\(its {field} changed\\)", records)
+
+    def test_stale_inputs(self):
+        for file, old in [
+            ("arm/proofs/bignum_eq.ml", "BIGNUM_EQ_CORRECT"),
+            ("arm/generic/bignum_eq.S", "S2N_BN_SYMBOL(bignum_eq)"),
+            # Only through the base file, and only through the assembly.
+            ("arm/proofs/instruction.ml", "let "),
+            ("include/_internal_s2n_bignum_arm.h", "S2N_BN_SYMBOL"),
+        ]:
+            with self.subTest(file=file), self.with_file(hr.FORK / file, old, f"{old} "):
+                self.refused("stale replay record \\(its inputs changed\\)")
+        with self.with_file(hr.ROOT / "flake.nix", "hol-light-pkg = ", "hol-light-pkg =  "):
+            self.refused("stale replay record \\(its inputs changed\\)")
+
+    def test_mismatched_statement(self):
+        lean = hr.ROOT / "proofs/Rind" / hr.generated_file(hr.generated_axioms()[AXIOM])
+        with self.with_file(lean, "axiom bignum_eq_spec_generated ", "axiom bignum_eq_spec_generated (_ : False) "):
+            self.refused(f"{AXIOM}, which has a stale replay record \\(its statement changed\\)")
+
+    def test_a_comment_is_no_statement(self):
+        entry = hr.generated_axioms()[AXIOM]
+        lean = hr.ROOT / "proofs/Rind" / hr.generated_file(entry)
+        with self.with_file(lean, "/-- ", "/-- Reworded. "):
+            self.assertEqual(hr.record(entry), RECORDS[AXIOM])
+
+    def test_unguarded_theorem(self):
+        entry = next(e for e in ENTRIES if e["library"] == "rind" and "status" not in e)
+        self.refused("rind.made_up has no `#print axioms` guard or `#bv_axioms` pin", RECORDS, [*ENTRIES, entry | {"theorems": ["rind.made_up"]}])
+
+    def test_a_commented_out_guard_checks_nothing(self):
+        guard = "/-- info: 'rind.aarch64.x25519_agree' depends on axioms: "
+        with self.with_file(hr.ROOT / "proofs/Rind/Aarch64/Axioms.lean", guard, f"/- old:\n{guard}"):
+            self.refused("rind.aarch64.x25519_agree has no `#print axioms` guard|has no record|no ✓ reaches")
+
+    def test_bv_axioms_pins_count(self):
+        # Its pin spans three lines and names it without its namespace. It also
+        # lists SHA-256's axioms, which only armv7 generates from HOL Light.
+        self.assertEqual(hr.reached("rind.aarch64.pkcs1_sha256_verify"),
+                         {f"rind.aarch64.bignum_{name}_spec_generated" for name in ["cmp_lt", "negmodinv_unchecked"]})
+
+    def test_leftover_record(self):
+        self.refused("no ✓ reaches rind.aarch64.gone", RECORDS | {"rind.aarch64.gone": RECORDS[AXIOM]})
+
+    def test_only_a_full_mark_needs_records(self):
+        entries = [e if e.get("status") else e | {"status": "assumed"} for e in ENTRIES]
+        self.assertEqual(hr.refusals(entries, {}), [])
+
+    def test_the_report_refuses_the_mark(self):
+        br = bench_report()
+        with mock.patch.object(hr, "refusals", return_value=["entry 1: no record", "entry 2: stale"]) as refusals:
+            with self.assertRaisesRegex(SystemExit, "(?s)entry 1: no record.*entry 2: stale"):
+                br.load_verified()
+        self.assertEqual(len(refusals.call_args.args[0]), len(ENTRIES))
+
+
+class Check(unittest.TestCase):
+    """`check` on a made-up run of `bignum_eq`, whose proven statement comes
+    from the Lean the committed one would translate to."""
+
+    UNIT = "upstream_bignum_eq"
+
+    def run_check(self, loaded=None, proven=None, fork=hr.FORK):
+        entry = hr.generated_axioms()[AXIOM]
+        file = hr.generated_file(entry)
+        text = (hr.ROOT / "proofs/Rind" / file).read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            (run / "aarch64-units").mkdir()
+            files = [entry["file"], "arm/proofs/base.ml"] if loaded is None else loaded
+            (run / "aarch64-units" / f"{self.UNIT}.ml").write_text("".join(f"(* {fork}/{f} *)\n" for f in files))
+            hol = hr.generator()
+            with mock.patch.object(hol, "statements", return_value={}), \
+                    mock.patch.object(hol, "generate", return_value={file: proven(text) if proven else text}):
+                hr.check(run, "aarch64", [self.UNIT])
+
+    def test_accepts_the_committed_axiom(self):
+        self.run_check()
+
+    def test_accepts_a_load_path_through_a_symlink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            link = Path(directory, "fork")
+            link.symlink_to(hr.FORK)
+            self.run_check(fork=link)
+
+    def test_refuses_another_statement(self):
+        with self.assertRaisesRegex(hr.Mismatch, "proves another statement"):
+            self.run_check(proven=lambda text: text.replace("axiom bignum_eq_spec_generated ", "axiom bignum_eq_spec_generated (_ : False) "))
+        with self.assertRaisesRegex(hr.Mismatch, "declares axiom bignum_eq_spec_generated 0 times"):
+            self.run_check(proven=lambda text: text.replace("axiom bignum_eq_spec_generated ", "axiom other "))
+
+    def test_refuses_a_load_the_digest_misses(self):
+        with self.assertRaisesRegex(hr.Mismatch, "did not load"):
+            self.run_check(loaded=["arm/proofs/base.ml"])
+        with self.assertRaisesRegex(hr.Mismatch, "loaded arm/proofs/bignum_add.ml, which its input digest misses"):
+            self.run_check(loaded=["arm/proofs/bignum_eq.ml", "arm/proofs/bignum_add.ml"])
+
+
+class Record(unittest.TestCase):
+    def test_needs_the_evidence_of_every_pass(self):
+        with tempfile.TemporaryDirectory() as directory:
+            committed, evidence, run = Path(directory, "committed.json"), Path(directory, "unit.json"), Path(directory, "run")
+            run.mkdir()
+            evidence.write_text(hr.dump({AXIOM: RECORDS[AXIOM]}))
+            with mock.patch.object(hr, "RECORDS", committed), mock.patch.object(hr, "ROOT", Path(directory)):
+                for stale in [{}, {AXIOM: RECORDS[AXIOM] | {"inputs": "0" * 64}}]:
+                    committed.write_text(hr.dump(stale))
+                    with self.subTest(stale=stale), self.assertRaisesRegex(hr.Mismatch, "committed.json does not say so; copy .*run/committed.json"):
+                        hr.record_all(run, [evidence])
+                committed.write_text((run / "committed.json").read_text())
+                hr.record_all(run, [evidence])
+
+
+if __name__ == "__main__":
+    unittest.main()

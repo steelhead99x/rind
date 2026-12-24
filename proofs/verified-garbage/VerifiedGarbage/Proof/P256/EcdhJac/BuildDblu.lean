@@ -1,6 +1,6 @@
 module
 
-public import VerifiedGarbage.Proof.P256.EcdhJac.DbluCertificate
+public import VerifiedGarbage.Proof.P256.EcdhJac.FieldCase
 public import VerifiedGarbage.Proof.P256.EcdhTable.Dblu
 public import VerifiedGarbage.Proof.P256.EcdhTable.Zaddu
 public import VerifiedGarbage.Proof.Weierstrass.PrimeOrder
@@ -14,10 +14,6 @@ import VerifiedGarbage.Proof.P256.EcdhJac.StoreWords
 import VerifiedGarbage.Proof.Weierstrass.JacMadd
 import VerifiedGarbage.Proof.Weierstrass.AArch64.TCombSelectV
 import VerifiedGarbage.Proof.Framework.RegionsSub
-import VerifiedGarbage.Proof.Ed25519.AArch64.Mem
-public import VerifiedGarbage.Proof.Weierstrass.CheckPointContract
-public import VerifiedGarbage.Proof.Weierstrass.PointOpsContract
-public import VerifiedGarbage.Proof.Weierstrass.InverseContract
 
 /-! ### `P256.EcdhJac.BuildState`, which this module and modules that import it used -/
 

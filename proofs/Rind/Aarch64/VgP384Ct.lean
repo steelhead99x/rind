@@ -9,8 +9,8 @@ public import VerifiedGarbage.Spec.Ecdsa.Verify.Generic
 public import VerifiedGarbage.TCB.AArch64.Target
 import all Rind.VgAudit.Artifacts.EcP384.AArch64
 import all Rind.VgAudit.Artifacts.EcdsaP384.AArch64
-import all VerifiedGarbage.Artifacts.EcP384.AArch64
-import all VerifiedGarbage.Artifacts.EcdsaP384.AArch64
+import all VgOwned.Artifacts.EcP384.AArch64
+import all VgOwned.Artifacts.EcdsaP384.AArch64
 public section
 
 /-!

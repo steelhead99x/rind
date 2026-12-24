@@ -6,7 +6,6 @@ public import VerifiedGarbage.Proof.Weierstrass.X86_64.JointCachedDigit
 public import VerifiedGarbage.Proof.Weierstrass.X86_64.JointCachedEntry
 public import VerifiedGarbage.Proof.Weierstrass.X86_64.RegFieldTiming
 import VerifiedGarbage.Proof.Weierstrass.X86_64.TCombDigit
-import VerifiedGarbage.Proof.Weierstrass.PointContract
 public import VerifiedGarbage.Proof.Weierstrass.X86_64.CachedJacTiming
 import VerifiedGarbage.Proof.Framework.X86_64.Avx
 import VerifiedGarbage.Proof.Mont.X86_64.Wide

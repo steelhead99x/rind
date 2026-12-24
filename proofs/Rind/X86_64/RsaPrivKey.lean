@@ -1,4 +1,5 @@
 module
+public import Rind.RsaCrt
 public import Rind.X86_64.RsaPrivate
 public import Rind.X86_64.RsaKey
 public import Rind.X86_64.CtEqual
@@ -1910,14 +1911,6 @@ theorem keyWords_bounds (P Q pw qw : Nat) (hpw : pw = (P.size + 64 - 1) / 64) (h
       (P.size < Q.size → pw ≤ qw ∧ qw = keyWords P Q) ∧ (¬ P.size < Q.size → qw ≤ pw ∧ pw = keyWords P Q) := by
   unfold keyWords
   refine ⟨?_, ?_, ?_, fun h => ⟨?_, ?_⟩, fun h => ⟨?_, ?_⟩⟩ <;> omega
-
-/-- RFC 8017's relations between a private key's components, which
-`RsaPrivateKey::new` checks: `n = p·q`; `dP` is `d mod (p - 1)` and inverts
-`e` modulo `p - 1`, and `dQ` the same for `q`; and `qInv` is below `p` and
-inverts `q` modulo `p`. -/
-def CrtRelations (N P Q D DP DQ QINV E : Nat) : Prop :=
-  N = P * Q ∧ DP = D % (P - 1) ∧ DP * E % (P - 1) = 1 ∧ DQ = D % (Q - 1) ∧ DQ * E % (Q - 1) = 1 ∧
-    QINV < P ∧ QINV * Q % P = 1
 
 /-- Exactly the numbers RSA private key loading accepts. The lower bound on
 `p` is in whole bytes (128), and `q` need only exceed one. Neither primality

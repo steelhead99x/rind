@@ -12,12 +12,10 @@ import VerifiedGarbage.Proof.MlKem.AArch64.Noise.Cover
 import VerifiedGarbage.Proof.MlKem.AArch64.Paired.Output
 import VerifiedGarbage.Proof.Framework.Offset
 import Std.Tactic.BVDecide.Normalize.Prop
-import VerifiedGarbage.TCB.Axioms
 meta import VerifiedGarbage.Proof.MlKem.AArch64.Paired.BeginTiming
 meta import VerifiedGarbage.Proof.Framework.RelCTAssoc
 meta import VerifiedGarbage.Proof.Framework.AArch64.Syms
 meta import Std.Tactic.BVDecide.Normalize.Prop
-meta import VerifiedGarbage.TCB.Axioms
 public import VerifiedGarbage.Proof.MlKem.AArch64.Paired.LastStart
 meta import VerifiedGarbage.Proof.MlKem.AArch64.Paired.LastStart
 meta import VerifiedGarbage.Proof.MlKem.AArch64.Paired.Output

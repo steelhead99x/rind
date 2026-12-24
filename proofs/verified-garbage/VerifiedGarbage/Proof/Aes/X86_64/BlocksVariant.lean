@@ -9,8 +9,11 @@ import VerifiedGarbage.Proof.Aes.X86_64.Lit
 public import VerifiedGarbage.Proof.Framework.Contract
 import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.RegionsSub
-public import VerifiedGarbage.Proof.Aes.Rounds
-import VerifiedGarbage.Proof.Aes.X86_64.VaesBlocks.Dec
+public import VerifiedGarbage.Proof.Framework.PostMono
+meta import VerifiedGarbage.Proof.Framework.X86_64.StraightY
+meta import VerifiedGarbage.Proof.Framework.PostMono
+meta import VerifiedGarbage.Proof.Aes.Bitsliced
+meta import VerifiedGarbage.Spec.Aes.Contract
 import VerifiedGarbage.Proof.Aes.X86_64.Vaes.Ctr32
 public import VerifiedGarbage.Proof.Framework.X86_64.YFrame
 import VerifiedGarbage.Proof.Aes.X86_64.Vaes.Rounds
@@ -18,7 +21,6 @@ import VerifiedGarbage.Proof.Framework.X86_64.Avx
 import VerifiedGarbage.Proof.Framework.X86_64.Taint
 import VerifiedGarbage.Proof.Framework.X86_64.Exec
 public import VerifiedGarbage.Impl.Aes.X86_64.VaesBlocks
-meta import VerifiedGarbage.Proof.Aes.X86_64.VaesBlocks.Dec
 meta import VerifiedGarbage.Proof.Aes.X86_64.Vaes.Ctr32
 meta import VerifiedGarbage.Proof.Framework.X86_64.YFrame
 meta import VerifiedGarbage.Proof.Aes.X86_64.Vaes.Rounds
@@ -31,11 +33,8 @@ meta import VerifiedGarbage.Proof.Aes.X86_64.CodeLit
 meta import VerifiedGarbage.Impl.Aes.X86_64.VaesBlocks
 meta import VerifiedGarbage.Proof.Framework.RegionsSub
 public import VerifiedGarbage.Proof.Aes.X86_64.AesNi.Dec
-public import VerifiedGarbage.Proof.Aes.X86_64.Blocks
 import VerifiedGarbage.Proof.Framework.AddrArith
 meta import VerifiedGarbage.Proof.Aes.X86_64.AesNi.Dec
-meta import VerifiedGarbage.Proof.Aes.X86_64.Blocks
-meta import VerifiedGarbage.Proof.Aes.Rounds
 meta import VerifiedGarbage.Proof.Framework.AddrArith
 
 /-! ### `Aes.X86_64.VaesBlocks.Blocks`, which this module and modules that import it used -/
@@ -219,21 +218,6 @@ structure PreS (s₀ : State) : Prop where
   s_scr : (sR s₀).Disjoint (scrR s₀)
   d_scr : (dR s₀).Disjoint (scrR s₀)
   ret_scr : (retR s₀).Disjoint (scrR s₀)
-
-theorem pre_of {f : Nat → List Byte → Spec.Aes.State → Spec.Aes.State} (s₀ : State)
-    (h : (Proof.Aes.blocksX86_64 f).pre s₀) : Pre s₀ := by
-  obtain ⟨h1, h2, h3, _, _, h6, _, h8, h9⟩ := h
-  exact ⟨h1, ⟨_, h2⟩, h3, h6, h8, h9⟩
-
-theorem preS_of {f : Nat → List Byte → Spec.Aes.State → Spec.Aes.State} (s₀ : State)
-    (h : (Proof.Aes.blocksX86_64 f).pre s₀) : PreS s₀ := by
-  obtain ⟨_, h2, _, h4, h5, _, h7, _, _⟩ := h
-  exact ⟨h2, h4, h5, h7⟩
-
-theorem preF_of {f : Nat → List Byte → Spec.Aes.State → Spec.Aes.State} (s₀ : State)
-    (h : (Proof.Aes.blocksX86_64F f).pre s₀) : Pre s₀ := by
-  obtain ⟨h1, h2, h3, h6, h8, h9⟩ := h
-  exact ⟨h1, ⟨_, h2⟩, h3, h6, h8, h9⟩
 
 namespace Pre
 variable {s₀ : State} (hp : Pre s₀)
@@ -572,27 +556,6 @@ theorem ret_dS (hs : PreS s₀) : ∀ r ∈ [dR s₀, scrR s₀], (retR s₀).Di
   · exact hp.ret_d
   · exact hs.ret_scr
 
-omit hp in
-/-- From the state after the loops, which changed memory only in `rs`, apart
-from the return address, the postcondition. -/
-theorem post_of {F : Nat → List Byte → Spec.Aes.State → Spec.Aes.State} {KP : State → Prop}
-    {s : State} (hI : Inv KP (F (nr s₀) (sch s₀)) s₀ (nb s₀) (nb s₀) s) {rs : List Region}
-    (hfr : Frame rs s₀.mem s.mem) (hret : ∀ r ∈ rs, (retR s₀).Disjoint r) :
-    gprPreserved s₀ s ∧ (Proof.Aes.blocksX86_64 F).post s₀ s := by
-  refine ⟨⟨fun r hr => ?_, ?_⟩, ?_⟩
-  · simp only [calleeSaved, List.mem_cons, List.not_mem_nil, or_false] at hr
-    exact hI.gpr r (by rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide)
-      (by rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide)
-      (by rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide)
-  · exact hfr.readW (Region.contains_self _ _) hret (by decide)
-  · show Spec.Aes.statesAt s.mem (dp s₀) (nb s₀) = _
-    simp only [Spec.Aes.statesAt, List.map_map]
-    refine List.map_congr_left fun k hk => ?_
-    have hk := List.mem_range.mp hk
-    have := hI.blocks k hk
-    simp only [hk, ite_true] at this
-    exact this
-
 end
 
 /-- `KP`, and memory changed only in the data since `s₀`: the loops keep both. -/
@@ -625,113 +588,7 @@ theorem keys₀ {s₀ : State} (hp : Pre s₀) : Keys (nr s₀) (sch s₀) s₀ 
     rw [AesNi.ofInt_natCast]; exact contains_offset (by rcases hp.rounds with h | h | h <;> omega_arith)
       (by rcases hp.rounds with h | h | h <;> omega_arith)⟩⟩
 
-theorem encrypt_correct {s₀ : State} (hp : Pre s₀) :
-    WP isa Impl.Aes.X86_64.AesNi.encryptBlocks s₀ fun s' =>
-      gprPreserved s₀ s' ∧ (Proof.Aes.blocksX86_64 Spec.Aes.cipher).post s₀ s' ∧
-        Frame [dR s₀] s₀.mem s'.mem := by
-  refine WP.seq (WP.mono (blocksLoad_ok s₀) fun s₁ ⟨r10₁, g₁, m₁, rd₁, wr₁, _, cf₁⟩ => ?_)
-  have hI₁ : Inv (KPf (KPe s₀) s₀) (Spec.Aes.cipher (nr s₀) (sch s₀)) s₀ 0 0 s₁ :=
-    { le := Nat.zero_le _
-      kp := ⟨⟨keys_congr (keys₀ hp) (g₁ _ (by decide)) rd₁ wr₁ (by rw [m₁]), g₁ _ (by decide),
-        g₁ _ (by decide), r10₁⟩, by rw [m₁]; exact Frame.refl _ _⟩
-      gpr := fun r _ _ h3 => g₁ r h3
-      r10 := r10₁
-      rdx := by rw [g₁ _ (by decide)]; simp [bAddr]
-      rcx := by rw [g₁ _ (by decide)]; simp [nb]
-      frame := by rw [m₁]; exact Frame.refl _ _
-      blocks := fun k _ => by simp [m₁]
-      rd := rd₁
-      wr := wr₁ }
-  exact WP.mono (tail_ok hp (kpe_stable hp).frame ((aes_blkOk hp).frame s₀) hI₁ (by simpa using cf₁))
-    fun s hI => ⟨(post_of hI hI.kp.2 (ret_dR hp)).1, (post_of hI hI.kp.2 (ret_dR hp)).2, hI.kp.2⟩
-
-theorem decrypt_correct {s₀ : State} (hp : Pre s₀) (hs : PreS s₀) :
-    WP isa Impl.Aes.X86_64.AesNi.decryptBlocks s₀ fun s' =>
-      gprPreserved s₀ s' ∧ (Proof.Aes.blocksX86_64 Spec.Aes.invCipher).post s₀ s' ∧
-        Frame [dR s₀, ⟨s₀.gpr .r8, 224⟩] s₀.mem s'.mem := by
-  have hscr : (scrR s₀) ∈ s₀.wr := by rw [hs.wr]; simp
-  have hsch : (sR s₀) ∈ s₀.rd ++ s₀.wr := List.mem_append_left _ (by rw [hp.rd]; simp)
-  refine WP.seq (WP.mono (imcKeys_ok hp.rounds (by simp) ⟨_, hscr, Region.contains_self _ _⟩ hsch hs.s_scr)
-    fun s₁ ⟨S, hS₁, hcov⟩ => ?_)
-  have hK₁ := dKeys_of_imc (keys₀ hp) ⟨_, hscr, Region.contains_self _ _⟩ hs.s_scr hS₁ hcov
-  refine WP.seq (WP.mono (blocksLoad_ok s₁) fun s₂ ⟨r10₂, g₂, m₂, rd₂, wr₂, _, cf₂⟩ => ?_)
-  have g : ∀ r, r ≠ .r10 → s₂.gpr r = s₀.gpr r := fun r h => by rw [g₂ r h, hS₁.gpr]
-  have hI₂ : Inv (KPw ⟨s₀.gpr .r8, 224⟩ (KPd s₀) s₀) (Spec.Aes.invCipher (nr s₀) (sch s₀)) s₀ 0 0 s₂ :=
-    { le := Nat.zero_le _
-      kp := ⟨⟨dkeys_congr hK₁ (g₂ _ (by decide)) (g₂ _ (by decide)) rd₂ wr₂ (by rw [m₂])
-          (fun _ _ _ => by rw [m₂]), g _ (by decide), g _ (by decide), g _ (by decide),
-        by rw [r10₂, hS₁.gpr]⟩, by rw [m₂]; exact hS₁.lo.mono fun r hr => by simp at hr; simp [hr]⟩
-      gpr := fun r _ _ h3 => g r h3
-      r10 := by rw [r10₂, hS₁.gpr]
-      rdx := by rw [g _ (by decide)]; simp [bAddr]
-      rcx := by rw [g _ (by decide)]; simp [nb]
-      frame := by
-        rw [m₂]
-        exact hS₁.frame.mono fun r hr => by simp at hr; simp [hr]
-      blocks := fun k hk => by
-        simp only [Nat.not_lt_zero, ite_false, orig]
-        rw [m₂, stateAt_eq, stateAt_eq]
-        exact congrArg st <| hS₁.frame.readW (r := ⟨bAddr s₀ k, 16⟩) (w := 128)
-          (Region.contains_self _ _) (fun r hr => by
-            simp only [List.mem_singleton] at hr; subst hr
-            exact hs.d_scr.sub_left (Offset.sub_base _ (by omega_arith))) (by decide)
-      rd := by rw [rd₂, hS₁.rd]
-      wr := by rw [wr₂, hS₁.wr] }
-  have hcf : s₂.cf = some (decide (nb s₀ - 0 < 8)) := by
-    rw [cf₂, hS₁.gpr]; simp [nb]
-  exact WP.mono (tail_ok hp ((kpd_stable hp hs).frameW _) ((aesDec_blkOk hp).frameW _ s₀) hI₂ hcf)
-    fun s hI => ⟨(post_of hI hI.frame (ret_dS hp hs)).1, (post_of hI hI.frame (ret_dS hp hs)).2, hI.kp.2⟩
-
 end Ecb
-
-theorem encryptBlocks_correct (s : State) (hs : (Proof.Aes.blocksX86_64 Spec.Aes.cipher).pre s) :
-    ∃ t s', Exec isa Impl.Aes.X86_64.AesNi.encryptBlocks s t s' ∧ abiPreserved s s' ∧
-      (Proof.Aes.blocksX86_64 Spec.Aes.cipher).post s s' := by
-  obtain ⟨t, s', he, h⟩ := Ecb.encrypt_correct (Ecb.pre_of s hs)
-  exact ⟨t, s', he, abiPreserved_of_exec (by lit_decide) he h.1, h.2.1⟩
-
-theorem encryptBlocksF_correct (s : State) (hs : (Proof.Aes.blocksX86_64F Spec.Aes.cipher).pre s) :
-    ∃ t s', Exec isa Impl.Aes.X86_64.AesNi.encryptBlocks s t s' ∧ abiPreserved s s' ∧
-      (Proof.Aes.blocksX86_64F Spec.Aes.cipher).post s s' := by
-  obtain ⟨t, s', he, h⟩ := Ecb.encrypt_correct (Ecb.preF_of s hs)
-  exact ⟨t, s', he, abiPreserved_of_exec (by lit_decide) he h.1, h.2.1⟩
-
-theorem decryptBlocks_correct (s : State) (hs : (Proof.Aes.blocksX86_64 Spec.Aes.invCipher).pre s) :
-    ∃ t s', Exec isa Impl.Aes.X86_64.AesNi.decryptBlocks s t s' ∧ abiPreserved s s' ∧
-      (Proof.Aes.blocksX86_64 Spec.Aes.invCipher).post s s' := by
-  obtain ⟨t, s', he, h⟩ := Ecb.decrypt_correct (Ecb.pre_of s hs) (Ecb.preS_of s hs)
-  exact ⟨t, s', he, abiPreserved_of_exec (by lit_decide) he h.1, h.2.1⟩
-
-/-- Whatever the precondition: the public registers alone fix the trace. -/
-theorem encryptBlocks_ctP {P : State → Prop} :
-    ConstantTime isa P (Proof.Aes.blocksX86_64 Spec.Aes.cipher).pub Impl.Aes.X86_64.AesNi.encryptBlocks := by
-  refine VG.Taint.constantTime (A := taint) (Taint.ofRegs [.rdi, .rsi, .rdx, .rcx, .r8])
-    ?_ (by taint_decide)
-  intro s₁ s₂ _ _ ⟨h1, h2, h3, h4, h5, _⟩
-  refine Taint.agree_ofRegs fun r hr => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-  rcases hr with rfl | rfl | rfl | rfl | rfl <;> with_reducible assumption
-
-theorem encryptBlocks_ct : ConstantTime isa (Proof.Aes.blocksX86_64 Spec.Aes.cipher).pre
-    (Proof.Aes.blocksX86_64 Spec.Aes.cipher).pub Impl.Aes.X86_64.AesNi.encryptBlocks := encryptBlocks_ctP
-
-theorem decryptBlocks_ct : ConstantTime isa (Proof.Aes.blocksX86_64 Spec.Aes.invCipher).pre
-    (Proof.Aes.blocksX86_64 Spec.Aes.invCipher).pub Impl.Aes.X86_64.AesNi.decryptBlocks := by
-  refine VG.Taint.constantTime (A := taint) (Taint.ofRegs [.rdi, .rsi, .rdx, .rcx, .r8])
-    ?_ (by taint_decide)
-  intro s₁ s₂ _ _ ⟨h1, h2, h3, h4, h5, _⟩
-  refine Taint.agree_ofRegs fun r hr => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-  rcases hr with rfl | rfl | rfl | rfl | rfl <;> with_reducible assumption
-
-theorem encryptBlocks_implies :
-    (Proof.Aes.blocksX86_64 Spec.Aes.cipher).Implies (Proof.Aes.encryptBlocksRoundsContract X86_64.abi) := by
-  sig_implies [Proof.Aes.encryptBlocksRoundsContract, Spec.Aes.blocksSig, Proof.Aes.blocksX86_64, X86_64.abi,
-    X86_64.argRegs] [Proof.Aes.X86_64.blocksSat] using Proof.Aes.X86_64.blocksSat
-
-theorem encryptBlocks_verified :
-    Verified X86_64.target Impl.Aes.X86_64.AesNi.encryptBlocks (Proof.Aes.encryptBlocksRoundsContract X86_64.abi) :=
-  Verified.of_correct encryptBlocks_correct encryptBlocks_ct encryptBlocks_implies
 
 /-- A run of an encryption that changes memory only in the data writes none of
 `scratch` (`Artifact.written`). -/
@@ -745,24 +602,6 @@ theorem written_of_frame {s s' : State} (hp : Ecb.PreS s) (hf : Frame [Ecb.dR s]
   rw [List.mem_singleton] at hr
   subst hr
   exact hp.d_scr _ hc (Offset.contains_base _ (by omega_using [h']) (by omega_using [h']))
-
-theorem encryptBlocks_written (s : State) (t : List Leak) (s' : State)
-    (hs : (Proof.Aes.encryptBlocksRoundsContract X86_64.abi).pre s)
-    (he : Exec isa Impl.Aes.X86_64.AesNi.encryptBlocks s t s') :
-    Sig.writtenWithin (X86_64.abi.withConsts []) Spec.Aes.blocksSig [("scratch", 0)] s s' := by
-  have hp := Ecb.pre_of s (encryptBlocks_implies.pre s hs)
-  obtain ⟨t', s'', he', h⟩ := Ecb.encrypt_correct hp
-  obtain ⟨-, rfl⟩ := Exec.det he he'
-  exact written_of_frame (Ecb.preS_of s (encryptBlocks_implies.pre s hs)) h.2.2
-
-theorem decryptBlocks_implies :
-    (Proof.Aes.blocksX86_64 Spec.Aes.invCipher).Implies (Proof.Aes.decryptBlocksRoundsContract X86_64.abi) := by
-  sig_implies [Proof.Aes.decryptBlocksRoundsContract, Spec.Aes.blocksSig, Proof.Aes.blocksX86_64, X86_64.abi,
-    X86_64.argRegs] [Proof.Aes.X86_64.blocksSat] using Proof.Aes.X86_64.blocksSat
-
-theorem decryptBlocks_verified :
-    Verified X86_64.target Impl.Aes.X86_64.AesNi.decryptBlocks (Proof.Aes.decryptBlocksRoundsContract X86_64.abi) :=
-  Verified.of_correct decryptBlocks_correct decryptBlocks_ct decryptBlocks_implies
 
 /-- A run of a decryption that changes memory only in the data and the first
 224 bytes of `scratch`, its inverse key schedule, writes none of `scratch`
@@ -781,15 +620,6 @@ theorem written_of_frameKeys {s s' : State} (hp : Ecb.PreS s)
   · change (s.gpr .r8 + BitVec.ofNat 64 i - s.gpr .r8).toNat + 1 ≤ 224 at hc
     rw [Offset.add_sub_cancel_left, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega_using [hib])] at hc
     omega_using [hi, hc]
-
-theorem decryptBlocks_written (s : State) (t : List Leak) (s' : State)
-    (hs : (Proof.Aes.decryptBlocksRoundsContract X86_64.abi).pre s)
-    (he : Exec isa Impl.Aes.X86_64.AesNi.decryptBlocks s t s') :
-    Sig.writtenWithin (X86_64.abi.withConsts []) Spec.Aes.blocksSig [("scratch", 224)] s s' := by
-  have hp := Ecb.pre_of s (decryptBlocks_implies.pre s hs)
-  obtain ⟨t', s'', he', h⟩ := Ecb.decrypt_correct hp (Ecb.preS_of s (decryptBlocks_implies.pre s hs))
-  obtain ⟨-, rfl⟩ := Exec.det he he'
-  exact written_of_frameKeys (Ecb.preS_of s (decryptBlocks_implies.pre s hs)) h.2.2
 
 end VG.Proof.Aes.X86_64.AesNi
 
@@ -822,9 +652,7 @@ open VG.Impl.Aes.X86_64.Vaes (regs8)
 open VG.Proof.Aes.X86_64.AesNi (st ea_at ofInt_natCast stateAt_eq inRegions_wr contains_offset
   imcKeys_ok dKeys_of_imc)
 open VG.Proof.Aes.X86_64.Vaes (load256_lo load256_hi extract_lo extract_hi)
-open VG.Proof.Aes.X86_64.AesNi.Ecb (Pre PreS Inv Stable sp nr dp nb dR scrR bAddr orig sch KPe KPd run_in run_sep
-  beq_ofNat_zero' tail_ok post_of ret_dR ret_dS keys₀ kpe_stable kpd_stable aes_blkOk aesDec_blkOk keys_congr dkeys_congr
-  pre_of)
+open VG.Proof.Aes.X86_64.AesNi.Ecb (Pre PreS Inv Stable sp nr dp nb dR scrR bAddr orig sch KPe KPd run_in run_sep beq_ofNat_zero' tail_ok ret_dR ret_dS keys₀ kpe_stable kpd_stable aes_blkOk aesDec_blkOk keys_congr dkeys_congr)
 
 /-! ## Two blocks in each register -/
 
@@ -1158,140 +986,7 @@ theorem aes16_blkOk : BlkOk16 Impl.Aes.X86_64.Vaes.aes (Spec.Aes.cipher (nr s₀
   fun s ⟨hK, hrdi, hrsi, hr10⟩ =>
     Vaes.aes_ok regs8 (by decide) (by decide) hp.rounds s hK (by rw [hrsi]; simp) (by rw [hr10, hrdi])
 
-theorem aesDec16_blkOk :
-    BlkOk16 Impl.Aes.X86_64.VaesBlocks.aesDec (Spec.Aes.invCipher (nr s₀) (sch s₀)) (KPd s₀) :=
-  fun s ⟨hK, hrdi, _, hrsi, hr10⟩ =>
-    aesDec_ok regs8 (by decide) (by decide) hp.rounds s hK (by rw [hrsi]; simp) (by rw [hr10, hrdi])
-
 end
-
-theorem encrypt_correct {s₀ : State} (hp : Pre s₀) :
-    WP isa Impl.Aes.X86_64.VaesBlocks.encryptBlocks s₀ fun s' =>
-      gprPreserved s₀ s' ∧ (Proof.Aes.blocksX86_64 Spec.Aes.cipher).post s₀ s' ∧
-        Frame [dR s₀] s₀.mem s'.mem := by
-  refine WP.seq (WP.mono (blocksLoad_ok s₀) fun s₁ ⟨r10₁, g₁, m₁, rd₁, wr₁, cf₁⟩ => ?_)
-  have hI₁ : Inv (AesNi.Ecb.KPf (KPe s₀) s₀) (Spec.Aes.cipher (nr s₀) (sch s₀)) s₀ 0 0 s₁ :=
-    { le := Nat.zero_le _
-      kp := ⟨⟨keys_congr (keys₀ hp) (g₁ _ (by decide)) rd₁ wr₁ (by rw [m₁]), g₁ _ (by decide),
-        g₁ _ (by decide), r10₁⟩, by rw [m₁]; exact Frame.refl _ _⟩
-      gpr := fun r _ _ h3 => g₁ r h3
-      r10 := r10₁
-      rdx := by rw [g₁ _ (by decide)]; simp [bAddr]
-      rcx := by rw [g₁ _ (by decide)]; simp [nb]
-      frame := by rw [m₁]; exact Frame.refl _ _
-      blocks := fun k _ => by simp [m₁]
-      rd := rd₁
-      wr := wr₁ }
-  exact WP.mono (loops_ok hp (kpe_stable hp).frame ((aes16_blkOk hp).frame s₀) ((aes_blkOk hp).frame s₀)
-      hI₁ (by simpa using cf₁))
-    fun s hI => ⟨(post_of hI hI.kp.2 (ret_dR hp)).1, (post_of hI hI.kp.2 (ret_dR hp)).2, hI.kp.2⟩
-
-theorem decrypt_correct {s₀ : State} (hp : Pre s₀) (hs : PreS s₀) :
-    WP isa Impl.Aes.X86_64.VaesBlocks.decryptBlocks s₀ fun s' =>
-      gprPreserved s₀ s' ∧ (Proof.Aes.blocksX86_64 Spec.Aes.invCipher).post s₀ s' ∧
-        Frame [dR s₀, ⟨s₀.gpr .r8, 224⟩] s₀.mem s'.mem := by
-  have hscr : (scrR s₀) ∈ s₀.wr := by rw [hs.wr]; simp
-  have hsch : (AesNi.Ecb.sR s₀) ∈ s₀.rd ++ s₀.wr := List.mem_append_left _ (by rw [hp.rd]; simp)
-  refine WP.seq (WP.mono (imcKeys_ok hp.rounds (by simp) ⟨_, hscr, Region.contains_self _ _⟩ hsch hs.s_scr)
-    fun s₁ ⟨S, hS₁, hcov⟩ => ?_)
-  have hK₁ := dKeys_of_imc (keys₀ hp) ⟨_, hscr, Region.contains_self _ _⟩ hs.s_scr hS₁ hcov
-  refine WP.seq (WP.mono (blocksLoad_ok s₁) fun s₂ ⟨r10₂, g₂, m₂, rd₂, wr₂, cf₂⟩ => ?_)
-  have g : ∀ r, r ≠ .r10 → s₂.gpr r = s₀.gpr r := fun r h => by rw [g₂ r h, hS₁.gpr]
-  have hI₂ : Inv (AesNi.Ecb.KPw ⟨s₀.gpr .r8, 224⟩ (KPd s₀) s₀) (Spec.Aes.invCipher (nr s₀) (sch s₀)) s₀ 0 0
-      s₂ :=
-    { le := Nat.zero_le _
-      kp := ⟨⟨dkeys_congr hK₁ (g₂ _ (by decide)) (g₂ _ (by decide)) rd₂ wr₂ (by rw [m₂])
-          (fun _ _ _ => by rw [m₂]), g _ (by decide), g _ (by decide), g _ (by decide),
-        by rw [r10₂, hS₁.gpr]⟩, by rw [m₂]; exact hS₁.lo.mono fun r hr => by simp at hr; simp [hr]⟩
-      gpr := fun r _ _ h3 => g r h3
-      r10 := by rw [r10₂, hS₁.gpr]
-      rdx := by rw [g _ (by decide)]; simp [bAddr]
-      rcx := by rw [g _ (by decide)]; simp [nb]
-      frame := by
-        rw [m₂]
-        exact hS₁.frame.mono fun r hr => by simp at hr; simp [hr]
-      blocks := fun k hk => by
-        simp only [Nat.not_lt_zero, ite_false, orig]
-        rw [m₂, stateAt_eq, stateAt_eq]
-        exact congrArg st <| hS₁.frame.readW (r := ⟨bAddr s₀ k, 16⟩) (w := 128)
-          (Region.contains_self _ _) (fun r hr => by
-            simp only [List.mem_singleton] at hr; subst hr
-            exact hs.d_scr.sub_left (Offset.sub_base _ (by omega_arith))) (by decide)
-      rd := by rw [rd₂, hS₁.rd]
-      wr := by rw [wr₂, hS₁.wr] }
-  have hcf : s₂.cf = some (decide (nb s₀ < 16)) := by
-    rw [cf₂, hS₁.gpr]
-  exact WP.mono (loops_ok hp ((kpd_stable hp hs).frameW _) ((aesDec16_blkOk hp).frameW _ s₀)
-      ((aesDec_blkOk hp).frameW _ s₀) hI₂ hcf)
-    fun s hI => ⟨(post_of hI hI.frame (ret_dS hp hs)).1, (post_of hI hI.frame (ret_dS hp hs)).2, hI.kp.2⟩
-
-theorem encryptBlocks_correct (s : State) (hs : (Proof.Aes.blocksX86_64 Spec.Aes.cipher).pre s) :
-    ∃ t s', Exec isa Impl.Aes.X86_64.VaesBlocks.encryptBlocks s t s' ∧ abiPreserved s s' ∧
-      (Proof.Aes.blocksX86_64 Spec.Aes.cipher).post s s' := by
-  obtain ⟨t, s', he, h⟩ := encrypt_correct (pre_of s hs)
-  exact ⟨t, s', he, abiPreserved_of_exec (by lit_decide) he h.1, h.2.1⟩
-
-theorem encryptBlocksF_correct (s : State) (hs : (Proof.Aes.blocksX86_64F Spec.Aes.cipher).pre s) :
-    ∃ t s', Exec isa Impl.Aes.X86_64.VaesBlocks.encryptBlocks s t s' ∧ abiPreserved s s' ∧
-      (Proof.Aes.blocksX86_64F Spec.Aes.cipher).post s s' := by
-  obtain ⟨t, s', he, h⟩ := encrypt_correct (AesNi.Ecb.preF_of s hs)
-  exact ⟨t, s', he, abiPreserved_of_exec (by lit_decide) he h.1, h.2.1⟩
-
-theorem decryptBlocks_correct (s : State) (hs : (Proof.Aes.blocksX86_64 Spec.Aes.invCipher).pre s) :
-    ∃ t s', Exec isa Impl.Aes.X86_64.VaesBlocks.decryptBlocks s t s' ∧ abiPreserved s s' ∧
-      (Proof.Aes.blocksX86_64 Spec.Aes.invCipher).post s s' := by
-  obtain ⟨t, s', he, h⟩ := decrypt_correct (pre_of s hs) (AesNi.Ecb.preS_of s hs)
-  exact ⟨t, s', he, abiPreserved_of_exec (by lit_decide) he h.1, h.2.1⟩
-
-/-- Whatever the precondition: the public registers alone fix the trace. -/
-theorem encryptBlocks_ctP {P : State → Prop} :
-    ConstantTime isa P (Proof.Aes.blocksX86_64 Spec.Aes.cipher).pub Impl.Aes.X86_64.VaesBlocks.encryptBlocks := by
-  refine VG.Taint.constantTime (A := taint) (Taint.ofRegs [.rdi, .rsi, .rdx, .rcx, .r8])
-    ?_ (by taint_decide)
-  intro s₁ s₂ _ _ ⟨h1, h2, h3, h4, h5, _⟩
-  refine Taint.agree_ofRegs fun r hr => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-  rcases hr with rfl | rfl | rfl | rfl | rfl <;> with_reducible assumption
-
-theorem encryptBlocks_ct : ConstantTime isa (Proof.Aes.blocksX86_64 Spec.Aes.cipher).pre
-    (Proof.Aes.blocksX86_64 Spec.Aes.cipher).pub Impl.Aes.X86_64.VaesBlocks.encryptBlocks := encryptBlocks_ctP
-
-theorem decryptBlocks_ct : ConstantTime isa (Proof.Aes.blocksX86_64 Spec.Aes.invCipher).pre
-    (Proof.Aes.blocksX86_64 Spec.Aes.invCipher).pub Impl.Aes.X86_64.VaesBlocks.decryptBlocks := by
-  refine VG.Taint.constantTime (A := taint) (Taint.ofRegs [.rdi, .rsi, .rdx, .rcx, .r8])
-    ?_ (by taint_decide)
-  intro s₁ s₂ _ _ ⟨h1, h2, h3, h4, h5, _⟩
-  refine Taint.agree_ofRegs fun r hr => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-  rcases hr with rfl | rfl | rfl | rfl | rfl <;> with_reducible assumption
-
-theorem encryptBlocks_verified :
-    Verified X86_64.target Impl.Aes.X86_64.VaesBlocks.encryptBlocks
-      (Proof.Aes.encryptBlocksRoundsContract X86_64.abi) :=
-  Verified.of_correct encryptBlocks_correct encryptBlocks_ct AesNi.encryptBlocks_implies
-
-theorem encryptBlocks_written (s : State) (t : List Leak) (s' : State)
-    (hs : (Proof.Aes.encryptBlocksRoundsContract X86_64.abi).pre s)
-    (he : Exec isa Impl.Aes.X86_64.VaesBlocks.encryptBlocks s t s') :
-    Sig.writtenWithin (X86_64.abi.withConsts []) Spec.Aes.blocksSig [("scratch", 0)] s s' := by
-  have hp := pre_of s (AesNi.encryptBlocks_implies.pre s hs)
-  obtain ⟨t', s'', he', h⟩ := encrypt_correct hp
-  obtain ⟨-, rfl⟩ := Exec.det he he'
-  exact AesNi.written_of_frame (AesNi.Ecb.preS_of s (AesNi.encryptBlocks_implies.pre s hs)) h.2.2
-
-theorem decryptBlocks_verified :
-    Verified X86_64.target Impl.Aes.X86_64.VaesBlocks.decryptBlocks
-      (Proof.Aes.decryptBlocksRoundsContract X86_64.abi) :=
-  Verified.of_correct decryptBlocks_correct decryptBlocks_ct AesNi.decryptBlocks_implies
-
-theorem decryptBlocks_written (s : State) (t : List Leak) (s' : State)
-    (hs : (Proof.Aes.decryptBlocksRoundsContract X86_64.abi).pre s)
-    (he : Exec isa Impl.Aes.X86_64.VaesBlocks.decryptBlocks s t s') :
-    Sig.writtenWithin (X86_64.abi.withConsts []) Spec.Aes.blocksSig [("scratch", 224)] s s' := by
-  have hp := pre_of s (AesNi.decryptBlocks_implies.pre s hs)
-  obtain ⟨t', s'', he', h⟩ := decrypt_correct hp (AesNi.Ecb.preS_of s (AesNi.decryptBlocks_implies.pre s hs))
-  obtain ⟨-, rfl⟩ := Exec.det he he'
-  exact AesNi.written_of_frameKeys (AesNi.Ecb.preS_of s (AesNi.decryptBlocks_implies.pre s hs)) h.2.2
 
 end VG.Proof.Aes.X86_64.VaesBlocks
 
@@ -1321,87 +1016,6 @@ namespace VG.Proof.Aes.X86_64
 
 open VG.X86_64
 
-/-- What an implementation whose encryption and key expansion never touch
-their scratch buffers gives: their contracts without them
-(`Proof.Aes.blocksX86_64F`, `AesNi.Key.expandKey3X86_64`), so that a caller
-of those alone needs no working space for them. -/
-structure BlocksFree (enc : Impl.Aes.X86_64.Blocks) (expand : Impl.Aes.X86_64.ExpandKey) : Type where
-  encOk : ∀ s, (Proof.Aes.blocksX86_64F Spec.Aes.cipher).pre s →
-    ∃ t s', Exec isa enc.code s t s' ∧ abiPreserved s s' ∧ (Proof.Aes.blocksX86_64F Spec.Aes.cipher).post s s'
-  encCt : ConstantTime isa (Proof.Aes.blocksX86_64F Spec.Aes.cipher).pre
-    (Proof.Aes.blocksX86_64F Spec.Aes.cipher).pub enc.code
-  expandOk : ∀ s, AesNi.Key.expandKey3X86_64.pre s →
-    ∃ t s', Exec isa expand.code s t s' ∧ abiPreserved s s' ∧ AesNi.Key.expandKey3X86_64.post s s'
-  expandCt : ConstantTime isa AesNi.Key.expandKey3X86_64.pre AesNi.Key.expandKey3X86_64.pub expand.code
-
-/-- An implementation of `vg_aes_encrypt_blocks` and `vg_aes_decrypt_blocks`
-on x86-64, and of `vg_aes_expand_key`. -/
-structure BlocksImpl where
-  /-- `vg_aes_encrypt_blocks`: its symbol and code. -/
-  enc : Impl.Aes.X86_64.Blocks
-  encDepth : enc.code.depth = 0
-  encOk : ∀ s, (Proof.Aes.blocksX86_64 Spec.Aes.cipher).pre s →
-    ∃ t s', Exec isa enc.code s t s' ∧ abiPreserved s s' ∧ (Proof.Aes.blocksX86_64 Spec.Aes.cipher).post s s'
-  encCt : ConstantTime isa (Proof.Aes.blocksX86_64 Spec.Aes.cipher).pre
-    (Proof.Aes.blocksX86_64 Spec.Aes.cipher).pub enc.code
-  encNosp : NoSp enc.code
-  encMxcsr : enc.code.allInstrs (fun i => !loadsMxcsr i) = true
-  encSpSafe : enc.code.all (fun i => !isa.writesSp i) = true
-  encNoStack : enc.code.x86_64Depth = 0
-  /-- `vg_aes_decrypt_blocks`: its symbol and code. -/
-  dec : Impl.Aes.X86_64.Blocks
-  decDepth : dec.code.depth = 0
-  decOk : ∀ s, (Proof.Aes.blocksX86_64 Spec.Aes.invCipher).pre s →
-    ∃ t s', Exec isa dec.code s t s' ∧ abiPreserved s s' ∧ (Proof.Aes.blocksX86_64 Spec.Aes.invCipher).post s s'
-  decCt : ConstantTime isa (Proof.Aes.blocksX86_64 Spec.Aes.invCipher).pre
-    (Proof.Aes.blocksX86_64 Spec.Aes.invCipher).pub dec.code
-  decNosp : NoSp dec.code
-  decMxcsr : dec.code.allInstrs (fun i => !loadsMxcsr i) = true
-  decSpSafe : dec.code.all (fun i => !isa.writesSp i) = true
-  decNoStack : dec.code.x86_64Depth = 0
-  /-- `enc` writes no byte of `scratch` at offset `encWritten` or beyond:
-  its callers need to zero only the first `encWritten` bytes. -/
-  encWritten : Nat
-  encWrittenLe : encWritten ≤ 2048
-  encWrittenOk : ∀ s t s', (Proof.Aes.encryptBlocksRoundsContract X86_64.abi).pre s →
-    Exec isa enc.code s t s' →
-      Sig.writtenWithin (X86_64.abi.withConsts []) Spec.Aes.blocksSig [("scratch", encWritten)] s s'
-  /-- `dec` writes no byte of `scratch` at offset `decWritten` or beyond. -/
-  decWritten : Nat
-  decWrittenLe : decWritten ≤ 2048
-  decWrittenOk : ∀ s t s', (Proof.Aes.decryptBlocksRoundsContract X86_64.abi).pre s →
-    Exec isa dec.code s t s' →
-      Sig.writtenWithin (X86_64.abi.withConsts []) Spec.Aes.blocksSig [("scratch", decWritten)] s s'
-  /-- What the names of its callers' instances end with (e.g. `_aesni`;
-  nothing for the baseline implementation). -/
-  suffix : String
-  /-- The CPU features its code requires, which its callers require too. -/
-  features : List String
-  /-- The implementation of `vg_aes_expand_key` that goes with it, which
-  needs no more CPU features. -/
-  expand : Impl.Aes.X86_64.ExpandKey
-  expandDepth : expand.code.depth = 0
-  expandOk : ∀ s, Proof.Aes.expandKeyX86_64.pre s →
-    ∃ t s', Exec isa expand.code s t s' ∧ abiPreserved s s' ∧ Proof.Aes.expandKeyX86_64.post s s'
-  expandCt : ConstantTime isa Proof.Aes.expandKeyX86_64.pre Proof.Aes.expandKeyX86_64.pub expand.code
-  expandNosp : NoSp expand.code
-  expandMxcsr : expand.code.allInstrs (fun i => !loadsMxcsr i) = true
-  expandSpSafe : expand.code.all (fun i => !isa.writesSp i) = true
-  expandNoStack : expand.code.x86_64Depth = 0
-  /-- The level of the vector instructions of `enc`, `dec` and `expand`. -/
-  level : Impl.Scrub.X86_64.VecLevel
-  /-- What the cleanup of a function that calls them needs of their code, at
-  that level (`X86_64.Scrub.calleeSide`), evaluated here, once. -/
-  encSide : X86_64.Scrub.calleeSide enc.code level.level 0 = true
-  decSide : X86_64.Scrub.calleeSide dec.code level.level 0 = true
-  expandSide : X86_64.Scrub.calleeSide expand.code level.level 0 = true
-  /-- The bytes of `scratch` `enc` and `dec` write, among those the stubs of
-  their callers' code take. -/
-  writtenOk : (encWritten = 0 ∨ encWritten = 2048) ∧ (decWritten = 224 ∨ decWritten = 2048) := by decide
-  /-- The contracts of encryption and the key expansion without a scratch
-  buffer, if they never touch one. -/
-  free : Option (BlocksFree enc expand) := none
-
 namespace BlocksImpl
 
 theorem nosp_of {c : Prog isa}
@@ -1415,131 +1029,6 @@ theorem written_all (s s' : State) :
     Sig.words, Sig.arrays, Param.words, ArgWord.bits, Elem.size]
   intro i h1 h2
   omega
-
-/-- The bitsliced implementation, `vg_aes_encrypt_blocks` and
-`vg_aes_decrypt_blocks`, in the baseline ISA. -/
-def scalar : BlocksImpl where
-  enc := .encScalar
-  encDepth := by lit_decide
-  encOk := encryptBlocks_correct
-  encCt := encryptBlocks_ct
-  encNosp := nosp_of (by rw [← Code.allInstrs_eq]; lit_decide)
-  encMxcsr := by lit_decide
-  encSpSafe := Code.all_of_spTest (by lit_decide)
-  encNoStack := by lit_decide
-  dec := .decScalar
-  decDepth := by lit_decide
-  decOk := decryptBlocks_correct
-  decCt := decryptBlocks_ct
-  decNosp := nosp_of (by rw [← Code.allInstrs_eq]; lit_decide)
-  decMxcsr := by lit_decide
-  decSpSafe := Code.all_of_spTest (by lit_decide)
-  decNoStack := by lit_decide
-  encWritten := 2048
-  encWrittenLe := Nat.le_refl _
-  encWrittenOk := fun s _ s' _ _ => written_all s s'
-  decWritten := 2048
-  decWrittenLe := Nat.le_refl _
-  decWrittenOk := fun s _ s' _ _ => written_all s s'
-  suffix := ""
-  features := []
-  expand := .scalar
-  expandDepth := by lit_decide
-  expandOk := expandKey_correct
-  expandCt := expandKey_ct
-  expandNosp := Ctr32Impl.expandKey_nosp
-  expandMxcsr := by lit_decide
-  expandSpSafe := Code.all_of_spTest (by lit_decide)
-  expandNoStack := by lit_decide
-  level := .sse
-  encSide := by lit_decide
-  decSide := by lit_decide
-  expandSide := by lit_decide
-
-/-- The AES-NI implementation, `vg_aes_encrypt_blocks_aesni` and
-`vg_aes_decrypt_blocks_aesni`, with `vg_aes_expand_key_aesni`. -/
-def aesni : BlocksImpl where
-  enc := .encAesni
-  encDepth := by lit_decide
-  encOk := AesNi.encryptBlocks_correct
-  encCt := AesNi.encryptBlocks_ct
-  encNosp := nosp_of (by rw [← Code.allInstrs_eq]; lit_decide)
-  encMxcsr := by lit_decide
-  encSpSafe := Code.all_of_spTest (by lit_decide)
-  encNoStack := by lit_decide
-  dec := .decAesni
-  decDepth := by lit_decide
-  decOk := AesNi.decryptBlocks_correct
-  decCt := AesNi.decryptBlocks_ct
-  decNosp := nosp_of (by rw [← Code.allInstrs_eq]; lit_decide)
-  decMxcsr := by lit_decide
-  decSpSafe := Code.all_of_spTest (by lit_decide)
-  decNoStack := by lit_decide
-  encWritten := 0
-  encWrittenLe := Nat.zero_le _
-  encWrittenOk := AesNi.encryptBlocks_written
-  decWritten := 224
-  decWrittenLe := by decide
-  decWrittenOk := AesNi.decryptBlocks_written
-  free := some ⟨AesNi.encryptBlocksF_correct, AesNi.encryptBlocks_ctP, AesNi.Key.expandKey3_correct,
-    AesNi.Key.expandKey3_ct⟩
-  suffix := "_aesni"
-  features := ["aes"]
-  expand := .aesni
-  expandDepth := by lit_decide
-  expandOk := Ctr32Impl.aesni_expandKey_ok
-  expandCt := Ctr32Impl.aesni_expandKey_ct
-  expandNosp := Ctr32Impl.aesni_expandKey_nosp
-  expandMxcsr := by lit_decide
-  expandSpSafe := Code.all_of_spTest (by lit_decide)
-  expandNoStack := by lit_decide
-  level := .sse
-  encSide := by lit_decide
-  decSide := by lit_decide
-  expandSide := by lit_decide
-
-/-- The VAES implementation, `vg_aes_encrypt_blocks_vaes` and
-`vg_aes_decrypt_blocks_vaes` (sixteen blocks at a time, then AES-NI's
-loops), with `vg_aes_expand_key_aesni`. -/
-def vaes : BlocksImpl where
-  enc := .encVaes
-  encDepth := by lit_decide
-  encOk := VaesBlocks.encryptBlocks_correct
-  encCt := VaesBlocks.encryptBlocks_ct
-  encNosp := nosp_of (by rw [← Code.allInstrs_eq]; lit_decide)
-  encMxcsr := by lit_decide
-  encSpSafe := Code.all_of_spTest (by lit_decide)
-  encNoStack := by lit_decide
-  dec := .decVaes
-  decDepth := by lit_decide
-  decOk := VaesBlocks.decryptBlocks_correct
-  decCt := VaesBlocks.decryptBlocks_ct
-  decNosp := nosp_of (by rw [← Code.allInstrs_eq]; lit_decide)
-  decMxcsr := by lit_decide
-  decSpSafe := Code.all_of_spTest (by lit_decide)
-  decNoStack := by lit_decide
-  encWritten := 0
-  encWrittenLe := Nat.zero_le _
-  encWrittenOk := VaesBlocks.encryptBlocks_written
-  decWritten := 224
-  decWrittenLe := by decide
-  decWrittenOk := VaesBlocks.decryptBlocks_written
-  free := some ⟨VaesBlocks.encryptBlocksF_correct, VaesBlocks.encryptBlocks_ctP,
-    AesNi.Key.expandKey3_correct, AesNi.Key.expandKey3_ct⟩
-  suffix := "_vaes"
-  features := ["aes", "avx", "avx2", "vaes"]
-  expand := .aesni
-  expandDepth := by lit_decide
-  expandOk := Ctr32Impl.aesni_expandKey_ok
-  expandCt := Ctr32Impl.aesni_expandKey_ct
-  expandNosp := Ctr32Impl.aesni_expandKey_nosp
-  expandMxcsr := by lit_decide
-  expandSpSafe := Code.all_of_spTest (by lit_decide)
-  expandNoStack := by lit_decide
-  level := .avx
-  encSide := by lit_decide
-  decSide := by lit_decide
-  expandSide := by lit_decide
 
 end BlocksImpl
 

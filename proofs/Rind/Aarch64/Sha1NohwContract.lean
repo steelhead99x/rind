@@ -3,6 +3,7 @@ public import ArmPilot.Forward
 public import ArmPilot.Generated.Execute
 public import Rind.HashSpec
 public import Rind.Aarch64.Sail
+public import Rind.Aarch64.Sha1Layout
 public import VerifiedGarbage.Proof.Framework.Mem
 @[expose] public section
 
@@ -18,20 +19,6 @@ symbol holds them and runs it.
 
 namespace rind.aarch64.sha1Nohw
 open ArmPilot ArmPilot.Routine VG rind.spec
-
-/-- The 96-byte frame saves x29, x30 and x19–x28. The digest is updated
-in place after each block, so it must be separate from the input. -/
-structure Pre (a : Machine) : Prop where
-  positive : 0 < (a.x 2).toNat
-  size : 64 * (a.x 2).toNat < 2^64
-  align : a.sp.toNat % 16 = 0
-  stateFrame : Mem.Sep (a.x 0) 20 (a.sp - 96) 96
-  dataFrame : Mem.Sep (a.x 1) (64 * (a.x 2).toNat) (a.sp - 96) 96
-  dataState : Mem.Sep (a.x 1) (64 * (a.x 2).toNat) (a.x 0) 20
-
-/-- Five native-endian words at the original state pointer. -/
-def digest (a : Machine) (p : Addr) : List (BitVec 32) :=
-  (elements p 4 5).map fun q => readLE a.mem q 4
 
 /-- FIPS 180-4 §6.1.2 from the caller's chaining value, without padding. -/
 def expected (a : Machine) : List (BitVec 32) :=
@@ -53,10 +40,6 @@ def addresses (a : Machine) : List Addr :=
   elements frame 8 12 ++ h ++
     ((elements (a.x 1) 64 (a.x 2).toNat).flatMap fun p => elements p 8 8 ++ h ++ h) ++
     elements (frame + 16) 8 10 ++ [frame]
-
-/-- Only the digest and the callee's stack frame may change. -/
-def writable (a : Machine) (p : Addr) : Bool :=
-  (p - a.x 0).toNat < 20 || (p - (a.sp - 96)).toNat < 96
 
 /-- Functional result, frame, ABI and public data trace through RET. -/
 structure Post (a b : Machine) : Prop where

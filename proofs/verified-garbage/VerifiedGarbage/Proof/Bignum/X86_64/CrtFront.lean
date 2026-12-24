@@ -465,22 +465,6 @@ theorem nPartWith_ok (M : Mont) (r2 : Prog isa) {s : State} {B : Addr} {Z k : Na
       (InScr.of_frm g₃ (hZs fun r hr => (kg₃ r hr).2)),
     ((k₁.trans k₂).trans k₃).mono (by decide)⟩
 
-/-- `n`'s setup, for a valid modulus. -/
-theorem nPart_ok (M : Mont) {s : State} {B : Addr} {Z k : Nat} {op np ip pp qp dpp dqp qip : Addr} {pl ql : Nat}
-    {nb xb pb qb dpb dqb qib : List Byte}
-    (h : CrtPre s B Z k op np ip pp qp dpp dqp qip pl ql nb xb pb qb dpb dqb qib)
-    (hv : Spec.Rsa.modulusValid (Spec.Rsa.os2ip nb) k = true) :
-    WP isa (seqs (nSetup M.mm)) s fun t => ∃ minv,
-      NReady s t B Z ((k + 7) / 8) minv (Spec.Rsa.os2ip nb) (Spec.Rsa.os2ip xb) := by
-  obtain ⟨hodd, -, hlo⟩ := valid_facts hv h.k1
-  have hk1 := h.k1
-  have hk2 := h.k2
-  have hZq := h.z
-  have hZ : slot ((k + 7) / 8) 8 ≤ Z := by unfold offQ at hZq; omega_arith
-  rw [nSetup_eq]
-  exact nPartWith_ok M _ h hv fun t₁ minv so _ _ =>
-    R2w.choice_ok M so.good hZ (by omega_arith) (by omega_arith) so.n so.inv so.r12 so.r10 hodd hlo
-
 /-- After the primes' workspaces: `n`'s values as before, the workspaces,
 `p`, `q` and `qInv`. -/
 structure PReady (s t : State) (B : Addr) (Z w pl ql : Nat) (minv mp mq : BitVec 64) (N C P Q QI : Nat) : Prop
@@ -688,20 +672,5 @@ theorem checksPartP_ok {s t₄ : State} {B : Addr} {Z k : Nat} {op np ip pp qp d
     (by unfold offQ at hZq ⊢; omega_arith) hwp2 (wsWords_le (by have := h.pl2; omega_arith) (by omega_arith)) hwq2
     (wsWords_le (by have := h.ql2; omega_arith) (by omega_arith)) hr.wsP hr.wsQ hr.pws hr.qws hr.n.msk hr.pv hr.qv
     hr.qiv hodd hpq)
-
-/-- Up to the checks, for a valid modulus. -/
-theorem front_ok (M : Mont) {s : State} {B : Addr} {Z k : Nat} {op np ip pp qp dpp dqp qip : Addr} {pl ql : Nat}
-    {nb xb pb qb dpb dqb qib : List Byte}
-    (h : CrtPre s B Z k op np ip pp qp dpp dqp qip pl ql nb xb pb qb dpb dqb qib)
-    (hv : Spec.Rsa.modulusValid (Spec.Rsa.os2ip nb) k = true) :
-    WP isa (seqs (nSetup M.mm ++ primesSetup ++ checks)) s fun t => ∃ minv mp mq,
-      CrtReady s t B Z ((k + 7) / 8) pl ql minv mp mq (Spec.Rsa.os2ip nb) (Spec.Rsa.os2ip xb)
-        (Spec.Rsa.os2ip pb) (Spec.Rsa.os2ip qb)
-        (keyMask (decide (Spec.Rsa.os2ip xb < Spec.Rsa.os2ip nb)) (Spec.Rsa.os2ip nb) (Spec.Rsa.os2ip pb)
-          (Spec.Rsa.os2ip qb) (Spec.Rsa.os2ip qib)) :=
-  wp_seqs_append (by simp [nSetup]) (by simp [checks]) (wp_seqs_append (by simp [nSetup])
-    (by simp [primesSetup]) (WP.mono (nPart_ok M h hv) fun _ ⟨minv, hr⟩ =>
-      WP.mono (setupPart_ok h hr) fun _ ⟨_, _, hr'⟩ =>
-        WP.mono (checksPart_ok h hv hr') fun _ ⟨mp', mq', hr''⟩ => ⟨minv, mp', mq', hr''⟩))
 
 end VG.Proof.Bignum.X86_64

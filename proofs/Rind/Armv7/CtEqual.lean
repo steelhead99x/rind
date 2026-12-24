@@ -1,5 +1,6 @@
 module
 public import Rind.Armv7.Generated.HolLight
+public import Rind.Slice
 import Mathlib.Data.Nat.Digits.Lemmas
 import Mathlib.Data.LawfulXor.Basic
 @[expose] public section
@@ -129,8 +130,8 @@ theorem ct_equal_word_spec (h : low.entry.Entry.assert_held = ok ()) (x y : Slic
       rw [hr, ← hl, Nat.min_self, List.take_of_length_le (by simp [Slice.length]),
         List.take_of_length_le (by simp [Slice.length, hl])]
     have hmin : min x.length y.length < 2 ^ 32 := by rw [← hl, Nat.min_self]; exact hn
-    step as ⟨r⟩
-    step as ⟨r1⟩
+    step with rind.spec.try_from_shared_spec 16#usize x as ⟨r⟩
+    step with rind.spec.try_from_shared_spec 16#usize y as ⟨r1⟩
     split
     · rename_i a1 ha1
       split

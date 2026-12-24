@@ -1,8 +1,7 @@
 module
 
 public import VerifiedGarbage.Spec.Aes
-public import VerifiedGarbage.Proof.Framework.Bitslice.Atoms
-public import VerifiedGarbage.Proof.Framework.Bitslice.Table
+public import VerifiedGarbage.Proof.Framework.Bitslice.Lanes
 public import VerifiedGarbage.Proof.Aes.InvRounds
 import VerifiedGarbage.Proof.Framework.Omega
 import VerifiedGarbage.Proof.Framework.PowLit
@@ -34,28 +33,9 @@ theorem getD_eq {α : Type} {n : Nat} (v : Vector α n) {i : Nat} {d : α} (hi :
     v.getD i d = v[i] := by
   simp only [Vector.getD, Array.getD, Vector.size_toArray, hi, dite_true]; rfl
 
-/-- The byte at position `p` of the slices. -/
-def bsByte {w : Nat} (W : Nat → BitVec w) (p : Nat) : Byte := ofBits 8 fun j => (W j).getLsbD p
-
-theorem getLsbD_bsByte {w : Nat} (W : Nat → BitVec w) (p : Nat) {j : Nat} (hj : j < 8) :
-    (bsByte W p).getLsbD j = (W j).getLsbD p := by
-  rw [bsByte, getLsbD_ofBits, decide_eq_true hj, Bool.true_and]
-
 /-- The XOR of the bits given as (word, position). -/
 def termsXor {w : Nat} (W : Nat → BitVec w) (l : List (Nat × Nat)) : Bool :=
   l.foldr (fun t b => (W t.1).getLsbD t.2 ^^ b) false
-
-theorem xorBits_map {w : Nat} (W : Nat → BitVec w) (l : List (Nat × Nat)) (h : ∀ t ∈ l, t.2 < w) :
-    xorBits W (l.map fun t => w * t.1 + t.2) = termsXor W l := by
-  induction l with
-  | nil => rfl
-  | cons t l ih =>
-    have ht := h t List.mem_cons_self
-    have := ih fun x hx => h x (List.mem_cons_of_mem _ hx)
-    simp only [xorBits, List.map_cons, List.foldr_cons, termsXor] at this ⊢
-    rw [this, bitOf_word W t.1 t.2 ht]
-
-/-! ## The layout -/
 
 /-- The position of byte `n` (`r + 4 c`) of state `k` in form `f`. -/
 def posAt (B : Nat) (f : Bool) (n k : Nat) : Nat :=
@@ -102,11 +82,6 @@ theorem BsRel.congrW {w B : Nat} {f : Bool} {W W' : Nat → BitVec w} {S : Nat �
     (h : BsRel B f W S) (hW : ∀ j < 8, W j = W' j) : BsRel B f W' S :=
   fun j hj n hn k hk => by rw [← hW j hj, h j hj n hn k hk]
 
-theorem BsRel.byte {w B : Nat} {f : Bool} {W : Nat → BitVec w} {S : Nat → Spec.Aes.State}
-    (h : BsRel B f W S) {n k : Nat} (hn : n < 16) (hk : k < B) :
-    bsByte W (posAt B f n k) = (S k).getD n 0 :=
-  byte_ext fun j hj => by rw [getLsbD_bsByte _ _ hj, h j hj n hn k hk]
-
 /-- The bytes of a `Vector.ofFn` state. -/
 theorem getD_ofFn (g : Fin 16 → Byte) {n : Nat} (hn : n < 16) :
     (Vector.ofFn g : Spec.Aes.State).getD n 0 = g ⟨n, hn⟩ := by
@@ -122,13 +97,6 @@ theorem state_ext {s t : Spec.Aes.State} (h : ∀ n < 16, s.getD n 0 = t.getD n 
     rwa [getD_eq _ hn, getD_eq _ hn] at this
 
 /-! ## The layers -/
-
-/-- A layer that maps every byte by `g`. -/
-theorem BsRel.map {w B : Nat} {f : Bool} {W W' : Nat → BitVec w} {S : Nat → Spec.Aes.State}
-    (h : BsRel B f W S) (g : Byte → Byte)
-    (hW : ∀ j < 8, ∀ p < 16 * B, (W' j).getLsbD p = (g (bsByte W p)).getLsbD j) :
-    BsRel B f W' fun k => (S k).map g := fun j hj n hn k hk => by
-  rw [hW j hj _ (posAt_lt f hn hk), h.byte hn hk, getD_map g _ hn]
 
 /-- ShiftRows, left out: form 0 of the states is form 1 of the shifted ones. -/
 theorem BsRel.skipShift {w B : Nat} {W : Nat → BitVec w} {S : Nat → Spec.Aes.State}
@@ -338,16 +306,6 @@ def outOkS (w k : Nat) (v : Option (Nat × Nat)) (S : Nat) : Bool :=
   match v with
   | some v => Nat.beq v.1 0 && (Nat.beq v.2 S && Nat.blt v.2 (2 ^ (w * 2 ^ k)))
   | none => false
-
-theorem outOkW_of {w k : Nat} {v : Option (Nat × Nat)} {g : Nat → List Nat} {S : Nat} (hS : mk w g w = S)
-    (h : outOkS w k v S = true) : outOkW w k v g = true := by
-  cases v with
-  | none => cases h
-  | some v =>
-    obtain ⟨c, f⟩ := v
-    simp only [outOkS, Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at h
-    obtain ⟨rfl, rfl, h⟩ := h
-    simp only [outOkW, mkK_eq, hS, Nat.beq_refl, Nat.blt_eq.mpr h, Bool.and_self]
 
 def mcCoeffs : List Nat := [0x02, 0x03, 0x01, 0x01]
 def invMcCoeffs : List Nat := [0x0e, 0x0b, 0x0d, 0x09]

@@ -4,15 +4,14 @@ public import VerifiedGarbage.Proof.Ecdh.AArch64.Main
 public import VerifiedGarbage.Proof.Ecdh.AArch64.Contract
 import VerifiedGarbage.Proof.Ecdsa.AArch64.Verified
 import VerifiedGarbage.Proof.Ecdsa.AArch64.Abi
-import VerifiedGarbage.Proof.Ecdh.AArch64.Lit
-public import VerifiedGarbage.Impl.Ecdh.P256.AArch64
+public import VerifiedGarbage.Impl.Ecdsa.P256.AArch64
+import VerifiedGarbage.Proof.Weierstrass.AArch64.P256Literals
+meta import VerifiedGarbage.Proof.Weierstrass.AArch64.P256Literals
 import VerifiedGarbage.Proof.Weierstrass.AArch64.TComb
 meta import VerifiedGarbage.Proof.Ecdh.AArch64.Main
 meta import VerifiedGarbage.Proof.Ecdh.AArch64.Contract
 meta import VerifiedGarbage.Proof.Ecdsa.AArch64.Verified
 meta import VerifiedGarbage.Proof.Ecdsa.AArch64.Abi
-meta import VerifiedGarbage.Proof.Ecdh.AArch64.Lit
-meta import VerifiedGarbage.Impl.Ecdh.P256.AArch64
 meta import VerifiedGarbage.Proof.Weierstrass.AArch64.TComb
 
 /-!

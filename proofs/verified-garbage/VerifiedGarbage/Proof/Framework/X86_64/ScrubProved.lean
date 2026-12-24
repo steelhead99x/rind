@@ -4,7 +4,7 @@ public import VerifiedGarbage.Impl.Scrub.X86_64.Fn
 public import VerifiedGarbage.Proof.Framework.X86_64.ResidueScrub
 public import VerifiedGarbage.Proof.Framework.X86_64.ScrubChunks
 public import VerifiedGarbage.Proof.Framework.X86_64.ScrubOr
-public import VerifiedGarbage.Proof.Framework.X86_64.ScrubUp
+public import VerifiedGarbage.Proof.Framework.X86_64.UpperLock
 public import VerifiedGarbage.Proof.Framework.X86_64.SideBits
 import VerifiedGarbage.Proof.Framework.Semantics
 

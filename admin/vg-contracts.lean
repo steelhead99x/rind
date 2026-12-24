@@ -213,9 +213,7 @@ run_cmd Command.liftTermElabM <| extract ``rind.vg.x86_64.vg_ed25519_verify_avx2
 run_cmd Command.liftTermElabM <| extract ``rind.vg.x86_64.vg_hmac_sha384_init_avx512
 run_cmd Command.liftTermElabM <| extract ``rind.vg.x86_64.vg_hmac_sha512_init_avx512
 run_cmd Command.liftTermElabM <| extract ``rind.vg.aarch64.vg_mlkem768_check_ek
-run_cmd Command.liftTermElabM <| extract ``rind.vg.aarch64.vg_mlkem768_encaps_x2_sha3
 run_cmd Command.liftTermElabM <| extract ``rind.vg.aarch64.vg_mlkem768_encaps_x2_sha3_keccak_sha3
-run_cmd Command.liftTermElabM <| extract ``rind.vg.aarch64.vg_mlkem768_encaps_h_x2_sha3
 run_cmd Command.liftTermElabM <| extract ``rind.vg.aarch64.vg_mlkem768_encaps_h_x2_sha3_keccak_sha3
 run_cmd Command.liftTermElabM <| extract ``rind.vg.x86_64.vg_mlkem768_check_ek
 run_cmd Command.liftTermElabM <| extract ``rind.vg.x86_64.vg_mlkem768_check_ek_avx2

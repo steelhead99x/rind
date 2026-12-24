@@ -68,7 +68,8 @@ theorem chacha20_poly1305_new (key : Slice U8) :
 /-- Sealing: a message past 2^38 - 64 bytes is refused, left as it is, and
 otherwise the ciphertext in place and the tag are RFC 8439's. -/
 theorem chacha20_poly1305_seal (key : List (BitVec 8)) (k : aead.Key)
-    (hk : ChaChaKeyHolds key k) (nonce : aead.Nonce) (aad in_out : Slice U8) (h : Seals aad in_out.length) :
+    (hk : ChaChaKeyHolds key k) (nonce : aead.Nonce) (aad in_out : Slice U8) (h : Seals aad in_out.length)
+    (had : aad.length < 2 ^ 63) :
     k.seal_in_place_separate_tag nonce aad in_out ⦃ r =>
       if in_out.length ≤ 2 ^ 38 - 64 then
         ∃ tag, r.1 = .Ok tag ∧ r.2.length = in_out.length ∧
@@ -78,7 +79,7 @@ theorem chacha20_poly1305_seal (key : List (BitVec 8)) (k : aead.Key)
   obtain ⟨c, rfl, rfl⟩ := hk
   unfold aead.Key.seal_in_place_separate_tag aead.Expanded.seal
   simp only [mid.chacha20poly1305.ChaCha20Poly1305.Insts.RindAeadCipher.seal]
-  apply WP.spec_bind (chacha20_poly1305_encrypt_spec c nonce.bytes aad in_out _ h)
+  apply WP.spec_bind (chacha20_poly1305_encrypt_spec c nonce.bytes aad in_out _ h had)
   rintro ⟨r, out, tag⟩ hr
   dsimp only at hr
   split at hr
@@ -100,6 +101,7 @@ theorem chacha20_poly1305_seal_append_tag (key : List (BitVec 8)) (k : aead.Key)
     {InOut : Type} (AsMutInst : core.convert.AsMut InOut (Slice U8))
     (ExtendInst : core.iter.traits.collect.Extend InOut U8) (in_out : InOut) (view : Slice U8)
     (back : Slice U8 → InOut) (hview : AsMutInst.as_mut in_out = ok (view, back)) (h : Seals aad view.length)
+    (had : aad.length < 2 ^ 63)
     (Q : (core.result.Result Unit error.Error) × InOut → Prop)
     (hlong : 2 ^ 38 - 64 < view.length → Q (.Err .WrongLength, back view))
     (hext : ∀ (ct : Slice U8) (tag : Std.Array U8 16#usize), view.length ≤ 2 ^ 38 - 64 →
@@ -110,7 +112,7 @@ theorem chacha20_poly1305_seal_append_tag (key : List (BitVec 8)) (k : aead.Key)
     k.seal_in_place_append_tag AsMutInst ExtendInst nonce aad in_out ⦃ Q ⦄ := by
   unfold aead.Key.seal_in_place_append_tag
   simp only [hview, bind_ok]
-  apply WP.spec_bind (chacha20_poly1305_seal key k hk nonce aad view h)
+  apply WP.spec_bind (chacha20_poly1305_seal key k hk nonce aad view h had)
   rintro ⟨r, ct⟩ hr
   dsimp only at hr
   split at hr
@@ -119,35 +121,13 @@ theorem chacha20_poly1305_seal_append_tag (key : List (BitVec 8)) (k : aead.Key)
   · obtain ⟨rfl, rfl⟩ := hr
     exact (WP.spec_ok _).2 (hlong (by omega))
 
-/-- `Vec<u8>`'s `extend` appends the tag to the ciphertext. -/
-theorem vec_extend_tag (ct : Slice U8) (tag : Std.Array U8 16#usize) (n : Nat)
-    (hct : ct.length = n) (hroom : n + 16 ≤ Usize.max) :
-    VecExtend.extend (SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter U8) ⟨ct⟩ tag.to_slice ⦃ out =>
-      out.length = n + 16 ∧ out.val.take n = ct.val ∧ out.val.drop n = tag.val ⦄ := by
-  have hct : ct.val.length = n := hct
-  have htag : tag.to_slice.val = tag.val := by simp [Std.Array.to_slice]
-  have htl : tag.val.length = 16 := by simp
-  rw [vec_extend]
-  unfold alloc.vec.Vec.extend_from_slice
-  have hfit : (⟨ct⟩ : alloc.vec.Vec U8).length + tag.to_slice.length ≤ Usize.max := by
-    change ct.val.length + tag.to_slice.val.length ≤ Usize.max
-    rw [htag, htl, hct]; exact hroom
-  rw [dite_eq_left hfit]
-  apply WP.spec_bind (List.clone_spec fun _ _ => rfl)
-  rintro s' ⟨hs', -⟩
-  have hv : ∀ h, (alloc.vec.Vec.from ((⟨ct⟩ : alloc.vec.Vec U8).val ++ s'.val) h).val = ct.val ++ tag.val := by
-    intro h; rw [alloc.vec.Vec.from_val, hs', htag]; rfl
-  refine (WP.spec_ok _).2 ⟨?_, ?_, ?_⟩
-  · rw [alloc.vec.Vec.length, hv, List.length_append, hct, htl]
-  · rw [hv, List.take_left' hct]
-  · rw [hv, List.drop_left' hct]
-
 /-- Sealing a `Vec<u8>` with room for the tag: the vector becomes the
 ciphertext followed by the tag, RFC 8439's, or a vector past 2^38 - 64 bytes
 is refused, left as it is. -/
 theorem chacha20_poly1305_seal_append_tag_vec (key : List (BitVec 8))
     (k : aead.Key) (hk : ChaChaKeyHolds key k) (nonce : aead.Nonce) (aad : Slice U8)
-    (in_out : alloc.vec.Vec U8) (h : Seals aad in_out.length) (hroom : in_out.length + 16 ≤ Usize.max) :
+    (in_out : alloc.vec.Vec U8) (h : Seals aad in_out.length) (had : aad.length < 2 ^ 63)
+    (hroom : in_out.length + 16 ≤ Usize.max) :
     k.seal_in_place_append_tag VecAsMut VecExtend nonce aad in_out ⦃ r =>
       if in_out.length ≤ 2 ^ 38 - 64 then
         r.1 = .Ok () ∧ r.2.length = in_out.length + 16 ∧
@@ -156,7 +136,7 @@ theorem chacha20_poly1305_seal_append_tag_vec (key : List (BitVec 8))
       else r.1 = .Err .WrongLength ∧ r.2 = in_out ⦄ := by
   have hl : in_out.slice.length = in_out.length := rfl
   apply chacha20_poly1305_seal_append_tag key k hk nonce aad VecAsMut VecExtend in_out in_out.slice
-    (fun s => ⟨s⟩) (vec_as_mut in_out) (by rw [hl]; exact h)
+    (fun s => ⟨s⟩) (vec_as_mut in_out) (by rw [hl]; exact h) had
   · intro hlong
     rw [hl] at hlong
     dsimp only
@@ -175,7 +155,7 @@ refused, left as it is; otherwise the call succeeds exactly when RFC 8439's
 tag is `tag`, leaving the plaintext in place, and fails, leaving zeros. -/
 theorem chacha20_poly1305_open_separate_tag (key : List (BitVec 8))
     (k : aead.Key) (hk : ChaChaKeyHolds key k) (nonce : aead.Nonce) (aad : Slice U8) (tag : aead.Tag)
-    (in_out : Slice U8) (h : Opens aad in_out.length) :
+    (in_out : Slice U8) (h : Opens aad in_out.length) (had : aad.length < 2 ^ 63) :
     k.open_in_place_separate_tag nonce aad tag in_out ⦃ r =>
       if in_out.length ≤ 2 ^ 38 - 64 then
         let out := chacha20poly1305.open key (bvs nonce.bytes.val) (bvs aad.val) (bvs in_out.val)
@@ -186,7 +166,7 @@ theorem chacha20_poly1305_open_separate_tag (key : List (BitVec 8))
   obtain ⟨c, rfl, rfl⟩ := hk
   unfold aead.Key.open_in_place_separate_tag aead.Expanded.open
   simp only [mid.chacha20poly1305.ChaCha20Poly1305.Insts.RindAeadCipher.open]
-  apply WP.spec_bind (chacha20_poly1305_decrypt_spec c nonce.bytes aad in_out tag.bytes h)
+  apply WP.spec_bind (chacha20_poly1305_decrypt_spec c nonce.bytes aad in_out tag.bytes h had)
   rintro ⟨r, out⟩ hr
   dsimp only at hr
   split at hr
@@ -206,7 +186,7 @@ refused, and otherwise the call opens the bytes before the tag against it, as
 `chacha20_poly1305_open_separate_tag` states. -/
 theorem chacha20_poly1305_open (key : List (BitVec 8)) (k : aead.Key)
     (hk : ChaChaKeyHolds key k) (nonce : aead.Nonce) (aad in_out : Slice U8)
-    (h : Opens aad (in_out.length - 16)) :
+    (h : Opens aad (in_out.length - 16)) (had : aad.length < 2 ^ 63) :
     k.open_in_place nonce aad in_out ⦃ r =>
       if in_out.length < 16 then r.1 = .Err .DecryptFailed else
       if in_out.length - 16 ≤ 2 ^ 38 - 64 then
@@ -224,7 +204,7 @@ theorem chacha20_poly1305_open (key : List (BitVec 8)) (k : aead.Key)
     rw [dite_eq_left hd]
     have hl : ∀ h, (Slice.from (List.take (in_out.length - 16) in_out.val) h).length = in_out.length - 16 := by
       intro h; rw [Slice.length, Slice.from_val, List.length_take]; simp only [Slice.length] at *; omega
-    apply WP.spec_mono (chacha20_poly1305_open_separate_tag key k hk nonce aad _ _ (by rw [hl]; exact h))
+    apply WP.spec_mono (chacha20_poly1305_open_separate_tag key k hk nonce aad _ _ (by rw [hl]; exact h) had)
     intro r hr
     rw [ite_eq_right hs]
     simp only [Slice.from_val, Std.Array.from_val] at hr
@@ -251,7 +231,7 @@ ciphertext followed by the tag, draft-irtf-cfrg-xchacha-03's, or refuses a
 vector past 2^38 - 64 bytes, leaving it as it is. -/
 theorem randomized_nonce_key_seal_append_tag_vec (k : aead.RandomizedNonceKey)
     (aad : Slice U8) (in_out : alloc.vec.Vec U8) (h : Seals aad in_out.length)
-    (hroom : in_out.length + 16 ≤ Usize.max)
+    (had : aad.length < 2 ^ 63) (hroom : in_out.length + 16 ≤ Usize.max)
     (rr : core.result.Result Unit getrandom.error.Error) (nonce : Slice U8)
     (hfill : getrandom.fill (Std.Array.repeat 24#usize 0#u8).to_slice = ok (rr, nonce)) :
     k.seal_in_place_append_tag VecAsMut VecExtend aad in_out ⦃ r =>
@@ -278,7 +258,7 @@ theorem randomized_nonce_key_seal_append_tag_vec (k : aead.RandomizedNonceKey)
     step*
     dsimp only [alloc.vec.Vec.deref_mut]
     have hl : in_out.slice.length = in_out.length := rfl
-    apply WP.spec_bind (xchacha20_poly1305_encrypt_spec k.key _ aad in_out.slice _ (by rw [hl]; exact h))
+    apply WP.spec_bind (xchacha20_poly1305_encrypt_spec k.key _ aad in_out.slice _ (by rw [hl]; exact h) had)
     rintro ⟨r, ct, tag⟩ hr
     dsimp only at hr
     rw [hfrom, hl] at hr
@@ -305,7 +285,8 @@ exactly when draft-irtf-cfrg-xchacha-03's tag over the bytes before the tag is
 the last 16, leaving the plaintext in place, and fails, leaving zeros, or
 refuses more than 2^38 - 64 bytes before the tag, leaving them. -/
 theorem randomized_nonce_key_open (k : aead.RandomizedNonceKey)
-    (nonce : aead.RandomNonce) (aad in_out : Slice U8) (h : Opens aad (in_out.length - 16)) :
+    (nonce : aead.RandomNonce) (aad in_out : Slice U8) (h : Opens aad (in_out.length - 16))
+    (had : aad.length < 2 ^ 63) :
     k.open_in_place nonce aad in_out ⦃ r =>
       if in_out.length < 16 then r.1 = .Err .DecryptFailed else
       if in_out.length - 16 ≤ 2 ^ 38 - 64 then
@@ -323,7 +304,7 @@ theorem randomized_nonce_key_open (k : aead.RandomizedNonceKey)
     rw [dite_eq_left hd]
     have hl : ∀ h, (Slice.from (List.take (in_out.length - 16) in_out.val) h).length = in_out.length - 16 := by
       intro h; rw [Slice.length, Slice.from_val, List.length_take]; simp only [Slice.length] at *; omega
-    apply WP.spec_bind (xchacha20_poly1305_decrypt_spec k.key nonce.bytes aad _ _ (by rw [hl]; exact h))
+    apply WP.spec_bind (xchacha20_poly1305_decrypt_spec k.key nonce.bytes aad _ _ (by rw [hl]; exact h) had)
     rintro ⟨r, body⟩ hr
     simp only [Slice.from_val, Std.Array.from_val] at hr
     rw [hl] at hr

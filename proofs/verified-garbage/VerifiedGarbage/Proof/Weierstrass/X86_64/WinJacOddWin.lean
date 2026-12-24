@@ -1,6 +1,6 @@
 module
 
-import VerifiedGarbage.Proof.Weierstrass.PointContract
+import VerifiedGarbage.Impl.Weierstrass.Layout.Point
 import VerifiedGarbage.Proof.Weierstrass.X86_64.ForwardField
 import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJacEntry
 public import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJacBuild
@@ -22,7 +22,6 @@ public import VerifiedGarbage.Proof.Weierstrass.PrimeOrder
 public import VerifiedGarbage.Impl.Weierstrass.X86_64.CachedJac
 import VerifiedGarbage.Proof.Framework.GetElem
 import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJacDbls
-import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJacIter
 public import VerifiedGarbage.Proof.Weierstrass.Layout
 import VerifiedGarbage.Proof.Weierstrass.JacMadd
 public import VerifiedGarbage.Proof.Weierstrass.Jac

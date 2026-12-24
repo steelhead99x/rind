@@ -312,22 +312,10 @@ theorem id_ed25519_spec : high.asn1.oid.id_ed25519 ⦃ o => o = ed25519Oid ⦄ :
   unfold high.asn1.oid.id_ed25519
   exact oid_const_spec _ _ _ _ (by decide) (by decide) (by simp)
 
-def ed448Oid : high.asn1.ObjectId := mkOid [0x2b#u8, 0x65#u8, 0x71#u8]
-
-theorem id_ed448_spec : high.asn1.oid.id_ed448 ⦃ o => o = ed448Oid ⦄ := by
-  unfold high.asn1.oid.id_ed448
-  exact oid_const_spec _ _ _ _ (by decide) (by decide) (by simp)
-
 def x25519Oid : high.asn1.ObjectId := mkOid [0x2b#u8, 0x65#u8, 0x6e#u8]
 
 theorem id_X25519_spec : high.asn1.oid.id_X25519 ⦃ o => o = x25519Oid ⦄ := by
   unfold high.asn1.oid.id_X25519
-  exact oid_const_spec _ _ _ _ (by decide) (by decide) (by simp)
-
-def x448Oid : high.asn1.ObjectId := mkOid [0x2b#u8, 0x65#u8, 0x6f#u8]
-
-theorem id_X448_spec : high.asn1.oid.id_X448 ⦃ o => o = x448Oid ⦄ := by
-  unfold high.asn1.oid.id_X448
   exact oid_const_spec _ _ _ _ (by decide) (by decide) (by simp)
 
 def ecDHOid : high.asn1.ObjectId := mkOid [0x2b#u8, 0x81#u8, 0x04#u8, 0x01#u8, 0x0c#u8]

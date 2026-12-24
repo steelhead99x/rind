@@ -126,7 +126,7 @@ structure TableRead (i : Instr) where
   name : String
   words : List (BitVec 64)
   edge : ∀ [Kraken.Labels] {base p s t}, exec i s = some t → TableAt s.vg name words →
-    Edge base p ast s ((addrs i s).map fun off => .addr (off + s.vg.syms name)) t p.upper
+    Edge base p ast s ((leaks i s).map fun off => .addr (off + s.vg.syms name)) t p.upper
 
 def TableForm.translate {name i plain} (form : TableForm name i plain) :
     Option (TableRead (.vg i)) :=
@@ -137,7 +137,9 @@ def TableForm.translate {name i plain} (form : TableForm name i plain) :
       obtain ⟨g, hg, rfl⟩ := e
       obtain ⟨step, trace⟩ := form.stepOf hg image
       have e' : exec (.vg plain) s = some { s with vg := g } := by simp [exec, step]
-      simpa only [addrs, trace, List.map_map, Function.comp_def] using
+      have quiet : leaks (.vg plain) s = VG.X86_64.addrs plain s.vg := by cases form <;> rfl
+      have offsets : leaks (.vg i) s = VG.X86_64.addrs i s.vg := by cases form <;> rfl
+      simpa only [quiet, offsets, trace, List.map_map, Function.comp_def] using
         (Edge.straight (base := base) (p := p) j.property e')⟩
 
 /-- Table reads require a memory image at each step, unlike ordinary loads. -/

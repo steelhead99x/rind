@@ -19,7 +19,6 @@ argon2 = { version = "0.6", default-features = false, features = ["alloc", "zero
 aws-lc-rs = { version = "1.19", features = ["non-fips"], default-features = false }
 chacha20poly1305 = "0.11"
 ed25519-dalek = { version = "3", features = ["alloc", "pkcs8", "rand_core"] }
-ed448-goldilocks = { workspace = true }
 fips205 = "0.5"
 getrandom = { version = "0.4", features = ["sys_rng"] }
 hkdf = "0.13"
@@ -88,10 +87,6 @@ __bench_openssl = []
 
 [[bench]]
 name = "argon2"
-harness = false
-
-[[bench]]
-name = "x448"
 harness = false
 
 [[bench]]
@@ -176,10 +171,6 @@ harness = false
 
 [[bench]]
 name = "ed25519"
-harness = false
-
-[[bench]]
-name = "ed448"
 harness = false
 
 [[bench]]

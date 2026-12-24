@@ -16,7 +16,6 @@ public import VerifiedGarbage.Proof.EcKey.X86_64.P384.Verified
 import VerifiedGarbage.Proof.Framework.LitShare
 public import VerifiedGarbage.Proof.EcKey.X86_64.Main
 import VerifiedGarbage.Proof.EcKey.X86_64.P384.Lit
-import VerifiedGarbage.Proof.Ecdsa.X86_64.P384.LitAvx2
 import VerifiedGarbage.Proof.Weierstrass.X86_64.FieldErase
 meta import VerifiedGarbage.Proof.Ecdsa.X86_64.P384.VerifiedAdx
 meta import VerifiedGarbage.Proof.Weierstrass.X86_64.CodeErase
@@ -28,7 +27,6 @@ meta import VerifiedGarbage.Impl.EcKey.P384.X86_64.Avx2
 meta import VerifiedGarbage.Proof.Framework.LitShare
 meta import VerifiedGarbage.Proof.EcKey.X86_64.Main
 meta import VerifiedGarbage.Proof.EcKey.X86_64.P384.Lit
-meta import VerifiedGarbage.Proof.Ecdsa.X86_64.P384.LitAvx2
 meta import VerifiedGarbage.Proof.Weierstrass.X86_64.FieldErase
 
 /-!

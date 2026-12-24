@@ -1,5 +1,5 @@
-name: Install cargo-nextest
-description: Install the pinned cargo-nextest release, as a checksum-verified prebuilt.
+name: Install nextest
+description: Install the dev shell's cargo-nextest version as a checksum-verified prebuilt, for jobs outside the dev shell.
 
 runs:
   using: composite

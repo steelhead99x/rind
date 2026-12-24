@@ -4,43 +4,42 @@ public import Rind.X86_64.Generated.VgHmac
 public import Rind.X86_64.Hmac
 public import Rind.X86_64.Sha512
 public import Rind.VgPbkdf2
+public import Rind.CallDescProof
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
-/- The Rust dispatch, argument layout and return conversion at the FFI boundary.
+/- The two raw calls. Aeneas translates the dispatch around them, and
+`admin/prove` fails unless this quote is still that Rust.
 
 ```rust
-type State = [u8; 192];
+type State = [[u64; 8]; 3];
 
-type Init = unsafe extern "sysv64" fn(*mut State, *mut State, *const u8, usize);
-
-pub(crate) fn sha384(key: &[u8]) -> Option<([u64; 8], [u64; 8])> {
-    let proof = HaveFp16ForVgHmac::check()?;
-    Some(run(proof, vg_hmac_sha384_init_avx512, key))
-}
-
-pub(crate) fn sha512(key: &[u8]) -> Option<([u64; 8], [u64; 8])> {
-    let proof = HaveFp16ForVgHmac::check()?;
-    Some(run(proof, vg_hmac_sha512_init_avx512, key))
-}
-
-fn run(_: HaveFp16ForVgHmac, init: Init, key: &[u8]) -> ([u64; 8], [u64; 8]) {
-    let (mut inner, mut outer) = ([0u8; 192], [0u8; 192]);
-    // SAFETY: `inner`, `outer`, and `key` are distinct Rust objects, valid
-    // for the sizes given, so none overlaps another, the stack, or the end of
-    // the address space. The token proves the CPU has the features of both
-    // routines, which have the same ones.
-    unsafe { init(&mut inner, &mut outer, key.as_ptr(), key.len()) };
-    (hash_value(&inner), hash_value(&outer))
-}
-
-fn hash_value(state: &State) -> [u64; 8] {
-    let mut h = [0u64; 8];
-    let (words, _) = state.as_chunks::<8>();
-    for (word, bytes) in h.iter_mut().zip(words) {
-        *word = u64::from_le_bytes(*bytes);
+fn init384(_: HaveFp16ForVgHmac, inner: &mut State, outer: &mut State, key: &[u8]) {
+    // SAFETY: `inner` and `outer` are 192 readable and writable bytes and
+    // `key` `key.len()` readable ones. They are distinct Rust objects, so
+    // none overlaps another, the stack, or the end of the address space. The
+    // token proves the CPU has the routine's features.
+    unsafe {
+        vg_hmac_sha384_init_avx512(
+            ptr::from_mut(inner).cast(),
+            ptr::from_mut(outer).cast(),
+            key.as_ptr(),
+            key.len(),
+        );
     }
-    h
+}
+
+fn init512(_: HaveFp16ForVgHmac, inner: &mut State, outer: &mut State, key: &[u8]) {
+    // SAFETY: as in `init384`, whose routine takes the same arguments and
+    // features.
+    unsafe {
+        vg_hmac_sha512_init_avx512(
+            ptr::from_mut(inner).cast(),
+            ptr::from_mut(outer).cast(),
+            key.as_ptr(),
+            key.len(),
+        );
+    }
 }
 
 ```
@@ -52,9 +51,26 @@ namespace rind.x86_64
 abbrev vgPad (vgh : List Byte → List Byte) (key : List Byte) (pad : Byte) : List Byte :=
   VG.Spec.Hmac.xorPad (VG.Spec.Hmac.blockKey ⟨128, vgh⟩ key) pad
 
-private theorem hashValue_eq (m : VG.Mem) (p : VG.Addr) :
-    (low.x86_64.hmac_vg.hashValue m p).val.map (·.bv) = (VG.Spec.Sha512.stateAt m p).toList := by
-  simp [low.x86_64.hmac_vg.hashValue, Std.Array.from_val, VG.Spec.Sha512.stateAt, Vector.ofFn]
+/-- A state's first row is the hash value VG reads from the state's memory. -/
+private theorem first_row (s : HmacState) : ∃ h, Array.index_usize s 0#usize = ok h ∧
+    ∀ {m p}, memoryBytes m p 192 = abi.bytes s →
+      h.val.map (·.bv) = (VG.Spec.Sha512.stateAt m p).toList := by
+  obtain ⟨h, rows, hr⟩ := List.exists_cons_of_length_eq_add_one (n := 2) s.property
+  refine ⟨h, by simp [Array.index_usize, hr], fun {m p} hs => ?_⟩
+  have words : memoryBytes m p 192 = (h.val ++ rows.flatMap (·.val)).flatMap abi.bytes := by
+    rw [hs, List.flatMap_append, List.flatMap_assoc]
+    change s.val.flatMap _ = _
+    rw [hr]
+    rfl
+  have len : h.val.length = 8 := h.property
+  apply List.ext_getElem (by simp [VG.Spec.Sha512.stateAt])
+  intro i hi _
+  rw [List.length_map] at hi
+  have := abi.read_words words i (by rw [List.length_append]; omega)
+  rw [List.getElem_append_left hi] at this
+  simp only [List.getElem_map, VG.Spec.Sha512.stateAt, Vector.getElem_toList, Vector.getElem_ofFn]
+  rw [← this]
+  exact (BitVec.setWidth_eq _).symm
 
 /-- Hash values that have absorbed the one block `K₀ ⊕ ipad` and the one block
 `K₀ ⊕ opad`, for the block `K₀` of `key` under the hash `H`. -/
@@ -138,33 +154,53 @@ and the ABI rule for each call. -/
 theorem hmac_vg_spec (run384 : vg_hmac_sha384_init_avx512_exec)
     (run512 : vg_hmac_sha512_init_avx512_exec) : RunsHmacVg where
   sha384 key hk := by
-    unfold low.x86_64.hmac_vg.sha384 low.x86_64.hmac_vg.run
-    split
-    · rename_i cpu
-      apply WP.spec_bind (vg_hmac_sha384_init_avx512_ffi run384 key
-        (sysv_x86_64_call.vghmac (.sha384 cpu key hk)))
-      rintro states ⟨k, m, n, hb, post⟩
-      simp only [WP.spec_ok, Option.some.injEq, Prod.mk.injEq]
+    unfold low.x86_64.hmac_vg.sha384
+    simp only [low.x86_64.cpu.HaveFp16ForVgHmac.check, bind_ok]
+    cases hmacVgCpu with
+    | none =>
+      simp [core.option.Option.Insts.CoreOpsTry_traitTry.branch,
+        core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual, WP.spec_ok]
+    | some token =>
+      simp only [core.option.Option.Insts.CoreOpsTry_traitTry.branch, bind_ok]
+      apply WP.spec_bind (vg_hmac_sha384_init_avx512_ffi run384
+        (sysv_x86_64_call.vghmac (.sha384 token _ _ key hk)))
+      rintro ⟨si, so⟩ ⟨i, o, k, m, m', n, hb, hi, ho, post⟩
+      obtain ⟨vi, ri, fi⟩ := first_row si
+      obtain ⟨vo, ro, fo⟩ := first_row so
+      change (do
+        let a ← Array.index_usize si 0#usize
+        let b ← Array.index_usize so 0#usize
+        ok (some (a, b))) ⦃ _ ⦄
+      rw [ri, bind_ok, ro, bind_ok, WP.spec_ok]
       rintro _ _ ⟨rfl, rfl⟩
       unfold vg_hmac_sha384_init_avx512_post VG.Spec.Hmac.initPost at post
       rw [hb] at post
       exact padValues_of_vg sha384Iv VG.Spec.Sha512.H0_384 rfl VG.Spec.Sha512.sha384 sha384Bytes _
-        (vg_sha384_bytes _) _ _ (by rw [hashValue_eq, post.1.1]; rfl) (by rw [hashValue_eq, post.2.1]; rfl)
-    · simp [WP.spec_ok]
+        (vg_sha384_bytes _) _ _ (by rw [fi hi, post.1.1]; rfl) (by rw [fo ho, post.2.1]; rfl)
   sha512 key hk := by
-    unfold low.x86_64.hmac_vg.sha512 low.x86_64.hmac_vg.run
-    split
-    · rename_i cpu
-      apply WP.spec_bind (vg_hmac_sha512_init_avx512_ffi run512 key
-        (sysv_x86_64_call.vghmac (.sha512 cpu key hk)))
-      rintro states ⟨k, m, n, hb, post⟩
-      simp only [WP.spec_ok, Option.some.injEq, Prod.mk.injEq]
+    unfold low.x86_64.hmac_vg.sha512
+    simp only [low.x86_64.cpu.HaveFp16ForVgHmac.check, bind_ok]
+    cases hmacVgCpu with
+    | none =>
+      simp [core.option.Option.Insts.CoreOpsTry_traitTry.branch,
+        core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual, WP.spec_ok]
+    | some token =>
+      simp only [core.option.Option.Insts.CoreOpsTry_traitTry.branch, bind_ok]
+      apply WP.spec_bind (vg_hmac_sha512_init_avx512_ffi run512
+        (sysv_x86_64_call.vghmac (.sha512 token _ _ key hk)))
+      rintro ⟨si, so⟩ ⟨i, o, k, m, m', n, hb, hi, ho, post⟩
+      obtain ⟨vi, ri, fi⟩ := first_row si
+      obtain ⟨vo, ro, fo⟩ := first_row so
+      change (do
+        let a ← Array.index_usize si 0#usize
+        let b ← Array.index_usize so 0#usize
+        ok (some (a, b))) ⦃ _ ⦄
+      rw [ri, bind_ok, ro, bind_ok, WP.spec_ok]
       rintro _ _ ⟨rfl, rfl⟩
       unfold vg_hmac_sha512_init_avx512_post VG.Spec.Hmac.initPost at post
       rw [hb] at post
       exact padValues_of_vg sha512Iv VG.Spec.Sha512.H0_512 rfl VG.Spec.Sha512.sha512 sha512Bytes _
-        (vg_sha512_bytes _) _ _ (by rw [hashValue_eq, post.1.1]; rfl) (by rw [hashValue_eq, post.2.1]; rfl)
-    · simp [WP.spec_ok]
+        (vg_sha512_bytes _) _ _ (by rw [fi hi, post.1.1]; rfl) (by rw [fo ho, post.2.1]; rfl)
 
 /-- States with both pads' hash values, each after one block, key HMAC. -/
 theorem hmacKeyed_of_pads {Self C : Type} (iv : List U64) (H : List Byte → List Byte)

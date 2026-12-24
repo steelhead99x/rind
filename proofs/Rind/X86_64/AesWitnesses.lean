@@ -23,36 +23,35 @@ private abbrev keyWords := seqNat8ToSeqNat32LE keyBytes
 
 -- Use the FIPS round keys directly. Cipher witnesses need no assumptions
 -- about the CPU or the certificates used by the key constructor.
-private theorem compactKey :
+private theorem nohwKey :
     ∃ k, low.x86_64.aes_nohw.KeyIs .AES_128 keyWords k := by
-  let keys := List.ofFn fun i : Fin 15 => Array.repeat 1#usize (roundKey .AES_128 keyWords i.val)
-  refine ⟨{ rd_key := .from keys (by simp [keys]), rounds := 10#usize }, rfl, ?_⟩
-  intro q hq
-  change q ≤ 10 at hq
-  have h : q < keys.length := by simp [keys]; omega
+  let words := List.ofFn fun i : Fin 60 => (⟨keyWord .AES_128 keyWords i.val⟩ : U32)
+  refine ⟨{ words := .from words (by simp [words]), rounds := 10#usize }, rfl, ?_⟩
+  intro i hi
+  change i < 44 at hi
+  have h : i < words.length := by simp [words]; omega
   simp only [Array.from_val]
-  rw [getElem!_pos keys q h]
-  unfold keys
+  rw [getElem!_pos words i h]
+  unfold words
   rw [List.getElem_ofFn]
-  rfl
 
 theorem nohwNew : hypotheses_of% low.x86_64.aes_nohw.new_spec :=
   ⟨.AES_128, aesBytes, by decide, trivial⟩
 
 theorem nohwEncrypt : hypotheses_of% low.x86_64.aes_nohw.KeyIs.encrypt := by
-  obtain ⟨k, hk⟩ := compactKey
+  obtain ⟨k, hk⟩ := nohwKey
   exact ⟨.AES_128, keyWords, k, hk, block, trivial⟩
 
 theorem nohwDecrypt : hypotheses_of% low.x86_64.aes_nohw.KeyIs.decrypt := nohwEncrypt
 
 theorem nohwCbcEncrypt : hypotheses_of% low.x86_64.aes_nohw.KeyIs.cbc_encrypt := by
-  obtain ⟨k, hk⟩ := compactKey
+  obtain ⟨k, hk⟩ := nohwKey
   exact ⟨.AES_128, keyBytes, k, hk, block, blocks, trivial⟩
 
 theorem nohwCbcDecrypt : hypotheses_of% low.x86_64.aes_nohw.KeyIs.cbc_decrypt := nohwCbcEncrypt
 
 theorem nohwCtr : hypotheses_of% nohw_ctr_apply_spec := by
-  obtain ⟨k, hk⟩ := compactKey
+  obtain ⟨k, hk⟩ := nohwKey
   exact ⟨.AES_128, keyBytes, k, hk, Array.repeat 12#usize 0#u8, 0#u32, aesBytes, by decide, trivial⟩
 
 theorem gcmMulWide : hypotheses_of% gcm_mul64_wide_spec := ⟨1#u64, 1#u64, trivial⟩
@@ -70,7 +69,7 @@ theorem integerGhash : hypotheses_of% integer.ghash_spec := by
 -- Construct the table for AES of the zero block. Only the integer fold's
 -- certificates are needed to supply the hash contract.
 theorem composedTagged : hypotheses_of% composed_tagged_from := by
-  obtain ⟨k, hk⟩ := compactKey
+  obtain ⟨k, hk⟩ := nohwKey
   let h := reverseBytesQuad32 (aesEncrypt .AES_128 keyWords (mkfour 0 0 0 0))
   obtain ⟨t, ht⟩ := integerTableFor h
   exact ⟨true, .AES_128, keyWords, .Nohw k, .Nohw t, .sse2 hk,
@@ -78,7 +77,7 @@ theorem composedTagged : hypotheses_of% composed_tagged_from := by
     mkfour 0 0 0 0, block, by decide, aesBytes, aesBytes, by decide, by decide, trivial⟩
 
 private theorem modeKey : ∃ k, AesIs .AES_128 keyBytes k := by
-  obtain ⟨k, hk⟩ := compactKey
+  obtain ⟨k, hk⟩ := nohwKey
   exact ⟨.Nohw k, by decide, .inl ⟨k, rfl, hk⟩⟩
 
 theorem aesNew (h : RunsAes) : hypotheses_of% aes_new :=
@@ -111,7 +110,7 @@ theorem aesCbcDecNew (h : RunsAes) : hypotheses_of% aes_cbc_decrypting_key_new_s
   aesCbcNew h
 
 private theorem modeDecKey : ∃ k, AesDecIs .AES_128 keyBytes k := by
-  obtain ⟨k, hk⟩ := compactKey
+  obtain ⟨k, hk⟩ := nohwKey
   exact ⟨.Nohw k, by decide, .inl ⟨k, rfl, hk⟩⟩
 
 theorem aesCtr :

@@ -1,0 +1,9 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+namespace X86.Insn
+
+inductive Sign | unsigned | signed
+
+inductive ShiftOp | shl | shr | sar | rol | ror
+
+end X86.Insn

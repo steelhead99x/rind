@@ -34,7 +34,7 @@ log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 start=$SECONDS
 # Kani cannot check assembly. Use the same portable build as sh/miri.sh.
-RUSTFLAGS=$(grep -v '^#' sh/portable-rustflags)
+RUSTFLAGS=$(<sh/portable.rustflags)
 export RUSTFLAGS
 
 if [[ "$mode" == compile-only ]]; then

@@ -1,6 +1,7 @@
 module
 public import Rind.Portable.Funs
 public import Rind.Bytes
+public import Rind.Slice
 @[expose] public section
 open Aeneas Aeneas.Std Result
 
@@ -210,8 +211,8 @@ theorem ct_equal_word_spec (h : low.entry.Entry.assert_held = ok ()) (x y : Slic
       intro r hr
       rw [hr, ← hl, Nat.min_self, List.take_of_length_le (by simp [Slice.length]),
         List.take_of_length_le (by simp [Slice.length, hl])]
-    step as ⟨r⟩
-    step as ⟨r1⟩
+    step with rind.spec.try_from_shared_spec 16#usize x as ⟨r⟩
+    step with rind.spec.try_from_shared_spec 16#usize y as ⟨r1⟩
     split
     · rename_i a1 ha1
       split

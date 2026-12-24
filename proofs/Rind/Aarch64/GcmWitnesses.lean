@@ -21,7 +21,7 @@ private abbrev kw := seqNat8ToSeqNat32LE key
 private abbrev hashBlock := aesEncrypt .AES_128 kw (mkfour 0 0 0 0)
 private abbrev zeroBlock := Array.repeat 16#usize 0#u8
 
-/-- The PMULL-only lemmas need a hardware token. -/
+/-- Building a PMULL table takes the hardware token and the SHA3 check. -/
 def GcmHardware : Prop := RunsAesHw ∧ ∃ o, low.aarch64.cpu.HaveSha3.check = ok o
 
 /-- General setup accepts either result of the crypto extension check. -/
@@ -29,22 +29,17 @@ def GcmChecks : Prop := RunsAes ∧ ∃ o, low.aarch64.cpu.HaveSha3.check = ok o
 
 theorem GcmChecks.runs (h : GcmChecks) : RunsAesGcm := ⟨h.1, fun _ _ => h.2⟩
 
-private theorem prepared (h : GcmHardware) :
+/-- The table is written out, so these witnesses assume no assembly call. -/
+private theorem prepared (h : RunsAesHw) :
     ∃ hk t, HwKeyIs .AES_128 kw hk ∧ pmull.TableFor (polyLE hashBlock) t := by
-  obtain ⟨_, k, _, hk⟩ := WP.spec_exists (expand_key128_spec h.1 data rfl)
-  obtain ⟨⟨_, tok, ht⟩, o, ho⟩ := h
-  obtain ⟨t, _, hf, _⟩ := pmull.ghash_table_new_spec
-    (core.num.U128.from_be_bytes (storeBytes hashBlock)) tok ht o ho
-  rw [long.from_be_eq, load_store] at hf
-  exact ⟨.Aes128 k, t, ⟨rfl, hk⟩, hf⟩
+  obtain ⟨_, k, _, hk⟩ := WP.spec_exists (expand_key128_spec h data rfl)
+  obtain ⟨_, tok, _⟩ := h
+  obtain ⟨t, ht⟩ := pmull.table_exists (reverseBytesQuad32 hashBlock) tok
+  exact ⟨.Aes128 k, t, ⟨rfl, hk⟩, ht⟩
 
 theorem ghashTable (h : GcmHardware) : hypotheses_of% pmull.ghash_table_new_spec := by
   obtain ⟨⟨_, tok, ht⟩, o, ho⟩ := h
   exact ⟨0#u128, tok, ht, o, ho, trivial⟩
-
-theorem ghashAdd (h : GcmHardware) : hypotheses_of% pmull.ghash_add_spec := by
-  obtain ⟨_, t, -, ht⟩ := prepared h
-  exact ⟨_, small_toPoly _, t, ht, 0, data, trivial⟩
 
 theorem gcmCounterBlock : hypotheses_of% counter_block_eq :=
   ⟨0, Array.repeat 12#usize 0#u8, trivial⟩
@@ -62,21 +57,25 @@ private theorem neonPrepared : ∃ k t, vpaes.KeyIs .AES_128 kw k ∧
   obtain ⟨t, ht⟩ := neonTable
   exact ⟨k, t, hk, ht⟩
 
+theorem ghashAdd : hypotheses_of% add_dispatch := by
+  obtain ⟨t, ht⟩ := neonTable
+  exact ⟨_, .Neon t, ⟨_, rfl, ht⟩, zeroBlock, data, by decide, trivial⟩
+
 theorem initialCounter : hypotheses_of% initial_counter_spec := by
   obtain ⟨t, ht⟩ := neonTable
   exact ⟨hashBlock, .Neon t, ⟨_, rfl, ht⟩, data, by decide, trivial⟩
 
 private theorem zeroCounter : loadBytes zeroBlock.val = reverseBytesQuad32 (mkfour 0 0 0 0) := by decide
 
-theorem taggedFromShort (h : GcmHardware) : hypotheses_of% tagged_from_short_spec := by
+theorem taggedFromShort (h : RunsAesHw) : hypotheses_of% tagged_from_short_spec := by
   obtain ⟨hk, t, hh, ht⟩ := prepared h
   exact ⟨true, hk, .AES_128, kw, hh, t, ht, _, zeroBlock, zeroCounter, data, data, by decide, trivial⟩
 
-theorem taggedSealShort (h : GcmHardware) : hypotheses_of% tagged_seal_short_spec := by
+theorem taggedSealShort (h : RunsAesHw) : hypotheses_of% tagged_seal_short_spec := by
   obtain ⟨hk, t, hh, ht⟩ := prepared h
   exact ⟨hk, .AES_128, kw, hh, t, ht, Array.repeat 12#usize 0#u8, data, data, by decide, trivial⟩
 
-theorem taggedOpenShort (h : GcmHardware) : hypotheses_of% tagged_open_short_spec := by
+theorem taggedOpenShort (h : RunsAesHw) : hypotheses_of% tagged_open_short_spec := by
   obtain ⟨hk, t, hh, ht⟩ := prepared h
   exact ⟨hk, .AES_128, kw, hh, t, ht, Array.repeat 12#usize 0#u8, data, data, by decide, trivial⟩
 
@@ -91,8 +90,8 @@ theorem taggedSeal : hypotheses_of% long.tagged_seal_spec := by
 
 theorem composedGcm : hypotheses_of% composed.composed_spec := by
   obtain ⟨k, t, hk, ht⟩ := neonPrepared
-  exact ⟨true, .Vpaes k, .AES_128, kw, .inr ⟨k, rfl, hk⟩, _, small_toPoly _,
-    .Neon t, ⟨_, rfl, ht⟩, 0, _, zeroBlock, zeroCounter, data, trivial⟩
+  exact ⟨true, .Vpaes k, .AES_128, kw, .inr ⟨k, rfl, hk⟩, _,
+    .Neon t, ⟨_, rfl, ht⟩, zeroBlock, _, zeroBlock, zeroCounter, data, trivial⟩
 
 private theorem maxBuffer : 32 ≤ Usize.max := by
   rcases Usize.bounds_eq with h | h <;> simp [h, U32.max_eq, U64.max_eq]
@@ -134,8 +133,8 @@ private theorem extendTag (ct tag : Slice U8) (hlen : ct.length = data.length) (
 theorem aesGcmAppend (h : GcmChecks) : hypotheses_of% aes_gcm_seal_append_tag := by
   obtain ⟨k, hk⟩ := keyReady h
   refine ⟨h.1.1, .AES_128, key, k, hk, nonce, data, alloc.vec.Vec U8, VecAsMut, VecExtend,
-    buffer, data, fun s => ⟨s⟩, vec_as_mut buffer, fun _ => True, fun _ => trivial, ?_, trivial⟩
-  intro ct tag _ hlen _
+    buffer, data, fun s => ⟨s⟩, vec_as_mut buffer, fun _ _ _ => True, ?_, trivial⟩
+  intro ct tag hlen
   exact extendTag ct tag.to_slice hlen (by simp [Slice.length])
 
 theorem aesGcmOpenTag (h : GcmChecks) (held : low.entry.Entry.assert_held = ok ()) :

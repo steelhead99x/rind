@@ -21,6 +21,8 @@ inductive Layout (im : Image) : Prog isa → Addr → Addr → Prop
       Layout im (.ite (.vg (.nonzero .x reg)) (.loop c (.vg (.nonzero .x reg))) (.block [])) p q
   | enterNe {c p q} : Linked.Test im (.flags .ne) p q → Layout im c q p →
       Layout im (.ite (.flags .eq) (.block []) (.loop c (.flags .ne))) p (p+4)
+  | exitEq {c p q} : Linked.Test im (.flags .eq) p q → Layout im c (p+4) p →
+      Layout im (.ite (.flags .eq) (.block []) (.loop c (.flags .ne))) p q
   | jump {c p q r} : Linked.Edge im p q → Layout im c q r → Layout im c p r
   | exit {c p q r} : Layout im c p q → Linked.Edge im q r → Layout im c p r
   | call {name c p q r off} : -2^25 ≤ off ∧ off < 2^25 →
@@ -70,6 +72,19 @@ theorem Layout.lifts (h : Layout im c p r) (ok : supportedCode c) : Lifts im c p
       cases taken <;> exact step
     exact .branch route ((Placed.nil _).lifts (supported ok.1))
       ((ih ok.2).loop (.direct fetch take test.dest))
+  | @exitEq c p q test _ ih =>
+    -- The entry and latch share one B.EQ, as for `exitZero`.
+    simp only [supportedCode, Bool.and_eq_true] at ok
+    obtain ⟨_, fetch, take⟩ := test.step
+    have route : Routes im (.flags .ne) p (p+4) q := by
+      intro s a taken rel eval pc
+      have eq : isa.eval (.flags .eq) s = some (!taken) := by
+        change some s.vg.zf = some (!taken)
+        rw [← Option.some.inj (show some (!s.vg.zf) = some taken from eval), Bool.not_not]
+      have step := Routes.direct fetch take test.dest s a _ rel eq pc
+      cases taken <;> exact step
+    exact .branch (.direct fetch take test.dest) ((Placed.nil _).lifts (supported ok.1))
+      ((ih ok.2).loop route)
   | jump edge _ body =>
     obtain ⟨_, fetch, take⟩ := edge.step
     exact .jump fetch take (by rw [edge.dest]; exact body ok)

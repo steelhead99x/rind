@@ -87,7 +87,7 @@ theorem finish_initial_spec (h : RunsSha512) (iv : List U64) (st : mid.sha2.Sha5
 theorem sha512_digest' (h : RunsSha512) (data : Slice U8) /- armv7: (h32 : data.length < 2 ^ 32) -/ :
     high.digest.digest .SHA512 data ⦃ d =>
       high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d ⦃ b => b.val = sha512 data.val ⦄ ⦄ := by
-  unfold high.digest.digest high.digest.Algorithm.hash high.hash.Hash.hash.default
+  unfold high.digest.digest high.digest.Algorithm.hash
   simp only [high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.initial,
     high.hash.Sha512State.Insts.RindHighHashHashStateSha512Context.finish_with,
     high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.ALGORITHM, high.digest.SHA512]
@@ -106,7 +106,7 @@ theorem sha512_digest' (h : RunsSha512) (data : Slice U8) /- armv7: (h32 : data.
 theorem sha384_digest' (h : RunsSha512) (data : Slice U8) /- armv7: (h32 : data.length < 2 ^ 32) -/ :
     high.digest.digest .SHA384 data ⦃ d =>
       high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d ⦃ b => b.val = sha384 data.val ⦄ ⦄ := by
-  unfold high.digest.digest high.digest.Algorithm.hash high.hash.Hash.hash.default
+  unfold high.digest.digest high.digest.Algorithm.hash
   simp only [high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.initial,
     high.hash.Sha384State.Insts.RindHighHashHashStateSha384Context.finish_with,
     high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.ALGORITHM, high.digest.SHA384]

@@ -42,7 +42,6 @@
    "x-wing": "0.1.1",
    "ed25519-dalek": "3.0.0",
    "x25519-dalek": "3.0.0",
-   "ed448-goldilocks": "0.9.0",
    "hpke": "0.15.2",
    "argon2": "0.6.0",
    "slh-dsa": "0.2.0"
@@ -878,24 +877,6 @@
    "library": "verified-garbage",
    "id": "x25519-ecdh/verified-garbage",
    "ns": 30041.0
-  },
-  {
-   "operation": "x448-ecdh/{lib}",
-   "library": "openssl",
-   "id": "x448-ecdh/openssl",
-   "ns": 288390.0
-  },
-  {
-   "operation": "x448-ecdh/{lib}",
-   "library": "rind",
-   "id": "x448-ecdh/rind",
-   "ns": 269940.0
-  },
-  {
-   "operation": "x448-ecdh/{lib}",
-   "library": "rustcrypto",
-   "id": "x448-ecdh/rustcrypto",
-   "ns": 325130.0
   },
   {
    "operation": "p256-ecdh/{lib}",

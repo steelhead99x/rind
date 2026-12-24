@@ -38,8 +38,7 @@ private theorem compose {c : Prog isa} {start : Taint} {Pre : State → Prop}
     (wp : ∀ s, Pre s → WP isa c s (fun _ => True))
     (ct : ConstantTime isa (fun _ => True) (Agree [] start) c)
     (ok : supportedCode c && callFree c)
-    (place : ∀ {im p}, LoadedCode im (inlineObject c) p →
-      ∃ ws, Rind.AArch64.layout c 0 = some (ws, []) ∧ Layout im c p (wordPc p ws.length)) :
+    (place : InlinePlaced c) :
     Contract c start Pre := by
   intro im s u a b loaded pc hs hu pub rel rel' sym sym'
   obtain ⟨t, s', e, _⟩ := wp s hs
@@ -52,21 +51,11 @@ private theorem compose {c : Prog isa} {start : Taint} {Pre : State → Prop}
     (lay.lifted ok.1 ok.2).constant ct trivial trivial pub e f rel rel' sym sym' rfl pc
   exact ⟨_, _, _, ws, _, _, _, _, e, f, enc, left.run, right.run, rx, ry, px, py.trans px.symm, tx, ty⟩
 
-def fits (c : Prog isa) : Bool :=
-  match Rind.AArch64.layout c 0 with
-  | some (ws, []) => decide (placeAt (inlineObject c) c 0 = some ws.length)
-  | _ => false
-
 private theorem standard {c : Prog isa} {start : Taint} {Pre : State → Prop}
     (wp : ∀ s, Pre s → WP isa c s (fun _ => True))
     (ct : ConstantTime isa (fun _ => True) (Agree [] start) c)
-    (ok : supportedCode c && callFree c) (checked : fits c) : Contract c start Pre := by
-  apply compose wp ct ok
-  intro im p h
-  unfold fits at checked
-  split at checked
-  · next ws obj => exact ⟨ws, obj, h.place (of_decide_eq_true checked)⟩
-  · contradiction
+    (ok : supportedCode c && callFree c) (checked : placedInline c) : Contract c start Pre :=
+  compose wp ct ok (inlinePlaced checked)
 
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000

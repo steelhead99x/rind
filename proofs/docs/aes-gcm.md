@@ -23,7 +23,8 @@ to armv7 without the `Vec<u8>` specialization.
   `gcm_encrypt_LE` of the key, nonce, message, and AAD;
 - `aes_gcm_seal_append_tag`: the same, refusal included, for a seal that
   appends the tag to any buffer: the ciphertext lands in the view its `as_mut` gives, and the call
-  returns what its `extend` makes of that, handed the tag; and
+  returns what its `extend` makes of that, handed the tag, given only what
+  `extend` does with any bytes that long; and
   `aes_gcm_seal_append_tag_vec`: a `Vec<u8>` with room for the tag becomes
   the ciphertext followed by the tag, through `Rind/Core.lean`'s models of
   std's impls, which view the whole vector and append the tag as
@@ -93,26 +94,22 @@ of the crypto extension check, for the AAD below 2^61 bytes and the message leng
 API takes (up to 2^36 - 32 bytes), with AES-128, AES-192, and AES-256 keys.
 `tagged_from` and `tagged` below it are proven at every length below 2^61
 bytes with the same keys. Its GHASH key setup and hashing are proven at every
-length. `Rind/Aarch64/GhashPmull.lean` proves
-that `GhashTable::new` builds the PMULL table of H to H^8, each shifted as
-Vale's `shift_key_1` does (`ghash_table_new_spec`), and that `Ghash::add` on
-it is the Horner rule on the padded blocks, Vale's `ghash_LE`
-(`ghash_add_spec`): its `mul!` is the x86 Karatsuba step with the key's
-halves stored swapped, its `reduce!` the same reduction, and its eight-block
-loop the same sum of descending powers, the target-independent lemmas shared
-in `Rind/GhashSpec.lean`. Aeneas translates `Ghash::add`'s PMULL loops and
-multiplications; `Rind/Aarch64/AesGcmModel.lean` models by hand what it
-cannot translate, the NEON transmutes and the one-pass short path with its
-`Aggregate`, quoting the Rust. Aeneas translates `neon_add` around aws-lc's
-NEON table, which `Rind/Aarch64/GhashDispatch.lean` proves through its
-AAPCS64 binding. `Rind/Aarch64/AesGcmShort.lean` proves that `short` is Vale's
-`gctr_encrypt_LE` from the block after the counter block, and its tag GCTR
-from the counter block on `gcm_hash` of the AAD and the ciphertext
-(`short_spec`): its counter blocks are `inc32` of the counter block, its
-rounds FIPS 197's, `load` and `store` move a partial block's bytes, `KEEP`
-masks the keystream past a short ciphertext chunk before it is hashed, and
-`Aggregate` is the Horner rule, each group of up to eight blocks multiplied by
-descending powers of H and reduced once. `Rind/Aarch64/AesGcm.lean` proves
+length. Aeneas translates `GhashTable::new` and `Ghash::add` around two
+assembly GHASHes, rind's on PMULL and aws-lc's on NEON, each of which
+builds its table and hashes whole blocks. `Rind/Aarch64/GhashPmull.lean`
+proves that `GhashTable::new` builds the PMULL table of H to H^8 and their
+Karatsuba middle terms, s2n-bignum's `htable8` (`ghash_table_new_spec`), and
+that `PmullTable::ghash` is SP 800-38D's GHASH (`ghash_spec`), both through
+their AAPCS64 binding. `Rind/Aarch64/GhashDispatch.lean` proves that
+`Ghash::add` with either table is the Horner rule on the padded blocks,
+Vale's `ghash_LE` (`add_dispatch`). Aeneas translates `short`, which picks
+one of six assembly routines by key size and direction. Each encrypts and
+hashes a short message in one pass, proven in `AesGcmShortAsm.lean`
+([assembly](assembly-aarch64.md)) and called under
+`aapcs64_call.aesgcmshort`. `Rind/Aarch64/AesGcmShort.lean` proves that
+`short` is Vale's `gctr_encrypt_LE` from the block after the counter block,
+and its tag GCTR from the counter block on `gcm_hash` of the AAD and the
+ciphertext (`short_spec`). `Rind/Aarch64/AesGcm.lean` proves
 that the counter block of a 96-bit nonce and of any other IV under 2^61 bytes is
 `compute_iv_BE`'s (`counter_block_eq`, `initial_counter_spec`), and that
 `tagged_from`, when the AAD's and the message's blocks, each rounded up,
@@ -139,14 +136,15 @@ below 2^61 bytes are GCTR and the tag on `gcm_hash` (`tagged_from_spec`) and `gc
 `gcm_decrypt_LE` (`tagged_seal_spec`, `tagged_open_spec`). On the cores
 with SHA3, `stitched` runs the `_alt` kernels only after comparing the
 blocks' address plus their length with 2^63, as their theorems require, which
-the hand model leaves opaque as `KernelBuffersLow`; a pointer tag that sets
+is the opaque `KernelBuffersLow` in the proofs, as an address is outside
+Aeneas's Rust; a pointer tag that sets
 bit 63, as Android's heap tags do, runs the four-way kernels, so the proofs
 cover either branch. With an AES-192 key, `stitched` runs rind's copies of
 aws-lc's eight-way kernels on cores with SHA3, whose tables have
 `eight_way`, and `Rind/Aarch64/AesGcm192.lean` applies `aapcs64_call.aesgcm` to
-`Rind/Aarch64/AesGcm8x192Kernel.lean`'s `kernel_ok`, obtaining the
-wrapper contracts in the same
-vocabulary, AES-192 stated as s2n-bignum states the others
+their runs on Arm's Sail model, which `Rind/Aarch64/AesGcm8x192Sail.lean`
+lifts from `Rind/Aarch64/AesGcm8x192Kernel.lean`'s `kernel_ok`, obtaining the
+wrapper contracts in the same vocabulary, AES-192 stated as s2n-bignum states the others
 (`aes192Cipher_eq`). AES-192 past the short path on cores without SHA3 runs
 pyca/verified-garbage's (VG's)
 `vg_aes_gcm_{seal_contiguous,open}_prepared_aes` behind `seal` and `open`, whose
@@ -190,16 +188,19 @@ use the same `AesGcmApi` proof above these results. On aarch64,
 passes and the crypto extension check returns. Only the hardware path
 needs the SHA3 check to return and the lazy VG cell to start empty.
 
-`aes_gcm_sealer` in `Rind/X86_64/GcmSealer.lean` and its aarch64 copy
-proves `aead::Key::new` and `aead::Sealer::{new, update, finish}` against
-Vale's one-shot `gcmEncrypt` for AES-128, AES-192 and AES-256 under the
-same `RunsAesGcm` hypotheses. The underlying `sealer_of_key` also accepts
-any expanded key with the matching schedule and GHASH table. The proof covers
+`aes_gcm_sealer` in `Rind/X86_64/GcmSealer.lean` and its aarch64, armv7,
+portable and MCU copies proves `aead::Key::new` and
+`aead::Sealer::{new, update, finish}` against Vale's one-shot `gcmEncrypt` for
+AES-128, AES-192 and AES-256 under each target's `RunsAesGcm` hypotheses. The
+underlying `sealer_of_key` also accepts any expanded key that is `SealerReady`,
+one with the matching schedule and GHASH table. The proof covers
 every partition, including empty pieces and splits inside a block. Wrong key
 lengths and AAD of 2^61 bytes or more are refused. A piece that would take
 the message past 2^36 - 32 bytes leaves the sealer and buffer unchanged,
 and the proof continues through subsequent calls. Only individual slices
-must fit in `usize`.
+must fit in `usize`, so on a 32-bit target the message can still be longer
+than any slice. armv7 also takes AAD under 2^32 bytes, as its
+[one-shot theorems](aes.md) do.
 
 `AeadDispatch` models the public dispatch and `GcmSealer`'s key borrow,
 quoting the Rust. Aeneas translates the rest: `GcmSealer`'s `State` and
@@ -207,13 +208,17 @@ its `new`, `update` and `finish`, which take the key as an argument.
 `GcmStreamProof` tracks the counter, GHASH after padded AAD and complete
 ciphertext blocks, and the pending ciphertext prefix and unused keystream.
 It proves final padding, big-endian bit lengths and masking at counter one.
-`Rind/X86_64/GcmState.lean` and its aarch64 copy prove the translated steps
-keep this invariant for any key whose CTR and GHASH meet `Correct`.
+`Rind/X86_64/GcmState.lean` and its copies prove the translated steps
+keep this invariant for any key whose CTR and GHASH meet `Correct`, whose `cap`
+bounds the input the target's GHASH takes.
 `GcmMethods` and each target's `GcmBackend` prove the translated
 `AesGcm::ctr` and `AesGcm::ghash` meet it from any accumulator. The constructor establishes both
-the GHASH table and the AES schedule, including the round count CTR
-reads. These paths use separate CTR and GHASH proofs on every tier,
+the GHASH table and the AES schedule, including the round count x86_64's and
+aarch64's CTR reads. These paths use separate CTR and GHASH proofs on every tier,
 including VAES CTR on x86_64 and vpaes with NEON GHASH on aarch64.
+`Rind/Armv7/GcmBackend.lean`, which `admin/prove` copies for the portable
+backend and the MCUs, takes both from the one-shot proof's `PartsFor`, so it
+covers armv7's crypto extension, NEON and bitsliced tiers alike.
 
 `aead::gcm::Key`, which takes an IV of any length and tags of any
 `TagLength`, is proven on the same tiers, in `Rind/X86_64/GcmKey.lean`, a

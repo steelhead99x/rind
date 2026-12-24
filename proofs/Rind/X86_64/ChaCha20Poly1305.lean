@@ -204,15 +204,15 @@ theorem chacha20_poly1305_open_spec (runs : AeadRuns) (key : Std.Array U8 32#usi
 /-- On these CPUs the one pass seals every message the counter covers as RFC
 8439 does, at the length the dispatch reads. -/
 theorem seals_of_runs (runs : AeadRuns) (len : Nat) (h : RunsSeal len)
-    (aad : Slice U8) (ha : aad.length < 2 ^ 63) : Seals aad len :=
-  ⟨h.1, fun key nonce inout hlen hl =>
+    (aad : Slice U8) : Seals aad len :=
+  ⟨h.1, fun ha key nonce inout hlen hl =>
     chacha20_poly1305_seal_spec runs key nonce aad inout (by rw [hlen]; exact h) ha (hlen ▸ hl)⟩
 
 /-- On these CPUs the one pass opens every message the counter covers as RFC
 8439 does, at the length the dispatch reads. -/
 theorem opens_of_runs (runs : AeadRuns) (len : Nat) (h : RunsOpen len)
-    (aad : Slice U8) (ha : aad.length < 2 ^ 63) : Opens aad len :=
-  ⟨h.1, fun key nonce inout tag hlen hl =>
+    (aad : Slice U8) : Opens aad len :=
+  ⟨h.1, fun ha key nonce inout tag hlen hl =>
     chacha20_poly1305_open_spec runs key nonce aad inout tag (by rw [hlen]; exact h) ha (hlen ▸ hl)⟩
 
 end rind.x86_64

@@ -5,9 +5,9 @@ public import VerifiedGarbage.Proof.AesGcm.Rounds
 public import VerifiedGarbage.Impl.StackScratch.X86_64
 import VerifiedGarbage.Proof.Framework.X86_64.StackArgScratch
 import VerifiedGarbage.Proof.AesGcm.X86_64.BlocksVerified
-import VerifiedGarbage.Proof.AesGcm.X86_64.InitCT
-import VerifiedGarbage.Proof.AesGcm.X86_64.StreamCryptCT
-import VerifiedGarbage.Proof.AesGcm.X86_64.StreamVerifyCT
+public import VerifiedGarbage.Proof.AesGcm.X86_64.OneBlocks.Piece
+import VerifiedGarbage.Proof.AesGcm.X86_64.FinTagCT
+import VerifiedGarbage.Proof.AesGcm.X86_64.Cmp
 import VerifiedGarbage.Proof.AesGcm.X86_64.OpenCT
 public import VerifiedGarbage.Proof.Framework.Contract
 public import VerifiedGarbage.Proof.AesGcm.Scratch
@@ -16,7 +16,6 @@ public import VerifiedGarbage.Proof.AesGcm.X86_64.Ghash1
 public import VerifiedGarbage.Proof.AesGcm.X86_64.Contract
 public import VerifiedGarbage.Proof.AesGcm.X86_64.Tag
 import VerifiedGarbage.Proof.AesGcm.X86_64.SealCT
-import VerifiedGarbage.Proof.AesGcm.X86_64.StreamFinishCT
 import VerifiedGarbage.Proof.AesGcm.X86_64.StreamVerify
 public import VerifiedGarbage.Proof.Gcm.Stream
 import VerifiedGarbage.Proof.AesGcm.X86_64.Fn
@@ -25,8 +24,6 @@ import VerifiedGarbage.Proof.Framework.X86_64.RegUpd
 import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.X86_64.Exec
 import VerifiedGarbage.Proof.Framework.RegionsSub
-import VerifiedGarbage.Proof.AesGcm.X86_64.Init
-public import VerifiedGarbage.Proof.AesGcm.X86_64.StreamText
 public import VerifiedGarbage.Proof.AesGcm.X86_64.J0
 import VerifiedGarbage.Proof.AesGcm.X86_64.FnCT
 import VerifiedGarbage.Proof.AesGcm.X86_64.CTBase
@@ -235,181 +232,6 @@ end
 section
 
 /-! ### `AesGcm.X86_64.StreamRun`, which this module and modules that import it used -/
-
-section
-
-/-!
-# AES-GCM on x86-64: `vg_aes_gcm_stream_encrypt` and `vg_aes_gcm_stream_decrypt`
-
-Untrusted: everything here is checked by Lean. The entry (`cryptEntry_ok`),
-the text (`streamText_ok`) and the exit, for any message the state
-represents (`streamText_run`): encrypting appends the ciphertext it writes
-(`streamEncrypt_wp`), decrypting the ciphertext it reads (`streamDecrypt_wp`).
--/
-
-@[expose] public section
-
-set_option linter.unusedSimpArgs false
-
-namespace VG.Proof.AesGcm.X86_64
-
-open VG VG.X86_64 VG.X86_64.RegUpd VG.Impl.AesGcm.X86_64 VG.WriteBytes
-open VG.Spec.Aes (bytesAt)
-open VG.Spec.Gcm (Block blockAt StreamRepr ctxH ctxCiph ghashInput gctr inc32)
-open VG.Proof.Gcm (Absorbed Ctr xorKs)
-
-/-- One run of `stream_encrypt` (`enc`) or `stream_decrypt`, for the message
-the state represents, with ciphertext `c₀` so far. -/
-theorem streamText_run (v : GcmImpl) {M : Gcm.X86_64.Stitch.CtxMode} (B : BlkFn M) (enc : Bool) {s : State}
-    (hp : Proof.AesGcm.streamCryptPre M.len s) (hok : M.ok s.mem (s.gpr .rdi))
-    {iv a c₀ : List Byte} (hA : s.gpr .rcx = BitVec.ofNat 64 a.length) (hT : (s.gpr .r8).toNat = c₀.length) :
-    WP isa (.seq (.block cryptEntry) (.seq (streamText (v.withBlk B) enc) (.block restore))) s fun s' =>
-      gprPreserved s s' ∧
-      let ciph := ctxCiph s.mem (s.gpr .rdi) (s.gpr .rsi).toNat
-      let h := ctxH s.mem (s.gpr .rdi)
-      (StreamRepr s.mem (s.gpr .rdx) ciph h iv a c₀ →
-        StreamRepr s'.mem (s.gpr .rdx) ciph h iv a
-          (c₀ ++ ctext enc ciph (inc32 (Spec.Gcm.j0 h iv)) c₀.length (bytesAt s.mem (s.gpr .r9) (stackArg s 0).toNat)) ∧
-        bytesAt s'.mem (s.gpr .r9) (stackArg s 0).toNat =
-          xorKs ciph (inc32 (Spec.Gcm.j0 h iv)) c₀.length (bytesAt s.mem (s.gpr .r9) (stackArg s 0).toNat)) := by
-  have C := CryptCtx.of hp M.ge
-  have X := CtxExt.ofCrypt hp hok
-  have hR := C.rounds
-  have hP : c₀.length < 2 ^ 64 := hT ▸ (s.gpr .r8).isLt
-  generalize hCtx : s.gpr .rdi = Ctx at *
-  generalize hSt : s.gpr .rdx = St at *
-  generalize hW : stackArg s 1 = W at *
-  generalize hSP : s.gpr .rsp = SP at *
-  generalize hD : s.gpr .r9 = D at *
-  generalize hn : (stackArg s 0).toNat = n at *
-  have L := C.lay
-  generalize hR' : (s.gpr .rsi).toNat = R at *
-  generalize hH : ctxH s.mem Ctx = H
-  generalize hciph : ctxCiph s.mem Ctx R = ciph
-  generalize hicb : inc32 (Spec.Gcm.j0 H iv) = icb
-  refine WP.seq (WP.mono (cryptEntry_ok hCtx hSt hD hSP hW hn C.perm C.ww C.args C.dA (by rw [hR']; exact hR))
-    fun s₁ E => ?_)
-  have hRo : RoundsAt s₁.mem W R := hR' ▸ E.rounds
-  have dCE : ∀ r ∈ [entryR W], (⟨Ctx, 256⟩ : Region).Disjoint r := by
-    intro r hr; simp only [List.mem_singleton] at hr; subst hr; exact L.cw'.sub_right (Lay.wSub (by decide))
-  have hH₁ : blockAt s₁.mem (Ctx + BitVec.ofNat 64 240) = H := by
-    rw [blockAt_frame E.frame (fun r hr => (dCE r hr).sub_left (Lay.ctxSub (by decide))), ← hH, ctxH_eq]
-  have hc₁ : ciphOf s₁.mem Ctx R = ciph := by rw [ciph_frame E.frame dCE hR, ← hciph]; rfl
-  have K : SCtx M Ctx St W SP R H D n s₁.mem := ⟨L, hRo, hH₁, C.t_c, C.t_s, C.t_w, C.t_d, C.sp24, X.w, X.cs, X.cw,
-    X.cd, X.ct, M.frame E.frame (fun r hr => by
-      simp only [List.mem_singleton] at hr; subst hr; exact X.cw.sub_right (Lay.wSub (by decide))) X.w X.ok⟩
-  have eS : ∀ {d k : Nat}, d + k ≤ 80 → ∀ r ∈ [entryR W], (⟨St + BitVec.ofNat 64 d, k⟩ : Region).Disjoint r :=
-    fun hk r hr => by
-      simp only [List.mem_singleton] at hr; subst hr; exact L.st_w hk (.inr ⟨by decide, by decide⟩)
-  have hyA : StreamRepr s.mem St ciph H iv a c₀ → Absorbed s₁.mem (St + BitVec.ofNat 64 16) (St + BitVec.ofNat 64 32) H (ghashInput a c₀) :=
-    fun hy => by
-      rw [Proof.Gcm.streamRepr_iff, ofNat_lit, ofNat_lit, ofNat_lit, ofNat_lit] at hy
-      exact abs_frame E.frame (eS (by decide)) hy.2.1
-  have hyC : StreamRepr s.mem St ciph H iv a c₀ → Ctr s₁.mem (St + BitVec.ofNat 64 48) (St + BitVec.ofNat 64 64) (ciphOf s₁.mem Ctx R) icb
-      c₀.length := fun hy => by
-    rw [Proof.Gcm.streamRepr_iff, ofNat_lit, ofNat_lit, ofNat_lit, ofNat_lit, hicb] at hy
-    rw [hc₁]
-    exact ctr_frame E.frame (eS (by decide)) hy.2.2
-  have htl : s₁.mem.readW (W + BitVec.ofNat 64 192) 64 = BitVec.ofNat 64 c₀.length := by
-    rw [E.tlen, ← hT, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-  refine WP.seq (WP.mono (streamText_ok v B K enc E.env rfl (C.data.of_eq E.rd E.wr) (by rw [E.rd, E.wr]; exact X.cov) E.rbp hP (E.alen.trans hA) htl
-    E.dat E.len hyA hyC) fun s₂ ⟨he₂, rd₂, wr₂, f₂, hq⟩ => ?_)
-  have hsv₂ : SavedAt s₂.mem W s := E.saved.frame f₂ (w_stFrame L C.data.ok.w C.t_w (by decide) (by decide))
-  have hret : s₂.mem.readW SP 64 = s.mem.readW SP 64 := by
-    rw [ret_kept f₂ (ret_stFrame C.rS C.rD C.rW), ret_kept E.frame (fun r hr => by
-      simp only [List.mem_singleton] at hr; subst hr; exact C.rW.sub_right (Lay.wSub (by decide)))]
-  refine WP.mono (exit_ok he₂.r15 (by rw [he₂.rsp, hSP]) (covers_left he₂.perm.w) hsv₂ (by rw [hSP, hret]))
-    fun s' ⟨hg, hm, _⟩ => ⟨hg, fun hy => ?_⟩
-  rw [hicb]
-  have hd₁ : bytesAt s₁.mem D n = bytesAt s.mem D n := bytesAt_frame E.frame (fun r hr => by
-    simp only [List.mem_singleton] at hr; subst hr; exact C.dE.sub_right (Lay.wSub (by decide)))
-    (by have := C.data.ok.lt; omega_using [hn])
-  obtain ⟨qa, qc, qo⟩ := hq hy
-  simp only [hc₁, hd₁] at qa qc qo
-  refine ⟨?_, by rw [hm]; exact qo⟩
-  have hj := hy
-  rw [Proof.Gcm.streamRepr_iff] at hj ⊢
-  rw [ofNat_lit, ofNat_lit, ofNat_lit, ofNat_lit, hm, hicb, List.length_append, length_ctext, length_bytesAt]
-  refine ⟨?_, qa, qc⟩
-  rw [← hj.1]
-  have e : St = St + BitVec.ofNat 64 0 := (BitVec.add_zero St).symm
-  rw [blockAt_frame f₂ (j0_stFrame L C.data.ok.st C.t_s), e]
-  exact blockAt_frame E.frame (eS (by decide))
-
-/-- `vg_aes_gcm_stream_encrypt`, for a key context of kind `M`. -/
-theorem streamEncryptM_wp (v : GcmImpl) {M : Gcm.X86_64.Stitch.CtxMode} (B : BlkFn M) {s : State}
-    (hp : (Proof.AesGcm.streamEncryptX86_64M M).pre s) :
-    WP isa (streamEncrypt (v.withBlk B)) s fun s' => gprPreserved s s' ∧ Proof.AesGcm.streamEncryptX86_64.post s s' := by
-  have run : ∀ {iv a p : List Byte}, s.gpr .rcx = BitVec.ofNat 64 a.length → (s.gpr .r8).toNat = p.length →
-      WP isa (streamEncrypt (v.withBlk B)) s fun s' => gprPreserved s s' ∧
-        let ciph := ctxCiph s.mem (s.gpr .rdi) (s.gpr .rsi).toNat
-        let h := ctxH s.mem (s.gpr .rdi)
-        (StreamRepr s.mem (s.gpr .rdx) ciph h iv a (gctr ciph (inc32 (Spec.Gcm.j0 h iv)) p) →
-          let c := gctr ciph (inc32 (Spec.Gcm.j0 h iv)) (p ++ bytesAt s.mem (s.gpr .r9) (stackArg s 0).toNat)
-          StreamRepr s'.mem (s.gpr .rdx) ciph h iv a c ∧
-            bytesAt s'.mem (s.gpr .r9) (stackArg s 0).toNat = c.drop p.length) := fun {iv a p} hA hT =>
-    WP.mono (streamText_run v B true hp.1 hp.2 (iv := iv) (c₀ := gctr (ctxCiph s.mem (s.gpr .rdi) (s.gpr .rsi).toNat) (inc32 (Spec.Gcm.j0 (ctxH s.mem (s.gpr .rdi)) iv)) p) hA (by rw [hT, Proof.Gcm.length_gctr]))
-      fun s' ⟨hg, hq⟩ => ⟨hg, fun hr => by
-        obtain ⟨h₁, h₂⟩ := hq hr
-        simp only [ctext, ↓reduceIte, Proof.Gcm.length_gctr] at h₁ h₂
-        dsimp only
-        rw [Proof.Gcm.gctr_append, List.drop_left' (Proof.Gcm.length_gctr _ _ _)]
-        exact ⟨h₁, h₂⟩⟩
-  have h := WP.forall_det
-    (P := fun i : List Byte × List Byte × List Byte =>
-      s.gpr .rcx = BitVec.ofNat 64 i.2.1.length ∧ (s.gpr .r8).toNat = i.2.2.length)
-    (R := gprPreserved s)
-    (WP.mono (run (iv := []) (a := List.replicate (s.gpr .rcx).toNat 0)
-      (p := List.replicate (s.gpr .r8).toNat 0) (by simp) (by simp)) fun _ h => h.1)
-    fun i hi => WP.mono (run (iv := i.1) hi.1 hi.2) fun _ h => h.2
-  exact WP.mono h fun s' ⟨hg, hq⟩ => ⟨hg, fun iv a p hr hA hT => hq (iv, a, p) ⟨hA, hT⟩ hr⟩
-
-/-- `vg_aes_gcm_stream_decrypt`, for a key context of kind `M`. -/
-theorem streamDecryptM_wp (v : GcmImpl) {M : Gcm.X86_64.Stitch.CtxMode} (B : BlkFn M) {s : State}
-    (hp : (Proof.AesGcm.streamDecryptX86_64M M).pre s) :
-    WP isa (streamDecrypt (v.withBlk B)) s fun s' => gprPreserved s s' ∧ Proof.AesGcm.streamDecryptX86_64.post s s' := by
-  have run : ∀ {iv a c : List Byte}, s.gpr .rcx = BitVec.ofNat 64 a.length → (s.gpr .r8).toNat = c.length →
-      WP isa (streamDecrypt (v.withBlk B)) s fun s' => gprPreserved s s' ∧
-        let ciph := ctxCiph s.mem (s.gpr .rdi) (s.gpr .rsi).toNat
-        let h := ctxH s.mem (s.gpr .rdi)
-        (StreamRepr s.mem (s.gpr .rdx) ciph h iv a c →
-          let c' := c ++ bytesAt s.mem (s.gpr .r9) (stackArg s 0).toNat
-          StreamRepr s'.mem (s.gpr .rdx) ciph h iv a c' ∧
-            bytesAt s'.mem (s.gpr .r9) (stackArg s 0).toNat =
-              (gctr ciph (inc32 (Spec.Gcm.j0 h iv)) c').drop c.length) := fun {iv a c} hA hT =>
-    WP.mono (streamText_run v B false hp.1 hp.2 (iv := iv) (c₀ := c) hA hT)
-      fun s' ⟨hg, hq⟩ => ⟨hg, fun hr => by
-        obtain ⟨h₁, h₂⟩ := hq hr
-        simp only [ctext, Bool.false_eq_true, ↓reduceIte] at h₁
-        dsimp only
-        rw [Proof.Gcm.gctr_append, List.drop_left' (Proof.Gcm.length_gctr _ _ _)]
-        exact ⟨h₁, h₂⟩⟩
-  have h := WP.forall_det
-    (P := fun i : List Byte × List Byte × List Byte =>
-      s.gpr .rcx = BitVec.ofNat 64 i.2.1.length ∧ (s.gpr .r8).toNat = i.2.2.length)
-    (R := gprPreserved s)
-    (WP.mono (run (iv := []) (a := List.replicate (s.gpr .rcx).toNat 0)
-      (c := List.replicate (s.gpr .r8).toNat 0) (by simp) (by simp)) fun _ h => h.1)
-    fun i hi => WP.mono (run (iv := i.1) hi.1 hi.2) fun _ h => h.2
-  exact WP.mono h fun s' ⟨hg, hq⟩ => ⟨hg, fun iv a c hr hA hT => hq (iv, a, c) ⟨hA, hT⟩ hr⟩
-
-/-- `vg_aes_gcm_stream_encrypt`. -/
-theorem streamEncrypt_wp (v : GcmImpl) {s : State} (hp : Proof.AesGcm.streamEncryptX86_64.pre s) :
-    WP isa (streamEncrypt v.callees) s fun s' => gprPreserved s s' ∧ Proof.AesGcm.streamEncryptX86_64.post s s' :=
-  streamEncryptM_wp v v.blkB ⟨hp, trivial⟩
-
-/-- `vg_aes_gcm_stream_decrypt`. -/
-theorem streamDecrypt_wp (v : GcmImpl) {s : State} (hp : Proof.AesGcm.streamDecryptX86_64.pre s) :
-    WP isa (streamDecrypt v.callees) s fun s' => gprPreserved s s' ∧ Proof.AesGcm.streamDecryptX86_64.post s s' :=
-  streamDecryptM_wp v v.blkB ⟨hp, trivial⟩
-
-end VG.Proof.AesGcm.X86_64
-
-end
-
-end
-
-/-! ### `AesGcm.X86_64.StreamAad`, which only this module used -/
 
 section
 
@@ -704,11 +526,6 @@ theorem init_spSafe : (init v.callees).all (fun i => !X86_64.isa.writesSp i) = t
     Bool.and_true]
   decide +kernel
 
-theorem init_correct (s : State) (hs : Proof.AesGcm.initX86_64.pre s) :
-    ∃ t s', Exec isa (init v.callees) s t s' ∧ abiPreserved s s' ∧ Proof.AesGcm.initX86_64.post s s' := by
-  obtain ⟨t, s', he, hg, hp⟩ := init_wp v hs
-  exact ⟨t, s', he, abiPreserved_of_exec (init_mx v) he hg, hp⟩
-
 theorem streamInit_mx : (streamInit v.callees).allInstrs (fun i => !loadsMxcsr i) = true := by
   simp only [init, streamInit, streamAad, streamEncrypt, streamDecrypt, streamFinish, streamVerify, «seal», «open», openBody, ghash1, absorbHead, absorbWhole, absorbTail, absorb, absorbPad, padTail, flush, lens, cryptHead, cryptWhole, cryptTail, cryptTailG, crypt, cryptAl, tag, j0hash, j0, firstFlush, streamText, streamLoad, streamSmall, streamHead, headPart, partWith, streamNext, streamBlocks, finTag, oneAad, oneTag, oneCrypt, oneCryptG, oneCryptBlk, ↓reduceIte, Bool.false_eq_true, Code.allInstrs, GcmImpl.callees, v.ctr.mxcsr, v.key.mxcsr, v.gh.mxcsr, Bool.true_and,
     Bool.and_true]
@@ -757,11 +574,6 @@ theorem streamEncrypt_spSafe : (streamEncrypt v.callees).all (fun i => !X86_64.i
     Bool.and_true]
   decide +kernel
 
-theorem streamEncrypt_correct (s : State) (hs : Proof.AesGcm.streamEncryptX86_64.pre s) :
-    ∃ t s', Exec isa (streamEncrypt v.callees) s t s' ∧ abiPreserved s s' ∧ Proof.AesGcm.streamEncryptX86_64.post s s' := by
-  obtain ⟨t, s', he, hg, hp⟩ := streamEncrypt_wp v hs
-  exact ⟨t, s', he, abiPreserved_of_exec (streamEncrypt_mx v) he hg, hp⟩
-
 theorem streamDecrypt_mx : (streamDecrypt v.callees).allInstrs (fun i => !loadsMxcsr i) = true := by
   have e := encryptBlocks_mxB v v.stitch
   have d := decryptBlocks_mxB v v.stitch
@@ -777,11 +589,6 @@ theorem streamDecrypt_spSafe : (streamDecrypt v.callees).all (fun i => !X86_64.i
   simp only [e, d, ↓reduceIte, Bool.false_eq_true, init, streamInit, streamAad, streamEncrypt, streamDecrypt, streamFinish, streamVerify, «seal», «open», openBody, ghash1, absorbHead, absorbWhole, absorbTail, absorb, absorbPad, padTail, flush, lens, cryptHead, cryptWhole, cryptTail, cryptTailG, crypt, cryptAl, tag, j0hash, j0, firstFlush, streamText, streamLoad, streamSmall, streamHead, headPart, partWith, streamNext, streamBlocks, finTag, oneAad, oneTag, oneCrypt, oneCryptG, oneCryptBlk, Code.all, GcmImpl.callees, v.ctr.spSafe, v.key.spSafe, v.gh.spSafe, Bool.true_and,
     Bool.and_true]
   decide +kernel
-
-theorem streamDecrypt_correct (s : State) (hs : Proof.AesGcm.streamDecryptX86_64.pre s) :
-    ∃ t s', Exec isa (streamDecrypt v.callees) s t s' ∧ abiPreserved s s' ∧ Proof.AesGcm.streamDecryptX86_64.post s s' := by
-  obtain ⟨t, s', he, hg, hp⟩ := streamDecrypt_wp v hs
-  exact ⟨t, s', he, abiPreserved_of_exec (streamDecrypt_mx v) he hg, hp⟩
 
 theorem streamFinish_mx : (streamFinish v.callees).allInstrs (fun i => !loadsMxcsr i) = true := by
   simp only [init, streamInit, streamAad, streamEncrypt, streamDecrypt, streamFinish, streamVerify, «seal», «open», openBody, ghash1, absorbHead, absorbWhole, absorbTail, absorb, absorbPad, padTail, flush, lens, cryptHead, cryptWhole, cryptTail, cryptTailG, crypt, cryptAl, tag, j0hash, j0, firstFlush, streamText, streamLoad, streamSmall, streamHead, headPart, partWith, streamNext, streamBlocks, finTag, oneAad, oneTag, oneCrypt, oneCryptG, oneCryptBlk, ↓reduceIte, Bool.false_eq_true, Code.allInstrs, GcmImpl.callees, v.ctr.mxcsr, v.key.mxcsr, v.gh.mxcsr, Bool.true_and,
@@ -873,34 +680,9 @@ def initSat : State where
   rd := [⟨0x1000, 16⟩]
   wr := [⟨0x2000, 256⟩, ⟨0x3000, 2560⟩]
 
-theorem init_verified (v : GcmImpl) :
-    Verified X86_64.target (init v.callees) (Proof.AesGcm.initScratchContract X86_64.abi 8) :=
-  Verified.of_correct (init_correct v) (init_ct v) (by
-    sig_implies [Proof.AesGcm.initScratchContract, Proof.AesGcm.initScratchSig, Spec.Gcm.initPre, Spec.Gcm.initPost, Proof.AesGcm.initX86_64, Proof.AesGcm.initPreL, X86_64.abi, Proof.AesGcm.arg, Proof.AesGcm.args, Proof.AesGcm.stk,
-      Proof.AesGcm.ret, Proof.AesGcm.rounds, X86_64.stackArg, X86_64.stackArgAddr,
-      List.getD, List.range, List.range.loop, VG.X86_64.below,
-      X86_64.argRegs] [initSat] using initSat)
-
-/-- `init_correct`, over callees that need no working space. -/
-theorem initF_correct (v : GcmImpl) (fk : KeyFree v.key.fn.code) (fc : Proof.Aes.X86_64.Ctr32Free v.ctr.callee)
-    (s : State) (hs : Proof.AesGcm.initX86_64F.pre s) :
-    ∃ t s', Exec isa (init v.callees) s t s' ∧ abiPreserved s s' ∧ Proof.AesGcm.initX86_64F.post s s' := by
-  obtain ⟨t, s', he, hg, hp⟩ := initF_wp v fk fc hs
-  exact ⟨t, s', he, abiPreserved_of_exec (init_mx v) he hg, hp⟩
-
 /-- A state satisfying `vg_aes_gcm_init`'s precondition, with 176 bytes of
 working space. -/
 def initSatF : State := { initSat with wr := [⟨0x2000, 256⟩, ⟨0x3000, 176⟩] }
-
-theorem initF_verified (v : GcmImpl) (fk : KeyFree v.key.fn.code) (fc : Proof.Aes.X86_64.Ctr32Free v.ctr.callee) :
-    Verified X86_64.target (init v.callees) (Proof.AesGcm.initScratchContractF X86_64.abi 8) :=
-  Verified.of_correct (initF_correct v fk fc) (initF_ct v fk fc) (by
-    sig_implies [Proof.AesGcm.initScratchContractF, Proof.AesGcm.initScratchSigF, Spec.Gcm.initPre, Spec.Gcm.initPost,
-      Proof.AesGcm.initX86_64F, Proof.AesGcm.initX86_64, Proof.AesGcm.initPreF, X86_64.abi, Proof.AesGcm.arg,
-      Proof.AesGcm.args, Proof.AesGcm.stk,
-      Proof.AesGcm.ret, Proof.AesGcm.rounds, X86_64.stackArg, X86_64.stackArgAddr,
-      List.getD, List.range, List.range.loop, VG.X86_64.below,
-      X86_64.argRegs] [initSatF, initSat] using initSatF)
 
 /-- A state satisfying `vg_aes_gcm_stream_init`'s precondition (with no nonce). -/
 def siSat : State where
@@ -1031,22 +813,6 @@ def crSat : State where
   rd := [⟨0x1000, 256⟩, ⟨0x8008, 16⟩]
   wr := [⟨0x3000, 80⟩, ⟨0x2000, 0⟩, ⟨0, 2560⟩]
 
-theorem streamEncrypt_verified (v : GcmImpl) :
-    Verified X86_64.target (streamEncrypt v.callees) (Proof.AesGcm.streamEncryptScratchContract X86_64.abi 24) :=
-  Verified.of_correct (streamEncrypt_correct v) (streamEncrypt_ct v) (by
-    sig_implies [Proof.AesGcm.streamEncryptScratchContract, Proof.AesGcm.streamCryptScratchSig, Spec.Gcm.streamTextPre, Proof.AesGcm.streamEncryptRoundsPost, Proof.AesGcm.streamDecryptRoundsPost, Proof.AesGcm.streamEncryptX86_64, Proof.AesGcm.streamCryptPre, Proof.AesGcm.streamCryptPub, X86_64.abi, Proof.AesGcm.arg, Proof.AesGcm.args, Proof.AesGcm.stk24,
-      Proof.AesGcm.ret, Proof.AesGcm.rounds, X86_64.stackArg, X86_64.stackArgAddr,
-      List.getD, List.range, List.range.loop, VG.X86_64.below,
-      X86_64.argRegs] [crSat] using crSat)
-
-theorem streamDecrypt_verified (v : GcmImpl) :
-    Verified X86_64.target (streamDecrypt v.callees) (Proof.AesGcm.streamDecryptScratchContract X86_64.abi 24) :=
-  Verified.of_correct (streamDecrypt_correct v) (streamDecrypt_ct v) (by
-    sig_implies [Proof.AesGcm.streamDecryptScratchContract, Proof.AesGcm.streamCryptScratchSig, Spec.Gcm.streamTextPre, Proof.AesGcm.streamEncryptRoundsPost, Proof.AesGcm.streamDecryptRoundsPost, Proof.AesGcm.streamDecryptX86_64, Proof.AesGcm.streamCryptPre, Proof.AesGcm.streamCryptPub, X86_64.abi, Proof.AesGcm.arg, Proof.AesGcm.args, Proof.AesGcm.stk24,
-      Proof.AesGcm.ret, Proof.AesGcm.rounds, X86_64.stackArg, X86_64.stackArgAddr,
-      List.getD, List.range, List.range.loop, VG.X86_64.below,
-      X86_64.argRegs] [crSat] using crSat)
-
 /-- A state satisfying `vg_aes_gcm_stream_finish`'s precondition (with `work` at 0). -/
 def finSat : State where
   gpr r := match r with
@@ -1059,16 +825,6 @@ def finSat : State where
   rd := [⟨0x1000, 256⟩, ⟨0x8008, 8⟩]
   wr := [⟨0x3000, 80⟩, ⟨0x5000, 16⟩, ⟨0, 2560⟩]
 
-theorem streamFinish_verified (v : GcmImpl) :
-    Verified X86_64.target (streamFinish v.callees) (Proof.AesGcm.streamFinishScratchContract X86_64.abi 8) :=
-  Verified.of_correct (streamFinish_correct v (TagCall.base v) (by decide) (by decide))
-    (streamFinish_ct v (TagCall.base v) (by decide) (by decide)) (by
-    sig_implies [Proof.AesGcm.streamFinishScratchContract, Proof.AesGcm.streamFinishScratchSig, Spec.Gcm.streamFinishPre,
-      Proof.AesGcm.streamFinishRoundsPost, Proof.AesGcm.streamFinishX86_64, Proof.AesGcm.finPre, X86_64.abi, Proof.AesGcm.arg,
-      Proof.AesGcm.args, Proof.AesGcm.stk, Proof.AesGcm.ret, Proof.AesGcm.rounds, X86_64.stackArg, X86_64.stackArgAddr,
-      List.getD, List.range, List.range.loop, VG.X86_64.below,
-      X86_64.argRegs] [finSat] using finSat)
-
 /-- A state satisfying `vg_aes_gcm_stream_verify`'s precondition (with no tag, and `work` at 0). -/
 def verSat : State where
   gpr r := match r with
@@ -1080,25 +836,6 @@ def verSat : State where
   mem _ := 0
   rd := [⟨0x1000, 256⟩, ⟨0x5000, 0⟩, ⟨0x8008, 16⟩]
   wr := [⟨0x3000, 80⟩, ⟨0, 2560⟩]
-
-theorem streamVerify_verified (v : GcmImpl) :
-    Verified X86_64.target (streamVerify v.callees) (Proof.AesGcm.streamVerifyScratchContract X86_64.abi 8) :=
-  Verified.of_correct (streamVerify_correct v (TagCall.base v) (by decide) (by decide))
-    (streamVerify_ct v (TagCall.base v) (by decide) (by decide)) (by
-    sig_implies [Proof.AesGcm.streamVerifyScratchContract, Proof.AesGcm.streamVerifyScratchSig, Spec.Gcm.streamVerifyPre,
-      Proof.AesGcm.streamVerifyRoundsPost, Proof.AesGcm.streamVerifyX86_64, Proof.AesGcm.verifyPre, X86_64.abi, Proof.AesGcm.arg,
-      Proof.AesGcm.args, Proof.AesGcm.stk, Proof.AesGcm.ret, Proof.AesGcm.rounds, X86_64.stackArg, X86_64.stackArgAddr,
-      List.getD, List.range, List.range.loop, VG.X86_64.below,
-      X86_64.argRegs] [verSat] using verSat)
-
-/-! ### `stream_finish` and `stream_verify` with only the working space they use
-
-Over an implementation of `vg_aes_ctr32` that needs no working space of its
-own (`TagCall.free`): the bytes they use themselves (`finish` `[0, 208)`,
-`verify` `[0, 272)`) and, if their `vg_ghash` touches its working space,
-its 256 bytes at 512 (`GhFits`): 768 bytes over `vg_ghash` (`_verified96`),
-and over `vg_ghash_pclmul` and `vg_ghash_vpclmul` 208
-(`streamFinish_verified26`) and 272 (`streamVerify_verified34`). -/
 
 /-- `finSat`, with `k` words of working space. -/
 def finSatK (k : Nat) : State := { finSat with wr := [⟨0x3000, 80⟩, ⟨0x5000, 16⟩, ⟨0, 8 * k⟩] }
@@ -1136,52 +873,6 @@ def streamVerifyScratchContractK (k : Nat) {M : ISA} (A : Abi M) (stack : Nat :=
     (post := fun ctx rounds state aadLen textLen tag tagLen _work =>
       Proof.AesGcm.streamVerifyRoundsPost A.ptrBits ctx rounds state aadLen textLen tag tagLen)
     (writeArgs := true) (stack := stack)
-
-theorem streamFinish_verified96 (v : GcmImpl) (f : Proof.Aes.X86_64.Ctr32Free v.ctr.callee) :
-    Verified X86_64.target (streamFinish v.callees) (streamFinishScratchContractK 96 X86_64.abi 8) :=
-  Verified.of_correct
-    (streamFinish_correct v (G := GhFits.base v (N := 768) (by decide)) (TagCall.free v f 768) (by decide) (by decide))
-    (streamFinish_ct v (G := GhFits.base v (N := 768) (by decide)) (TagCall.free v f 768) (by decide) (by decide)) (by
-    sig_implies [streamFinishScratchContractK, streamFinishScratchSigK, Spec.Gcm.streamFinishPre,
-      Proof.AesGcm.streamFinishRoundsPost, Proof.AesGcm.streamFinishX86_64, Proof.AesGcm.finPre, X86_64.abi, Proof.AesGcm.arg,
-      Proof.AesGcm.args, Proof.AesGcm.stk, Proof.AesGcm.ret, Proof.AesGcm.rounds, X86_64.stackArg, X86_64.stackArgAddr,
-      List.getD, List.range, List.range.loop, VG.X86_64.below,
-      X86_64.argRegs] [finSatK] using finSatK 96)
-
-theorem streamVerify_verified96 (v : GcmImpl) (f : Proof.Aes.X86_64.Ctr32Free v.ctr.callee) :
-    Verified X86_64.target (streamVerify v.callees) (streamVerifyScratchContractK 96 X86_64.abi 8) :=
-  Verified.of_correct
-    (streamVerify_correct v (G := GhFits.base v (N := 768) (by decide)) (TagCall.free v f 768) (by decide) (by decide))
-    (streamVerify_ct v (G := GhFits.base v (N := 768) (by decide)) (TagCall.free v f 768) (by decide) (by decide)) (by
-    sig_implies [streamVerifyScratchContractK, streamVerifyScratchSigK, Spec.Gcm.streamVerifyPre,
-      Proof.AesGcm.streamVerifyRoundsPost, Proof.AesGcm.streamVerifyX86_64, Proof.AesGcm.verifyPre, X86_64.abi, Proof.AesGcm.arg,
-      Proof.AesGcm.args, Proof.AesGcm.stk, Proof.AesGcm.ret, Proof.AesGcm.rounds, X86_64.stackArg, X86_64.stackArgAddr,
-      List.getD, List.range, List.range.loop, VG.X86_64.below,
-      X86_64.argRegs] [verSatK] using verSatK 96)
-
-theorem streamFinish_verified26 (v : GcmImpl) (f : Proof.Aes.X86_64.Ctr32Free v.ctr.callee)
-    (g : GhashFree v.gh.fn.code) :
-    Verified X86_64.target (streamFinish v.callees) (streamFinishScratchContractK 26 X86_64.abi 8) :=
-  Verified.of_correct
-    (streamFinish_correct v (G := GhFits.free v g 208) (TagCall.free v f 208) (by decide) (by decide))
-    (streamFinish_ct v (G := GhFits.free v g 208) (TagCall.free v f 208) (by decide) (by decide)) (by
-    sig_implies [streamFinishScratchContractK, streamFinishScratchSigK, Spec.Gcm.streamFinishPre,
-      Proof.AesGcm.streamFinishRoundsPost, Proof.AesGcm.streamFinishX86_64, Proof.AesGcm.finPre, X86_64.abi, Proof.AesGcm.arg,
-      Proof.AesGcm.args, Proof.AesGcm.stk, Proof.AesGcm.ret, Proof.AesGcm.rounds, X86_64.stackArg, X86_64.stackArgAddr,
-      List.getD, List.range, List.range.loop, VG.X86_64.below,
-      X86_64.argRegs] [finSatK] using finSatK 26)
-
-theorem streamVerify_verified34 (v : GcmImpl) (f : Proof.Aes.X86_64.Ctr32Free v.ctr.callee)
-    (g : GhashFree v.gh.fn.code) :
-    Verified X86_64.target (streamVerify v.callees) (streamVerifyScratchContractK 34 X86_64.abi 8) :=
-  Verified.of_correct
-    (streamVerify_correct v (G := GhFits.free v g 272) (TagCall.free v f 272) (by decide) (by decide))
-    (streamVerify_ct v (G := GhFits.free v g 272) (TagCall.free v f 272) (by decide) (by decide)) (by
-    sig_implies [streamVerifyScratchContractK, streamVerifyScratchSigK, Spec.Gcm.streamVerifyPre,
-      Proof.AesGcm.streamVerifyRoundsPost, Proof.AesGcm.streamVerifyX86_64, Proof.AesGcm.verifyPre, X86_64.abi, Proof.AesGcm.arg,
-      Proof.AesGcm.args, Proof.AesGcm.stk, Proof.AesGcm.ret, Proof.AesGcm.rounds, X86_64.stackArg, X86_64.stackArgAddr,
-      List.getD, List.range, List.range.loop, VG.X86_64.below,
-      X86_64.argRegs] [verSatK] using verSatK 34)
 
 /-- A state satisfying `vg_aes_gcm_seal`'s precondition (with no nonce, additional data or data, `tag` at
 `0x3000` and `work` at 0). -/
@@ -1342,24 +1033,6 @@ theorem initFrameSatF_pre : ∃ s, (Spec.Gcm.initContract X86_64.abi 192).pre s 
   implies_sat [Spec.Gcm.initContract, Spec.Gcm.initSig, Spec.Gcm.initPre, Spec.Gcm.initPost,
     X86_64.abi, X86_64.argRegs] [initFrameSat, initSat] using initFrameSat
 
-theorem init_framed :
-    Verified X86_64.target (Impl.StackScratch.X86_64.withStackScratch 2568 .rcx (init v.callees))
-      (Spec.Gcm.initContract X86_64.abi 2576) :=
-  X86_64.Verified.stackScratchPre (hpostOut := Proof.AesGcm.initPostOut_local _) (sig := Spec.Gcm.initSig) (nm := "scratch") (e := .u64) (n := 320)
-    (pre := Spec.Gcm.initPre X86_64.abi.ptrBits) (post := Spec.Gcm.initPost X86_64.abi.ptrBits)
-    (wa := true) (stack := 8) (bytes := 2568) (init_verified v) (by decide) (by decide)
-    (by decide) (init_spSafe v) (init_xdepth v) initFrameSat_pre
-
-/-- `init_framed`, over callees that need no working space: a frame of the
-176 bytes `init` writes itself. -/
-theorem initF_framed (fk : KeyFree v.key.fn.code) (fc : Proof.Aes.X86_64.Ctr32Free v.ctr.callee) :
-    Verified X86_64.target (Impl.StackScratch.X86_64.withStackScratch 184 .rcx (init v.callees))
-      (Spec.Gcm.initContract X86_64.abi 192) :=
-  X86_64.Verified.stackScratchPre (hpostOut := Proof.AesGcm.initPostOut_local _) (sig := Spec.Gcm.initSig) (nm := "scratch") (e := .u64) (n := 22)
-    (pre := Spec.Gcm.initPre X86_64.abi.ptrBits) (post := Spec.Gcm.initPost X86_64.abi.ptrBits)
-    (wa := true) (stack := 8) (bytes := 184) (initF_verified v fk fc) (by decide) (by decide)
-    (by decide) (init_spSafe v) (init_xdepth v) initFrameSatF_pre
-
 /-- A state satisfying `vg_aes_gcm_stream_init`'s precondition, without the
 working space. -/
 def streamInitFrameSat : State := { siSat with wr := [⟨0x3000, 80⟩] }
@@ -1479,31 +1152,9 @@ theorem streamEncryptFrameSat_pre : ∃ s, (Proof.AesGcm.streamEncryptRoundsCont
   implies_sat [Proof.AesGcm.streamEncryptRoundsContract, Spec.Gcm.streamCryptSig, Spec.Gcm.streamTextPre,
     Proof.AesGcm.streamEncryptRoundsPost, X86_64.abi, X86_64.argRegs] [crFrameSat, crSat] using crFrameSat
 
-theorem streamEncrypt_framed :
-    Verified X86_64.target
-      (Impl.StackScratch.X86_64.withStackArgScratch 2584 1 (streamEncrypt v.callees))
-      (Proof.AesGcm.streamEncryptRoundsContract X86_64.abi 2608) :=
-  X86_64.Verified.stackArgScratch (hpostOut := streamEncryptPostOut_local _) (sig := Spec.Gcm.streamCryptSig) (nm := "scratch") (e := .u64)
-    (n := 320) (pre := Spec.Gcm.streamTextPre X86_64.abi.ptrBits)
-    (post := Proof.AesGcm.streamEncryptRoundsPost X86_64.abi.ptrBits) (wa := true) (stack := 24)
-    (bytes := 2584) (streamEncrypt_verified v) (by decide) (by decide) (by decide)
-    (streamEncrypt_spSafe v) (streamEncrypt_xdepth v) (streamTextPre_local _) (streamEncryptPost_local _)
-    streamEncryptFrameSat_pre
-
 theorem streamDecryptFrameSat_pre : ∃ s, (Proof.AesGcm.streamDecryptRoundsContract X86_64.abi 2608).pre s := by
   implies_sat [Proof.AesGcm.streamDecryptRoundsContract, Spec.Gcm.streamCryptSig, Spec.Gcm.streamTextPre,
     Proof.AesGcm.streamDecryptRoundsPost, X86_64.abi, X86_64.argRegs] [crFrameSat, crSat] using crFrameSat
-
-theorem streamDecrypt_framed :
-    Verified X86_64.target
-      (Impl.StackScratch.X86_64.withStackArgScratch 2584 1 (streamDecrypt v.callees))
-      (Proof.AesGcm.streamDecryptRoundsContract X86_64.abi 2608) :=
-  X86_64.Verified.stackArgScratch (hpostOut := streamDecryptPostOut_local _) (sig := Spec.Gcm.streamCryptSig) (nm := "scratch") (e := .u64)
-    (n := 320) (pre := Spec.Gcm.streamTextPre X86_64.abi.ptrBits)
-    (post := Proof.AesGcm.streamDecryptRoundsPost X86_64.abi.ptrBits) (wa := true) (stack := 24)
-    (bytes := 2584) (streamDecrypt_verified v) (by decide) (by decide) (by decide)
-    (streamDecrypt_spSafe v) (streamDecrypt_xdepth v) (streamTextPre_local _) (streamDecryptPost_local _)
-    streamDecryptFrameSat_pre
 
 theorem streamFinish_xdepth : (streamFinish v.callees).x86_64Depth ≤ 8 := by
   simp only [init, streamInit, streamAad, streamEncrypt, streamDecrypt, streamFinish, streamVerify,
@@ -1543,17 +1194,6 @@ theorem finFrameSat_pre : ∃ s, (Proof.AesGcm.streamFinishRoundsContract X86_64
   implies_sat [Proof.AesGcm.streamFinishRoundsContract, Spec.Gcm.streamFinishSig, Spec.Gcm.streamFinishPre,
     Proof.AesGcm.streamFinishRoundsPost, X86_64.abi, X86_64.argRegs] [finFrameSat, finSat] using finFrameSat
 
-theorem streamFinish_framed :
-    Verified X86_64.target
-      (Impl.StackScratch.X86_64.withStackArgScratch 2576 0 (streamFinish v.callees))
-      (Proof.AesGcm.streamFinishRoundsContract X86_64.abi 2584) :=
-  X86_64.Verified.stackArgScratch (hpostOut := streamFinishPostOut_local _) (sig := Spec.Gcm.streamFinishSig) (nm := "work") (e := .u64)
-    (n := 320) (pre := Spec.Gcm.streamFinishPre X86_64.abi.ptrBits)
-    (post := Proof.AesGcm.streamFinishRoundsPost X86_64.abi.ptrBits) (wa := true) (stack := 8)
-    (bytes := 2576) (streamFinish_verified v) (by decide) (by decide) (by decide)
-    (streamFinish_spSafe v) (streamFinish_xdepth v) (streamFinishPre_local _)
-    (streamFinishPost_local _) finFrameSat_pre
-
 /-- A state satisfying `vg_aes_gcm_stream_verify`'s precondition, without
 the working space. -/
 def verFrameSat : State :=
@@ -1563,17 +1203,6 @@ theorem verFrameSat_pre : ∃ s, (Proof.AesGcm.streamVerifyRoundsContract X86_64
   implies_sat [Proof.AesGcm.streamVerifyRoundsContract, Spec.Gcm.streamVerifySig, Spec.Gcm.streamVerifyPre,
     Proof.AesGcm.streamVerifyRoundsPost, X86_64.abi, X86_64.argRegs] [verFrameSat, verSat] using verFrameSat
 
-theorem streamVerify_framed :
-    Verified X86_64.target
-      (Impl.StackScratch.X86_64.withStackArgScratch 2584 1 (streamVerify v.callees))
-      (Proof.AesGcm.streamVerifyRoundsContract X86_64.abi 2592) :=
-  X86_64.Verified.stackArgScratch (hpostOut := streamVerifyPostOut_local _) (sig := Spec.Gcm.streamVerifySig) (nm := "work") (e := .u64)
-    (n := 320) (pre := Spec.Gcm.streamVerifyPre X86_64.abi.ptrBits)
-    (post := Proof.AesGcm.streamVerifyRoundsPost X86_64.abi.ptrBits) (wa := true) (stack := 8)
-    (bytes := 2584) (streamVerify_verified v) (by decide) (by decide) (by decide)
-    (streamVerify_spSafe v) (streamVerify_xdepth v) (streamVerifyPre_local _)
-    (streamVerifyPost_local _) verFrameSat_pre
-
 /-- `vg_aes_gcm_stream_finish` over an implementation of `vg_aes_ctr32` that
 needs no working space, in a frame of only the 768 bytes it uses
 (`streamFinish_verified96`). -/
@@ -1581,33 +1210,11 @@ theorem finFrameSat96_pre : ∃ s, (Proof.AesGcm.streamFinishRoundsContract X86_
   implies_sat [Proof.AesGcm.streamFinishRoundsContract, Spec.Gcm.streamFinishSig, Spec.Gcm.streamFinishPre,
     Proof.AesGcm.streamFinishRoundsPost, X86_64.abi, X86_64.argRegs] [finFrameSat, finSat] using finFrameSat
 
-theorem streamFinish_framed96 (f : Proof.Aes.X86_64.Ctr32Free v.ctr.callee) :
-    Verified X86_64.target
-      (Impl.StackScratch.X86_64.withStackArgScratch 784 0 (streamFinish v.callees))
-      (Proof.AesGcm.streamFinishRoundsContract X86_64.abi 792) :=
-  X86_64.Verified.stackArgScratch (hpostOut := streamFinishPostOut_local _) (sig := Spec.Gcm.streamFinishSig) (nm := "work") (e := .u64)
-    (n := 96) (pre := Spec.Gcm.streamFinishPre X86_64.abi.ptrBits)
-    (post := Proof.AesGcm.streamFinishRoundsPost X86_64.abi.ptrBits) (wa := true) (stack := 8)
-    (bytes := 784) (streamFinish_verified96 v f) (by decide) (by decide) (by decide)
-    (streamFinish_spSafe v) (streamFinish_xdepth v) (streamFinishPre_local _)
-    (streamFinishPost_local _) finFrameSat96_pre
-
 /-- `vg_aes_gcm_stream_verify` over an implementation of `vg_aes_ctr32` that
 needs no working space, in a frame of the 768 bytes it uses. -/
 theorem verFrameSat96_pre : ∃ s, (Proof.AesGcm.streamVerifyRoundsContract X86_64.abi 800).pre s := by
   implies_sat [Proof.AesGcm.streamVerifyRoundsContract, Spec.Gcm.streamVerifySig, Spec.Gcm.streamVerifyPre,
     Proof.AesGcm.streamVerifyRoundsPost, X86_64.abi, X86_64.argRegs] [verFrameSat, verSat] using verFrameSat
-
-theorem streamVerify_framed96 (f : Proof.Aes.X86_64.Ctr32Free v.ctr.callee) :
-    Verified X86_64.target
-      (Impl.StackScratch.X86_64.withStackArgScratch 792 1 (streamVerify v.callees))
-      (Proof.AesGcm.streamVerifyRoundsContract X86_64.abi 800) :=
-  X86_64.Verified.stackArgScratch (hpostOut := streamVerifyPostOut_local _) (sig := Spec.Gcm.streamVerifySig) (nm := "work") (e := .u64)
-    (n := 96) (pre := Spec.Gcm.streamVerifyPre X86_64.abi.ptrBits)
-    (post := Proof.AesGcm.streamVerifyRoundsPost X86_64.abi.ptrBits) (wa := true) (stack := 8)
-    (bytes := 792) (streamVerify_verified96 v f) (by decide) (by decide) (by decide)
-    (streamVerify_spSafe v) (streamVerify_xdepth v) (streamVerifyPre_local _)
-    (streamVerifyPost_local _) verFrameSat96_pre
 
 /-- `vg_aes_gcm_stream_finish` over implementations of `vg_aes_ctr32` and
 `vg_ghash` that need no working space, in a frame of the 208 bytes it uses
@@ -1616,34 +1223,12 @@ theorem finFrameSat26_pre : ∃ s, (Proof.AesGcm.streamFinishRoundsContract X86_
   implies_sat [Proof.AesGcm.streamFinishRoundsContract, Spec.Gcm.streamFinishSig, Spec.Gcm.streamFinishPre,
     Proof.AesGcm.streamFinishRoundsPost, X86_64.abi, X86_64.argRegs] [finFrameSat, finSat] using finFrameSat
 
-theorem streamFinish_framed26 (f : Proof.Aes.X86_64.Ctr32Free v.ctr.callee) (g : GhashFree v.gh.fn.code) :
-    Verified X86_64.target
-      (Impl.StackScratch.X86_64.withStackArgScratch 224 0 (streamFinish v.callees))
-      (Proof.AesGcm.streamFinishRoundsContract X86_64.abi 232) :=
-  X86_64.Verified.stackArgScratch (hpostOut := streamFinishPostOut_local _) (sig := Spec.Gcm.streamFinishSig) (nm := "work") (e := .u64)
-    (n := 26) (pre := Spec.Gcm.streamFinishPre X86_64.abi.ptrBits)
-    (post := Proof.AesGcm.streamFinishRoundsPost X86_64.abi.ptrBits) (wa := true) (stack := 8)
-    (bytes := 224) (streamFinish_verified26 v f g) (by decide) (by decide) (by decide)
-    (streamFinish_spSafe v) (streamFinish_xdepth v) (streamFinishPre_local _)
-    (streamFinishPost_local _) finFrameSat26_pre
-
 /-- `vg_aes_gcm_stream_verify` over implementations of `vg_aes_ctr32` and
 `vg_ghash` that need no working space, in a frame of the 272 bytes it uses
 itself (`streamVerify_verified34`). -/
 theorem verFrameSat34_pre : ∃ s, (Proof.AesGcm.streamVerifyRoundsContract X86_64.abi 304).pre s := by
   implies_sat [Proof.AesGcm.streamVerifyRoundsContract, Spec.Gcm.streamVerifySig, Spec.Gcm.streamVerifyPre,
     Proof.AesGcm.streamVerifyRoundsPost, X86_64.abi, X86_64.argRegs] [verFrameSat, verSat] using verFrameSat
-
-theorem streamVerify_framed34 (f : Proof.Aes.X86_64.Ctr32Free v.ctr.callee) (g : GhashFree v.gh.fn.code) :
-    Verified X86_64.target
-      (Impl.StackScratch.X86_64.withStackArgScratch 296 1 (streamVerify v.callees))
-      (Proof.AesGcm.streamVerifyRoundsContract X86_64.abi 304) :=
-  X86_64.Verified.stackArgScratch (hpostOut := streamVerifyPostOut_local _) (sig := Spec.Gcm.streamVerifySig) (nm := "work") (e := .u64)
-    (n := 34) (pre := Spec.Gcm.streamVerifyPre X86_64.abi.ptrBits)
-    (post := Proof.AesGcm.streamVerifyRoundsPost X86_64.abi.ptrBits) (wa := true) (stack := 8)
-    (bytes := 296) (streamVerify_verified34 v f g) (by decide) (by decide) (by decide)
-    (streamVerify_spSafe v) (streamVerify_xdepth v) (streamVerifyPre_local _)
-    (streamVerifyPost_local _) verFrameSat34_pre
 
 /-- A state satisfying `vg_aes_gcm_seal`'s precondition, without the working
 space. -/

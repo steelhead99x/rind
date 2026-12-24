@@ -12,7 +12,6 @@ import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Mul
 import VerifiedGarbage.Proof.AesGcm.AArch64.Fn
 import VerifiedGarbage.Proof.Cmac.Spec
 import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Seal
-import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Entry
 import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Open
 import VerifiedGarbage.Proof.AesGcm.AArch64.Stitch.ShortSeal
 public import VerifiedGarbage.Proof.AesGcm.AArch64.Open

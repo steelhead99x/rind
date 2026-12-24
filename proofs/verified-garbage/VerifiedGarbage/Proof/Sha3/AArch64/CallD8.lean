@@ -6,7 +6,7 @@ import VerifiedGarbage.Proof.Sha3.AArch64.Call
 import VerifiedGarbage.Proof.Framework.ICall
 import VerifiedGarbage.Proof.Framework.AArch64.LaneSave
 import VerifiedGarbage.Proof.Framework.AArch64.RegUpd
-import VerifiedGarbage.Proof.Framework.AArch64.Steps
+import VerifiedGarbage.Proof.Framework.Block
 
 -- separate module: the bodies that call the permutation by `d8` need it without `Entry.lean`'s callWipe framework
 

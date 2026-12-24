@@ -27,17 +27,6 @@ open VG rind.leakage VG.Impl.Sha3.AArch64
   (AArch64.abi.withConsts VG.Proof.MlKem.AArch64.Optimized.constants).withFns
     (c.name :: VG.Impl.MlKem.AArch64.Fn.perms true)
 
-theorem vg_mlkem768_encaps_x2_sha3_ct :
-    ConstantTime AArch64.isa (encapsContract (encapsAbi Scalar.callee) 192).pre
-      (encapsContract (encapsAbi Scalar.callee) 192).pub
-      (VG.Impl.MlKem.AArch64.Fn.encaps "_x2_sha3" true Scalar.callee) :=
-  rind.vg.aarch64.vg_mlkem768_encaps_x2_sha3.ct
-
-theorem vg_mlkem768_encaps_x2_sha3_ct.witness :
-    hypotheses_of% vg_mlkem768_encaps_x2_sha3_ct :=
-  rind.vg.paired rind.vg.aarch64.vg_mlkem768_encaps_x2_sha3.artifact
-    (fun _ => ⟨⟨⟨⟨⟨rfl, rfl⟩, fun _ _ => rfl⟩, fun _ _ => rfl⟩, rfl⟩, fun _ _ => rfl, fun _ _ _ _ => rfl⟩)
-
 theorem vg_mlkem768_encaps_x2_sha3_keccak_sha3_ct :
     ConstantTime AArch64.isa (encapsContract (encapsAbi VG.Impl.Sha3.AArch64.Sha3.Vector.callee) 192).pre
       (encapsContract (encapsAbi VG.Impl.Sha3.AArch64.Sha3.Vector.callee) 192).pub
@@ -47,19 +36,6 @@ theorem vg_mlkem768_encaps_x2_sha3_keccak_sha3_ct :
 theorem vg_mlkem768_encaps_x2_sha3_keccak_sha3_ct.witness :
     hypotheses_of% vg_mlkem768_encaps_x2_sha3_keccak_sha3_ct :=
   rind.vg.paired rind.vg.aarch64.vg_mlkem768_encaps_x2_sha3_keccak_sha3.artifact
-    (fun _ => ⟨⟨⟨⟨⟨rfl, rfl⟩, fun _ _ => rfl⟩, fun _ _ => rfl⟩, rfl⟩, fun _ _ => rfl, fun _ _ _ _ => rfl⟩)
-
-theorem vg_mlkem768_encaps_h_x2_sha3_ct :
-    ConstantTime AArch64.isa (encapsHContract (encapsAbi Scalar.callee) 192).pre
-      (encapsHContract (encapsAbi Scalar.callee) 192).pub
-      (VG.Impl.MlKem.AArch64.Fn.encapsH "_x2_sha3" true Scalar.callee) := by
-  rw [encapsH_eq]
-  exact rind.vg.aarch64.vg_mlkem768_encaps_h_x2_sha3.ct
-
-theorem vg_mlkem768_encaps_h_x2_sha3_ct.witness :
-    hypotheses_of% vg_mlkem768_encaps_h_x2_sha3_ct := by
-  rw [encapsH_eq]
-  exact rind.vg.paired rind.vg.aarch64.vg_mlkem768_encaps_h_x2_sha3.artifact
     (fun _ => ⟨⟨⟨⟨⟨rfl, rfl⟩, fun _ _ => rfl⟩, fun _ _ => rfl⟩, rfl⟩, fun _ _ => rfl, fun _ _ _ _ => rfl⟩)
 
 theorem vg_mlkem768_encaps_h_x2_sha3_keccak_sha3_ct :

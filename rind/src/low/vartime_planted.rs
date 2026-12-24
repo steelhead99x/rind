@@ -4,6 +4,7 @@
 //! finds nothing fails, and for the x86_64 backend one under Intel's MXCSR
 //! mitigation that it must not, and two beside it that it must. Only that scan builds with `--cfg rind_vartime_planted`.
 //! One more switches through a jump table under the mitigation, which the scan must follow.
+//! One more counts leading zeros, which `thumbv6m` calls a branching routine for.
 //! The rest are the multiplies and the branch the 26-bit Poly1305's scans must
 //! refuse where build.rs sets `rind_mul16`, and for Xtensa, `admin/esp32s3-poly1305`'s
 //! branch on a stored loaded bit and on one carried round a loop, and the
@@ -24,6 +25,12 @@ fn planted_wide_division(secret: u128, by: u128) -> u128 {
 /// A floating-point multiply, which is slow for a subnormal operand.
 fn planted_float(secret: f64, by: f64) -> f64 {
     secret * by
+}
+
+/// A count of leading zeros, which on a core without the instruction, such as
+/// ARMv6-M, calls the compiler's `__clzsi2`, which branches on its operand.
+fn planted_leading_zeros(secret: u32) -> u32 {
+    secret.leading_zeros()
 }
 
 /// A 32x32->64-bit multiply, `umull` on 32-bit ARM, which a Cortex-M3 ends
@@ -68,6 +75,30 @@ fn planted_secret_branch(secret: &u32, addend: u32) -> u32 {
             "addi {out}, {out}, -1",
             "bnez {out}, 2f",
             "mv {out}, {addend}",
+            "2:",
+            out = out(reg) out,
+            secret = in(reg) secret,
+            addend = in(reg) addend,
+            options(nostack, readonly),
+        );
+    }
+    out
+}
+
+/// The same branch as Thumb-1, which has no conditional move either, spells
+/// it, on the flags a shift sets. The `thumbv6m` scan must reject it.
+#[cfg(all(target_arch = "arm", rind_mul16, not(rind_mul16_top)))]
+#[inline(never)]
+fn planted_secret_branch(secret: &u32, addend: u32) -> u32 {
+    let out: u32;
+    // SAFETY: the instructions read `*secret`, a valid `u32`, and write
+    // only `out` and the flags.
+    unsafe {
+        core::arch::asm!(
+            "ldr {out}, [{secret}]",
+            "lsls {out}, {out}, #31",
+            "beq 2f",
+            "mov {out}, {addend}",
             "2:",
             out = out(reg) out,
             secret = in(reg) secret,
@@ -178,12 +209,17 @@ static WIDE_DIVISION: fn(u128, u128) -> u128 = planted_wide_division;
 #[used]
 static FLOAT: fn(f64, f64) -> f64 = planted_float;
 #[used]
+static LEADING_ZEROS: fn(u32) -> u32 = planted_leading_zeros;
+#[used]
 static LONG_MULTIPLY: fn(u32, u32) -> u64 = planted_long_multiply;
 #[used]
 static RAW_HALF_MULTIPLY: fn(u32, u32) -> u32 = planted_raw_half_multiply;
 #[used]
 static MULTIPLY_BY_FIVE: fn(u32) -> u32 = planted_multiply_by_five;
-#[cfg(target_arch = "riscv32")]
+#[cfg(any(
+    target_arch = "riscv32",
+    all(target_arch = "arm", rind_mul16, not(rind_mul16_top))
+))]
 #[used]
 static SECRET_BRANCH: fn(&u32, u32) -> u32 = planted_secret_branch;
 #[cfg(target_arch = "xtensa")]

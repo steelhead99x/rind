@@ -491,14 +491,4 @@ theorem exchangeWith_ok (hc : BaseCfgOk c) (hC : Law c.C) {mq : Prog isa} {W : L
       (∀ r ∈ Cfg.saved.map Prod.fst, s'.gpr r = s₀.gpr r) ∧ EPost c s₀ s' :=
   exchangeWithX_ok hc hC (hmq.x []) hW hp.toX flat hci
 
-/-- `vg_ecdh_<curve>`, by the window method or the ladder (`mulQ_ok`), given
-that a curve calling `vg_<curve>_mul` has four words and that function no calls. -/
-theorem exchange_ok (hc : BaseCfgOk c) (hC : Law c.C) {s₀ : State} (hp : EPre c s₀)
-    (hm : c.mul.isSome = true → (c.n = 4 ∨ c.n = 6 ∨ c.n = 8 ∨ c.n = 5) ∧
-      (c.mulAdd = false → c.mulFn.noCalls = true) ∧ (c.mulAdd = true → Mont.callOf c.MP' = none) := by exact fun h => absurd h (by decide))
-    (hci : CheckInl c false := by first | rfl | decide | (cases ‹Bool› <;> decide)) :
-    WP isa (Impl.Ecdh.X86_64.Cfg.exchange c).inline s₀ fun s' =>
-      (∀ r ∈ Cfg.saved.map Prod.fst, s'.gpr r = s₀.gpr r) ∧ EPost c s₀ s' :=
-  exchangeWith_ok hc hC (mulQ_ok hc hC hm) (mulQ_w hc) hp false hci
-
 end VG.Proof.Ecdh.X86_64

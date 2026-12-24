@@ -5,7 +5,6 @@ public import VerifiedGarbage.Proof.AesGcm.AArch64.DirectGather.MediumStart
 import VgOwned.Proof.Framework.BytesAt
 import VerifiedGarbage.Proof.Framework.AddrArith
 import VerifiedGarbage.Proof.Framework.Offset
-import VerifiedGarbage.Proof.AesGcm.ScratchGather
 
 /-! Permissions, padded inputs, and memory agreement for the bounded CTR-call leaf. -/
 

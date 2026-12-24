@@ -1,7 +1,7 @@
 module
 
 public import VerifiedGarbage.Impl.Bignum.X86_64
-public import VerifiedGarbage.Impl.Bignum.X86_64.BaseSquare
+public import VerifiedGarbage.Impl.Bignum.X86_64.AdxSquare
 
 /-!
 # Montgomery multiplication as a function (x86-64)
@@ -56,11 +56,6 @@ def basesR : List Instr :=
 
 /-- The callee-saved registers back. -/
 def leave : List Instr := unsaves
-
-/-- `vg_rsa_mont_mul`: `montMul` (`aN`, `aAcc`, `aTmp`) for the arrays in
-`edx`, `ecx` and `r8d`, or `BaseSquare.square` if `a = b`. -/
-def mulBase : Prog isa :=
-  .seq (.block (enter ++ basesR)) (.seq BaseSquare.mulTail (.block leave))
 
 /-- The indices `o`, `a`, `b` into the argument registers. -/
 def args (o a b : Nat) : List Instr :=

@@ -524,7 +524,7 @@ fn batch4_in_place<const P: usize, const OUT: usize>(
             .0
             .first_chunk_mut::<4>()
     {
-        Some(crate::low::sha3_keccak4x_shake256(full, &RC, out))
+        Some(crate::low::sha3_keccak4x_shake256(full, out))
     } else {
         None
     }
@@ -552,7 +552,7 @@ fn batch4<const OUT: usize, const P: usize>(
         inputs[Ord::min(3, lanes - 1)],
     ];
     let mut digests = [[0u8; 32]; 4];
-    let done = crate::low::sha3_keccak4x_shake256(&full, &RC, &mut digests);
+    let done = crate::low::sha3_keccak4x_shake256(&full, &mut digests);
     if done {
         copy_batch(outputs, &digests, lanes);
     }
@@ -573,7 +573,7 @@ fn batch8_in_place<const P: usize, const OUT: usize>(
             .0
             .first_chunk_mut::<8>()
     {
-        Some(crate::low::sha3_keccak8x_shake256(full, &RC, out))
+        Some(crate::low::sha3_keccak8x_shake256(full, out))
     } else {
         None
     }
@@ -605,7 +605,7 @@ fn batch8<const OUT: usize, const P: usize>(
         inputs[Ord::min(7, lanes - 1)],
     ];
     let mut digests = [[0u8; 32]; 8];
-    let done = crate::low::sha3_keccak8x_shake256(&full, &RC, &mut digests);
+    let done = crate::low::sha3_keccak8x_shake256(&full, &mut digests);
     if done {
         copy_batch(outputs, &digests, lanes);
     }

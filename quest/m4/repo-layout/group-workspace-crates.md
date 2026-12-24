@@ -33,4 +33,4 @@ Implementation guidance:
 
 ## Required
 
-- [Cut local development and merge-queue CPU and memory 10x](/quest/m0/dev-speed/README.md) - finishes adding `rind-tests` and `rind-low` before relocating crates once cleanly
+- [Cut local development and merge-queue CPU and memory 10x](/quest/m4/dev-speed/README.md) - finishes adding `rind-tests` and `rind-low` before relocating crates once cleanly

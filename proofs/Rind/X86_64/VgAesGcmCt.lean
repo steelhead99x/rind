@@ -6,7 +6,7 @@ public import Cosim.ProgsX86_64Roots
 public import VerifiedGarbage.Spec.Gcm.Contiguous
 public import VerifiedGarbage.TCB.X86_64.Target
 import all Rind.VgAudit.Artifacts.AesGcm.X86_64
-import all VerifiedGarbage.Artifacts.AesGcm.X86_64
+import all VgOwned.Artifacts.AesGcm.X86_64
 public section
 
 /-!

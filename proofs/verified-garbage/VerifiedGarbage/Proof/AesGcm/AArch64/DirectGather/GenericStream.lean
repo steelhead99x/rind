@@ -8,7 +8,7 @@ import VerifiedGarbage.Proof.Framework.AddrArith
 import VerifiedGarbage.Proof.AesGcm.AArch64.Env
 public import VerifiedGarbage.Proof.AesGcm.AArch64.Crypt
 import VerifiedGarbage.Proof.Cmac.Frame
-public import VerifiedGarbage.Proof.AesGcm.AArch64.Gather.Loop
+public import VerifiedGarbage.Proof.AesGcm.AArch64.Gather.Copy
 import VerifiedGarbage.Proof.AesGcm.AArch64.Callee
 import VerifiedGarbage.Proof.Gcm.SealGather
 
@@ -349,9 +349,8 @@ namespace VG.Proof.AesGcm.AArch64.DirectGather.Generic
 
 open VG VG.AArch64
 open VG.Spec.Aes (bytesAt)
-open VG.Spec.Gcm (Block blockAt blocksAt gathered gatheredLen)
+open VG.Spec.Gcm (Block blockAt blocksAt)
 open VG.Proof.Gcm (Ctr CtrUsing xorKs)
-open VG.Proof.AesGcm.AArch64.Gather (sb sl)
 open VG.Impl.AesGcm.AArch64.DirectGather (hashO)
 
 structure TextArgs where
@@ -366,32 +365,10 @@ structure TextArgs where
   count : Nat
   dst : Addr
 
-abbrev TextArgs.gl (a : TextArgs) (s : State) (i : Nat) := gatheredLen 64 s.mem a.src i
-abbrev TextArgs.total (a : TextArgs) (s : State) := a.gl s a.count
-abbrev TextArgs.pt (a : TextArgs) (s : State) (i : Nat) := gathered 64 s.mem a.src i
 abbrev TextArgs.ciph (a : TextArgs) (s : State) := ciphOf s.mem a.Ctx a.R
 abbrev atOff (p : Addr) (n : Nat) := p + BitVec.ofNat 64 n
 abbrev textFrame (a : TextArgs) (O : Addr) (n : Nat) : List Region :=
   [⟨O,n⟩,⟨atOff a.St 16,16⟩,⟨atOff a.St 48,32⟩,⟨atOff a.W hashO,8⟩,⟨atOff a.W 512,a.Wn-512⟩]
-
-structure PiecesPre (a : TextArgs) (s : State) : Prop where
-  lay : Lay a.Wn a.Ctx a.St a.W
-  env : Env a.Wn a.Ctx a.St a.W a.SP s
-  rounds : a.R = 10 ∨ a.R = 12 ∨ a.R = 14
-  x22 : s.gpr .x22 = BitVec.ofNat 64 a.R
-  x25 : s.gpr .x25 = 0
-  x26 : s.gpr .x26 = a.dst
-  x27 : s.gpr .x27 = a.src
-  x28 : s.gpr .x28 = BitVec.ofNat 64 a.count
-  descLt : 16*a.count < 2^64
-  desc : DataOk a.Wn a.St a.W s a.src (16*a.count)
-  dst : DataW a.Wn a.Ctx a.St a.W s a.dst (a.total s)
-  apart : (⟨a.src,16*a.count⟩ : Region).Disjoint ⟨a.dst,a.total s⟩
-  source : ∀ i < a.count, DataOk a.Wn a.St a.W s (sb s.mem a.src i) (sl s.mem a.src i)
-  sourceLayout : ∀ i < a.count, sb s.mem a.src i = atOff a.dst (a.gl s i) ∨
-    (⟨sb s.mem a.src i,sl s.mem a.src i⟩ : Region).Disjoint ⟨a.dst,a.total s⟩
-  ctr : Ctr s.mem (a.St+48) (a.St+64) (a.ciph s) a.icb 0
-  hashPtr : s.mem.readW (a.W+352) 64 = a.dst
 
 structure StreamAt (a : TextArgs) (s : State) (plain : List Byte) (n hashed : Nat) (t : State) : Prop where
   env : Env a.Wn a.Ctx a.St a.W a.SP t
@@ -407,15 +384,5 @@ structure StreamAt (a : TextArgs) (s : State) (plain : List Byte) (n hashed : Na
   y : blockAt t.mem (a.St+16) = Spec.Gcm.ghashFrom (Spec.Gcm.ctxH s.mem a.Ctx) (blockAt s.mem (a.St+16))
     (blocksAt t.mem a.dst hashed)
   frame : Frame (textFrame a a.dst n) s.mem t.mem
-
-structure TextAt (a : TextArgs) (s : State) (i h : Nat) (t : State) : Prop
-    extends StreamAt a s (a.pt s i) (a.gl s i) h t where
-  desc : t.gpr .x27 = atOff a.src (16*i)
-  count : t.gpr .x28 = BitVec.ofNat 64 (a.count-i)
-
-theorem TextAt.start {a s} (h : PiecesPre a s) : TextAt a s 0 0 s := by
-  exact ⟨⟨h.env,h.x22,h.x25,by change s.gpr .x26 = a.dst + 0; simpa using h.x26,rfl,rfl,h.ctr,
-    rfl,Nat.zero_le _,by simpa [atOff] using h.hashPtr,rfl,Frame.refl _ _⟩,
-    by simpa [atOff] using h.x27,h.x28⟩
 
 end VG.Proof.AesGcm.AArch64.DirectGather.Generic

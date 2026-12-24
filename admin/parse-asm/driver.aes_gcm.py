@@ -24,20 +24,21 @@ if __name__ == "__main__":
                 d.emit_rust_function(
                     name,
                     parameter_map=[
-                        ("inout", "inout => _"),
-                        ("inout", "blocks * 128 => _"),
-                        ("inout", "inout => _"),
+                        ("inout", "blocks.as_mut_ptr() => _"),
+                        ("inout", "blocks.len() * 128 => _"),
+                        ("inout", "blocks.as_mut_ptr() => _"),
                         ("inout", "tag.as_mut_ptr() => _"),
                         ("inout", "ivec.as_mut_ptr() => _"),
                         ("inout", "key.as_ptr() => _"),
                         ("inout", "htable.as_ptr() => _"),
                     ],
-                    func_attrs='#[expect(clippy::arithmetic_side_effects, reason = "callers cap the message at 2^36 - 32 bytes, so blocks * 128 bits fits in usize")]\n'
+                    func_attrs='#[expect(clippy::arithmetic_side_effects, reason = "callers cap the message at 2^36 - 32 bytes, so blocks.len() * 128 bits fits in usize")]\n'
                     '#[target_feature(enable = "%s")]\n'
                     % ("aes,sha3" if alt else "aes"),
-                    # In place, which the proofs allow: `in_p = out_p`.
-                    rust_decl="unsafe fn %s(inout: *mut [u8; 16], blocks: usize, tag: &mut [u8; 16], ivec: &mut [u8; 16], key: &[[u8; 16]; %d], htable: &[[u64; 2]; %d])"
-                    % (name, rounds + 1, 12 if alt else 6),
+                    # In place, which the proofs allow: `in_p = out_p`. The
+                    # four-way kernels read the first six entries of `htable`.
+                    rust_decl="unsafe fn %s(blocks: &mut [[u8; 16]], tag: &mut [u8; 16], ivec: &mut [u8; 16], key: &[[u8; 16]; %d], htable: &[[u64; 2]; 12])"
+                    % (name, rounds + 1),
                     several_exits=alt,
                 )
                 # A BTI landing pad means nothing inside inline assembly.

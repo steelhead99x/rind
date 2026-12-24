@@ -5,8 +5,9 @@
 # commit's, and fails unless one passed with its `lean` job. Such a run checked
 # the bytes, every Lean and HOL Light proof main had not passed on the same
 # inputs, and the cosimulation. A push runs `lean` only when it lands a release
-# PR, reusing Sunday's weekly verdict when the Lean inputs match, so another
-# push's run never counts. The weekly run's model and spec tests (`vg`, `neon`,
+# PR, reusing a scheduled run's verdict when the Lean inputs match, so another
+# push's run never counts. Nor do nightly.yml's and weekly.yml's calls, which
+# are no runs of prove.yml. The weekly model and spec tests (`vg`,
 # `spec-tests`) are left to `just release-check`.
 # release.yml runs this before publishing.
 #
@@ -30,9 +31,10 @@ pathspecs() {
 }
 
 # Polls a minute apart: up to 10 minutes for a run to appear, as GitHub starts
-# the push's beside this one, then until one passes or all have ended. No run
-# on main is cancelled by another (prove.yml), so one that ended without
-# passing failed or was stopped, and is never retried.
+# the push's beside this one, then until one passes or all have ended. Only a
+# push that landed no release PR, which runs no `lean` and never counts, can be
+# cancelled by another run (prove.yml), so one that ended without passing
+# failed or was stopped, and is never retried.
 appear=10
 for commit in $(git rev-list --first-parent --reverse "${range[@]}"); do
     # release-plz's own test for a release (release_always = false): a pull
@@ -64,7 +66,7 @@ for commit in $(git rev-list --first-parent --reverse "${range[@]}"); do
 
     polls=0
     while :; do
-        # main's own runs: a push, the Sunday schedule, or a dispatch on main.
+        # main's own runs: a push or a dispatch on main.
         runs=$(for sha in "${same[@]}"; do
             gh api "repos/$GH_REPO/actions/workflows/prove.yml/runs?head_sha=$sha&branch=main&per_page=100" \
                 --jq '.workflow_runs[] | select(.event != "pull_request")'

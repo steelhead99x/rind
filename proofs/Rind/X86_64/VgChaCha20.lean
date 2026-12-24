@@ -135,16 +135,15 @@ theorem vg_chacha20_apply_avx512vl_spec (runs : StreamRuns) (st : VgState) (t : 
 nonce into a buffer, for as many blocks as remain before the block counter
 wraps, on either routine. -/
 @[step]
-theorem cipher_vg_spec (runs : StreamRuns) (hu : ∃ s, VgState.uninit = ok s) (v : low.x86_64.chacha20.Vg)
+theorem cipher_vg_spec (runs : StreamRuns) (v : low.x86_64.chacha20.Vg)
     (key : Std.Array U32 8#usize) (counter_nonce : Std.Array U32 4#usize) (buffer : Slice U8)
     (hl : counter_nonce.val[0]!.val + (buffer.length + 63) / 64 ≤ 2 ^ 32) :
     low.x86_64.chacha20.cipher_vg v key counter_nonce buffer ⦃ r =>
       r.length = buffer.length ∧
       bvs r.val = chacha20.encrypt (wordBytes key.val) counter_nonce.val[0]!.bv
         (wordBytes (counter_nonce.val.drop 1)) (bvs buffer.val) ⦄ := by
-  obtain ⟨s, hs⟩ := hu
   unfold low.x86_64.chacha20.cipher_vg
-  cases v <;> simp only [hs, bind_ok]
+  cases v <;> simp only [VgState.uninit, bind_ok]
   all_goals
     step as ⟨st, hst⟩
     have hm := vg.bytesAt_mem_state

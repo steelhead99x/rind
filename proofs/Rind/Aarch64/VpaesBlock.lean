@@ -170,11 +170,12 @@ def scheduleImage (n : Nat) (keys : Nat → Quad32) : Mem := fun a =>
   else if i < 244 then (BitVec.ofNat 32 n).extractLsb' (8*(i-240)) 8
   else if i < 1776 then byte rows[(i-1024)/16]! ((i-1024)%16) else 0
 
-private def witness (dec : Bool) (alg : Algorithm) (ks : List Quad32) : S where
+private def witness (dec : Bool) (alg : Algorithm) (ks : List Quad32) (x : Quad32) : S where
   vg := {
     gpr := fun r => if r = .x2 then 0 else 512
     sp := 4096
-    mem := scheduleImage (nr alg - 1) (expanded dec alg ks)
+    mem := fun p => if 512 ≤ p.toNat ∧ p.toNat < 528 then byte x (p.toNat - 512)
+      else scheduleImage (nr alg - 1) (expanded dec alg ks) p
     syms := fun _ => 1024
     rd := [⟨0,244⟩,⟨1024,752⟩]
     wr := [⟨512,16⟩,⟨4080,16⟩]}
@@ -206,15 +207,37 @@ theorem image_rounds (n : Nat) (keys : Nat → Quad32) :
   simp only [scheduleImage, addr, show ¬240+i < 240 by omega, show 240+i < 244 by omega, ↓reduceIte,
     show 240+i-240 = i by omega]
 
-theorem block_witness (dec : Bool) (alg : Algorithm) (ks : List Quad32) :
-    ∃ s, BlockPre dec alg ks s := by
-  refine ⟨witness dec alg ks, ⟨?_, image_constants (nr alg - 1) (expanded dec alg ks)⟩, ?_,
-    ⟨by cases alg <;> simp [sizeOk, nr], ?_, image_rounds (nr alg - 1) (expanded dec alg ks), ?_⟩,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+private theorem witness_read (dec : Bool) (alg : Algorithm) (ks : List Quad32) (x : Quad32) (p : Addr) (n : Nat)
+    (h : p.toNat + n ≤ 512 ∨ 528 ≤ p.toNat ∧ p.toNat + n ≤ 2048) :
+    (witness dec alg ks x).vg.mem.read p n = (scheduleImage (nr alg - 1) (expanded dec alg ks)).read p n := by
+  apply Mem.read_congr
+  intro i hi
+  exact ite_eq_right (by bv_omega)
+
+/-- Every block and expanded schedule has a call, with the tables at 1024. -/
+theorem block_witness (dec : Bool) (alg : Algorithm) (ks : List Quad32) (x : Quad32) :
+    ∃ s, BlockPre dec alg ks s ∧ s.vg.mem.read (src s) 16 = x ∧ s.vg.syms consts = 1024 := by
+  refine ⟨witness dec alg ks x, ⟨⟨?_, fun j hj => ?row⟩, ?_,
+    ⟨by cases alg <;> simp [sizeOk, nr], ?_, ?rounds, ?key⟩,
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?block, rfl⟩
+  case row =>
+    exact (witness_read dec alg ks x (rowAddr 1024 j) 16 (.inr (by unfold rowAddr; bv_omega))).trans
+      (image_constants _ _ _ hj)
+  case rounds => exact (witness_read dec alg ks x 240 4 (.inl (by decide))).trans (image_rounds _ _)
+  case key =>
+    intro j hj
+    have hj : j ≤ 14 := by cases alg <;> simp [nr] at hj <;> omega
+    exact (witness_read dec alg ks x (rowAddr 0 j) 16 (.inl (by unfold rowAddr; bv_omega))).trans
+      (image_schedule _ _ _ hj)
+  case block =>
+    apply Mem.read_eq_of_bytes
+    intro i hi
+    have at' : ((512 : Addr) + BitVec.ofNat 64 i).toNat = 512 + i := by bv_omega
+    refine (ite_eq_left (show 512 ≤ ((512 : Addr) + BitVec.ofNat 64 i).toNat ∧
+      ((512 : Addr) + BitVec.ofNat 64 i).toNat < 528 by omega)).trans ?_
+    change byte x (((512 : Addr) + BitVec.ofNat 64 i).toNat - 512) = _
+    rw [at', Nat.add_sub_cancel_left, byte]
   all_goals try (simp only [witness, frame, dst, src]; decide)
-  · intro j hj
-    apply image_schedule (nr alg - 1) (expanded dec alg ks) j
-    cases alg <;> simp [nr] at hj <;> omega
   all_goals
     intro x hx hy
     simp [src, dst, frame, witness] at hx hy
@@ -226,7 +249,7 @@ theorem block_correct (dec : Bool) (alg : Algorithm) (ks : List Quad32) :
     (∀ s, BlockPre dec alg ks s → ∃ t v, Exec I (blockCode dec) s t v ∧ BlockPost dec alg ks s v) ∧
     ConstantTime I (fun s => ∃ keys, BlockPre dec alg keys s) Public (blockCode dec) ∧
     ∃ s, BlockPre dec alg ks s :=
-  ⟨fun _ => block_run, block_ct dec alg, block_witness dec alg ks⟩
+  ⟨fun _ => block_run, block_ct dec alg, (block_witness dec alg ks 0).imp fun _ => And.left⟩
 
 end rind.aarch64.vpaes
 

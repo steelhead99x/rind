@@ -79,3 +79,12 @@ root = "Rind.SpecTest.Server"
 [[lean_exe]]
 name = "model-check"
 root = "Rind.SpecTest.ModelCheck"
+
+# The translations name instances alike, so each links into its own executable.
+[[lean_exe]]
+name = "portable-check"
+root = "Rind.SpecTest.PortableCheck"
+
+[[lean_exe]]
+name = "mcu-check"
+root = "Rind.SpecTest.McuCheck"

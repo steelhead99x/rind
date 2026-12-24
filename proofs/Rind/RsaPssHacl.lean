@@ -1,5 +1,6 @@
 module
 public import Rind.Hacl.RsaPss
+public import Rind.RsaCrt
 public import Rind.RsaSignLemmas
 @[expose] public section
 
@@ -12,9 +13,8 @@ it, over any hash whose outputs have the algorithm's length.
 
 HACL* signs with the private exponent `d` and returns no signature unless
 `(m^d mod n)^e mod n` is `m`; `Rind.Rsa` signs by the CRT. Signing is equal
-for a key whose CRT operation computes `m^d mod n` and whose `e` inverts it,
-for each `m < n`, which the theorem assumes: no audited spec states the CRT
-form. Both leave the hash's input bounds to the caller, which HACL*'s
+for a key whose components meet RFC 8017's `CrtRelations` with prime `p` and
+`q`, by `Rind.RsaCrt`. Both leave the hash's input bounds to the caller, which HACL*'s
 `rsapss_sign` and `rsapss_verify` check, so the theorems state them, with
 `msgLen` the message's length as F*'s refinement makes it.
 -/
@@ -367,14 +367,14 @@ theorem hacl_rsavp1 (n e s : Nat) (hn : 1 < n) :
     rsavp1 n e s = if s < n then some (hacl.powMod n s e) else none := by
   rw [rsavp1, hacl_powMod _ _ _ hn]
 
-/-- RSASSA-PSS-SIGN, by the CRT, is `rsapss_sign` for a key whose CRT
-operation is `m^d mod n` and whose `e` inverts it, where the hash's input
-bounds that HACL* checks hold. -/
+/-- RSASSA-PSS-SIGN, by the CRT, is `rsapss_sign`, with `d`, for a key whose
+prime factors meet RFC 8017's relations, where the hash's input bounds that
+HACL* checks hold. -/
 theorem hacl_rsapssSign (hash : HashAlg → List Byte → List Byte) (a : HashAlg)
     (ha : hacl.hashIsSupported a = true) (hH : ∀ x, (hash a x).length = hacl.hashLength a)
     (modBits : Nat) (skey : hacl.RsapssSkey modBits) (p q dP dQ qInv : Nat)
-    (hCrt : ∀ m < skey.pkey.n, rsasp1Crt p q dP dQ qInv m = m ^ skey.d % skey.pkey.n)
-    (hKey : ∀ m < skey.pkey.n, (m ^ skey.d % skey.pkey.n) ^ skey.pkey.e % skey.pkey.n = m)
+    (hkey : CrtRelations skey.pkey.n p q skey.d dP dQ qInv skey.pkey.e)
+    (hp : p.Prime) (hq : q.Prime)
     (sLen : Nat) (salt : List Byte) (hsalt : salt.length = sLen) (msg : List Byte) :
     hacl.rsapssSign hash a modBits skey sLen salt msg.length msg =
       if sLen + hacl.hashLength a + 8 ≤ hacl.maxSizeT ∧
@@ -402,12 +402,27 @@ theorem hacl_rsapssSign (hash : HashAlg → List Byte → List Byte) (a : HashAl
       have hk : skey.pkey.n < 2 ^ (8 * hacl.blocks modBits 8) :=
         lt_of_lt_of_le hn.2 (Nat.pow_le_pow_right (by norm_num) (by unfold hacl.blocks; omega))
       simp only [hfit, hsize, decide_true, Bool.and_true, ↓reduceIte, hacl.rsapssSign_, hacl_os2ip,
-        hacl_powMod _ _ _ hn1, hKey _ hmn, beq_self_eq_true, rsassaPssSign, hEnc, Option.bind_some,
-        hCrt _ hmn, hacl_i2osp, hacl_octetLen, show _ < 2 ^ (8 * hacl.blocks modBits 8) from hs.trans hk]
+        hacl_powMod _ _ _ hn1, hkey.pow_pow_eq hp hq hmn, beq_self_eq_true, rsassaPssSign, hEnc, Option.bind_some,
+        hkey.rsasp1Crt_eq hp hq, hacl_i2osp, hacl_octetLen, show _ < 2 ^ (8 * hacl.blocks modBits 8) from hs.trans hk]
     · have hshort : (modBits - 1 + 7) / 8 < hacl.hashLength a + salt.length + 2 := by
         unfold hacl.blocks at hfit; omega
       simp [hfit, hsize, rsassaPssSign, emsaPssEncode, hshort]
   · simp [hb]
+
+/-- A key meeting RFC 8017's relations with prime factors is one of HACL*'s,
+which takes `n` of `modBits` bits and positive exponents. -/
+theorem CrtRelations.hacl_skey {N P Q D DP DQ QINV E : Nat}
+    (h : CrtRelations N P Q D DP DQ QINV E) (hP : P.Prime) (hQ : Q.Prime) :
+    ∃ skey : hacl.RsapssSkey N.size, skey.pkey.n = N ∧ skey.pkey.e = E ∧ skey.d = D := by
+  have hodd := h.odd hP hQ
+  have h1 : 1 < N := by
+    rw [h.1]; exact lt_of_lt_of_le hP.one_lt (Nat.le_mul_of_pos_right _ hQ.pos)
+  have hs : 1 < N.size := Nat.lt_size.mpr h1
+  have hle : 2 ^ (N.size - 1) ≤ N := Nat.lt_size.mp (by omega)
+  have hne : 2 ^ (N.size - 1) ≠ N := fun he => by
+    rw [← he, Nat.two_pow_mod_two_eq_one] at hodd; omega
+  exact ⟨⟨⟨N, E, by omega, ⟨lt_of_le_of_ne hle hne, Nat.lt_size_self N⟩, h.e_pos⟩, D, h.d_pos⟩,
+    rfl, rfl, rfl⟩
 
 /-- RSASSA-PSS-VERIFY is `rsapss_verify` where the hash's input bounds that
 HACL* checks hold. -/

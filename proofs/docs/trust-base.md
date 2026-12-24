@@ -1,16 +1,21 @@
 ## Trust base
 
-Beyond Lean's kernel, the items below. Those that trust a Rind-authored spec
+Beyond Lean's kernel and the [upstream foundations](#upstream-foundations), the items below. Those that trust a Rind-authored spec
 to transliterate a standard, rather than an audited upstream spec, are
 unaudited until a proof shows the spec equal to an audited one, as
 [`admin/lean_foundations.py`](../../admin/lean_foundations.py) records:
 `admin/bench-report` marks a theorem stated in one ? at best, however many
-vectors the spec passes.
+vectors the spec passes. Whatever of `proofs/`'s own a ✓ rests on also needs the
+maintainer's [signature](../../CONTRIBUTING.md#signed-foundations), which
+[the ledger](../ledger/reviews.md) lists.
 
 - Charon and Aeneas's translation, and Aeneas's models of `core`, with
-  the models in `Rind/Core.lean` and `Rind/CoreLittleEndian.lean`.
+  the models in `Rind/Core.lean`.
 - That each hand model computes what the Rust it quotes does. They add no
-  axiom.
+  axiom. Those that [compute on data](../ledger/computing-hand-models.md) keep
+  a theorem at ?.
+- That the [API policies](../ledger/policies.md) accept the inputs they should:
+  each limit there cites its source.
 - For the theorems that rest on `bv_decide`, the bitsliced AES's among them,
   Lean's compiler: each call adds an axiom that the compiled LRAT checker
   accepted a SAT solver's certificate. cake_lpr rechecks each certificate
@@ -103,13 +108,20 @@ vectors the spec passes.
 - That `Rind/Rsa.lean` transliterates RFC 8017's RSASSA-PKCS1-v1_5 signing
   and verification, RSAES-OAEP encryption and decryption, and RSASP1 and RSADP
   by the CRT. `Rind/RsaPssHacl.lean` proves its RSASSA-PSS equal to
-  `Rind/Hacl/RsaPss.lean`'s, signing for keys whose CRT operation computes
-  `m^d mod n` and whose `e` inverts it.
+  `Rind/Hacl/RsaPss.lean`'s, signing for keys that meet RFC 8017's
+  relations with prime factors, whose CRT operation `Rind/RsaCrt.lean` proves
+  equal to `m^d mod n`.
 - That `Rind/HaclAes.lean` transliterates HACL*'s AES-128 and AES-256
   encryption and CTR from `Spec.AES`, `Spec.GaloisField`, `Spec.Agile.Cipher`
   and `Spec.Agile.CTR`, including the loops and byte conversions from
   `Lib.LoopCombinators`, `Lib.Sequence` and `Lib.ByteSequence` at
   [f557259007db](https://github.com/hacl-star/hacl-star/tree/f557259007db9933442dde10aa995c1b00bd3446).
+- That `Rind/CryptolAesKw.lean` transliterates cryptol-specs' `AES.cry`,
+  `AESKeyWrap.cry` and `AESKeyWrapPadded.cry` at
+  [fba861b858fc](https://github.com/GaloisInc/cryptol-specs/tree/fba861b858fc62e6f77e7bc033d81eff6c0af9df/Primitive/Symmetric/Cipher/Block),
+  the revision aws-lc-verification
+  [797302470c17](https://github.com/awslabs/aws-lc-verification/tree/797302470c17/SAW/proof/AES_KW)
+  proves aws-lc's key wrap against, with the Cryptol primitives they use.
 - That `Rind/Hacl/RsaPss.lean` transliterates HACL*'s `specs/Spec.RSAPSS.fst`
   and the library definitions it uses, at the commit it cites.
 - That `Rind/HaclRfc8439.lean` transliterates HACL*'s
@@ -132,27 +144,21 @@ vectors the spec passes.
   `Rind/AesInverse.lean` transliterates FIPS 197's equivalent inverse cipher,
   its inverse S-box and `InvMixColumns` irreducible; and that `Rind/Aes.lean`'s header
   mask is RFC 9001's, `Rind/AesModes.lean`'s CTR and CBC SP 800-38A's with
-  RFC 5652's PKCS#7 padding, and `Rind/AesKw.lean`'s KW and KWP SP 800-38F's.
-- That `Rind/X86_64/Simd.lean`'s and `Rind/Aarch64/Neon.lean`'s intrinsics
-  compute what their instructions do beyond the inputs they are tested on.
+  RFC 5652's PKCS#7 padding, and `Rind/AesKw.lean`'s KW and KWP SP 800-38F's,
+  proven equal to cryptol-specs' for AES-256 alone.
+- That `Rind/X86_64/Simd.lean`'s intrinsics compute what their instructions do beyond the inputs they are tested on.
   For the carry-less product, `Rind/X86_64/Ghash.lean` proves the packed
   PCLMULQDQ result for every immediate against SymCrypt's `clmul64` at
   `c2e575ac`. Only the pure definition is imported. The lane selectors
   agree with upstream [x86_PCLMULQDQ](https://github.com/awslabs/s2n-bignum/blob/aa59eba476b9f08fd1f09b6db5ede656f2f48eb0/x86/proofs/x86.ml#L1333-L1342)
-  by inspection. `Rind/Aarch64/GhashPmull.lean` proves agreement with
-  ArmPilot's `PolynomialMult`. This still trusts `admin/import-sail`'s
-  replacement of the ASL loop by a fold and leaves decoding unchecked.
-  The vector and fuzz drivers compare PSHUFB at all three widths against
-  Rust byte indexing. They also observe the SSE2 AES register
-  load, mask packing and store separately so two reversed operations cannot
-  cancel. These comparisons check memory order, not instruction decoding.
-  `admin/simd-vectors.rs` runs each x86_64 instruction on the checking
+  by inspection.
+  The vector and fuzz drivers compare PSHUFB at 128 and 512 bits against
+  Rust byte indexing. These comparisons check memory order, not instruction
+  decoding.
+  `admin/simd-vectors.rs` runs each instruction on the checking
   machine's CPU, on every immediate it reads, zero and all-ones lanes, and
   random inputs from a fixed seed, and Lean checks each model gives the
-  same. `admin/neon-vectors.rs` does the same for the aarch64 ones; its
-  output is committed as `Rind/Aarch64/NeonVectors.lean`, which Lean checks
-  on any host, and the `prove` workflow reruns it on an aarch64 CPU and fails
-  if the output changed. `admin/avx512-vectors.rs` does the same for the
+  same. `admin/avx512-vectors.rs` does the same for the
   AVX-512, VAES, and VPCLMULQDQ ones, committed as
   `Rind/X86_64/Avx512Vectors.lean`; `admin/prove` reruns it only on a CPU
   with those features, and fails if the output changed. The eight-way ML-KEM
@@ -165,8 +171,9 @@ vectors the spec passes.
 - For `Rind/X86_64/Generated/S2n*.lean` and their AArch64 counterparts,
   the [generator's rules](generated-axioms.md#generated-axioms). These trust that loading an
   upstream proof file with `prove` admitting each goal prints the statement
-  upstream proves. For rind's own proofs, the real proof run checks the
-  printed statements. Both rely on the TOML vocabulary, the conjuncts
+  upstream proves, and that upstream's CI proves it. For rind's own proofs, and
+  the [upstream ones a ✓ rests on](hol-light.md#replayed-upstream-proofs), the
+  real proof run checks the statements instead. All rely on the TOML vocabulary, the conjuncts
   `DROPPED` lists, the Rust binding and the frame check.
 - For the axioms in `Rind/Armv7/Generated/{HolLight,Aes,RsaMont}.lean`, the AArch32
   binding, `DROPPED` and frame rules and the vocabulary of
@@ -176,7 +183,27 @@ vectors the spec passes.
   `admin/prove vg` checks against the CPU, and rind's extension of them in
   `verified-garbage/RindIsa/`, its semantics and its encoder, which `admin/prove
   vg` checks the same way and `admin/prove lean` against the bytes rind's
-  Linux build emits.
+  Linux build emits. On aarch64 only the contracts of VG's AES-GCM and ML-KEM
+  routines, and constant-time theorems over VG's programs and rind's, read these
+  models. The other functional proofs run on [Arm's Sail model](aarch64-sail.md).
+- For both targets' ML-DSA products, the x86_64 row copy and multi-way Keccak,
+  and aarch64's AES and P-521 select, one rule per target for how Rust enters
+  assembly, what it relies on afterwards and how it reads the result:
+  `Rind/CallDesc.lean` with
+  `Rind/X86_64/SysV.lean` or `Rind/Aarch64/Aapcs64.lean`. Also
+  `admin/assembly-wrapper-bindings`, which describes each call from its Rust
+  operands. `SysVProof.lean` and `Aapcs64Proof.lean` prove that every
+  description has an entry state and a result, and `Aapcs64Proof.lean` that a
+  machine loaded with the code represents some entry of each call on Arm's Sail
+  model. Without one, `SailRun` and `SailBlock` would hold vacuously. So no such
+  rule is vacuous.
+- For VG's aarch64 routines other than AES-GCM and ML-KEM, `Rind/CallDesc.lean`
+  with `Rind/Aarch64/VgCallLayout.lean`: how Rust enters the machine loaded with a
+  routine, its callees and its tables, and how it reads the result. `VgWitness.lean`
+  proves that every call their rules admit has an entry state and a result. They cover a
+  link whose calls between VG's routines use no veneer, which `admin/linked-words`
+  checks of rind's own link.
+  The other calls keep the bindings below until they move to `CallDesc`.
 - For the wrapper axioms under `Generated/`, that the quoted Rust call runs
   the byte-checked program with the binding's ABI and argument and result
   layout. `Rind/AssemblyAxiom.lean` reads the checked theorem's entry and exit
@@ -219,3 +246,31 @@ vectors the spec passes.
 - The translation ignores drops, which here wipe keys and keyed state and
   restore CPU state, and computes nothing an output
   depends on.
+
+## Upstream foundations
+
+A ✓ may rest on these, each publicly maintained with named human reviewers.
+The last column samples 20 pull requests merged by rind's pin, the latest
+updated ones on GitHub as of 2026-12-23: how many someone other than the author
+approved, and who did most often. It is thinnest for Lean, fiat-crypto,
+sail-arm and SymCrypt.
+
+| Foundation | Owner | Revision, and what pins it | Review evidence |
+|---|---|---|---|
+| Lean | Lean FRO | [v4.36.0](https://github.com/leanprover/lean4/tree/v4.36.0), `proofs/lean-toolchain` | 3 of 20 approved; 4 of 20 merged by another maintainer (`TwoFX`, `hargoniX`, `Kha`) |
+| Mathlib | Lean community | [fc4f59e577fe](https://github.com/leanprover-community/mathlib4/tree/fc4f59e577feb1a4956671bc04ac18aaaf8cd842), `proofs/lake-manifest.json` | bors merges only what a [listed maintainer](https://leanprover-community.github.io/teams/maintainers.html) approves, so GitHub shows its pull requests as closed |
+| Aeneas | AeneasVerif | [b434e6e83413](https://github.com/AeneasVerif/aeneas/tree/b434e6e83413c88a359dd15a2068885ccc4744c2), `proofs/lakefile.toml` and `flake.nix` | 11 of 20 approved (`sonmarcho`, `oliver-butterley`, `Nadrieril`); 18 of 20 merged by another maintainer |
+| Charon | AeneasVerif | [d8d7ce8db0d3](https://github.com/AeneasVerif/charon/tree/d8d7ce8db0d39b017f79d139ecf838134e22c14e), Aeneas's `charon-pin` | 7 of 20 approved (`Nadrieril`, `N1ark`) |
+| Kraken | AeneasVerif | [2d43729d743c](https://github.com/AeneasVerif/kraken/tree/2d43729d743c5c28a1f66ccb71de275c95ddcc2e), `proofs/lakefile.toml` | 19 of 20 approved (`zrlk`, `protz`, `miriampolzer`) |
+| Arm ASL via Sail | REMS, from Arm's published ASL | [329d5009fe33](https://github.com/rems-project/sail-arm/tree/329d5009fe33afcf6fa2cda0e52c1c1ed3d8a1d8), `admin/import-sail` | 1 of all 8 approved; 6 of 8 merged by another maintainer (`bacam`, `bauereiss`, `Alasdair`) |
+| HOL Light | John Harrison | [a4e3638841f8](https://github.com/jrh13/hol-light/tree/a4e3638841f84c246c7fd58f092f1f2734a0514d), `flake.nix` | 9 of 20 approved, and `jrh13` merged all 20 |
+| s2n-bignum | AWS | [aa59eba476b9](https://github.com/awslabs/s2n-bignum/tree/aa59eba476b9f08fd1f09b6db5ede656f2f48eb0), `thirdparty/s2n-bignum/RIND.md`, which lists the files rind's fork changes | 9 of 20 approved (`hanno-becker`, `jargh`, `aqjune-aws`) |
+| mlkem-native | Post-Quantum Cryptography Alliance | [e03f864b922a](https://github.com/pq-code-package/mlkem-native/tree/e03f864b922a3162f31f32d62b49080a4ad9919c), `admin/import-mlkem-native` | 20 of 20 approved (`hanno-becker`, `mkannwischer`) |
+| HACL* and Vale | Project Everest | [f557259007db](https://github.com/hacl-star/hacl-star/tree/f557259007db9933442dde10aa995c1b00bd3446), `admin/import-hacl` | 19 of 20 approved (`R1kM`, `msprotz`, `protz`) |
+| fiat-crypto | MIT | [67316f05d771](https://github.com/mit-plv/fiat-crypto/tree/67316f05d771f7f2db62beede59e9b56406a9efd), `admin/import-fiat` | 1 of 20 approved; 9 of 20 merged by another maintainer (`JasonGross`, `andres-erbsen`) |
+| aws-lc-verification | AWS | [797302470c17](https://github.com/awslabs/aws-lc-verification/tree/797302470c1703cbb1a3a6fa98daffef0bfd3d80), `admin/import-proof-quotes` | 20 of 20 approved (`andrewhop`, `justsmth`, `torben-hansen`) |
+| SymCrypt | Microsoft | [c2e575ace0ea](https://github.com/microsoft/SymCrypt/tree/c2e575ace0ea4b6b7a4184c1f19b81d1d5b2b5be), each file's header, and its digest in `admin/lean_foundations.py` | Microsoft reviews it internally: its commits name a merged pull request GitHub does not have |
+
+[nanoda](https://github.com/kixel-ai/nanoda) and
+[con-leche](https://github.com/leanprover/con-leche) recheck the Lean proofs on
+a schedule. No ✓ rests on them.

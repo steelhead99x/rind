@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Check the ledger's scanner, rejected proofs, and published documentation.
-
-The comparison over every Lean file takes seconds, so `just check` runs
-StripTests only when the scanner, admin/ledger or this file changes, or on everything.
-"""
+"""Check the ledger's scanner, rejected proofs, and published documentation."""
 
 from itertools import product
 from pathlib import Path
@@ -16,7 +12,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import lean_foundations
+from lean_dependencies import audited_axioms, edited, hol_axioms, pin_originals, rust_binding, taken_files
+from lean_foundations import (
+    AWAITING_HUMAN_REVIEW, CATEGORIES, Review, check_awaiting, check_reviews, check_used, check_vendored, signature,
+)
 from lean_source import INTERPOLATED
+from s2n_fork import changed_files
 
 ROOT = Path(__file__).resolve().parent.parent
 LEDGER = runpy.run_path(str(ROOT / "admin/ledger"))
@@ -30,6 +32,10 @@ CHAR = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^\\'\n])'")
 RAW = re.compile(r'r(#*)"')
 
 
+# Every character a branch of `reference` but its last can start with.
+SPECIAL = frozenset("-/«r'\"{}")
+
+
 def reference(src):
     """Scan one character at a time, independently of the fast span matches."""
     out = []
@@ -39,7 +45,10 @@ def reference(src):
     i = 0
     n = len(src)
     while i < n:
-        if src.startswith("--", i):
+        if src[i] not in SPECIAL:
+            out.append(src[i])
+            i += 1
+        elif src.startswith("--", i):
             j = src.find("\n", i)
             i = n if j < 0 else j
         elif src.startswith("/-", i):
@@ -200,6 +209,19 @@ class StripTests(unittest.TestCase):
                 self.compare(src)
 
 
+def without(tool, function, answer):
+    """Fake what `subprocess.<function>` gives for one of admin/'s tools. Any
+    other command still runs, since lean_foundations keeps what it answers."""
+    run = getattr(subprocess, function)
+    return patch(f"subprocess.{function}",
+                 lambda command, *args, **options: answer
+                 if any(str(part).endswith(f"admin/{tool}") for part in command) else run(command, *args, **options))
+
+
+def no_quotes():
+    return without("proof-quotes", "check_output", "")
+
+
 class RenderTests(unittest.TestCase):
     def test_audit_scope(self):
         # The scope report counts Lean declarations with the ledger's scanner.
@@ -249,7 +271,7 @@ class RenderTests(unittest.TestCase):
         render = LEDGER["render"]
         self.enterContext(patch.dict(render.__globals__, ROOT=root, GROUPS=[], ABI={}, DALEK={}, tcb_allowlist=lambda: [],
                                      QUOTED={}, hand_models=lambda: {}))
-        self.enterContext(patch("subprocess.check_output", return_value=""))
+        self.enterContext(no_quotes())
         for source, error in [("axiom extra : True", "axioms in a file no group"),
                               ("theorem extra : True := by sorry", "sorry in")]:
             with self.subTest(source=source):
@@ -265,7 +287,7 @@ class RenderTests(unittest.TestCase):
         files = [("proofs/Rind/Unexpected.lean", text)]
         self.enterContext(patch.dict(render.__globals__, lean_files=lambda: files, ABI={}, GROUPS=[], tcb_allowlist=lambda: [],
                                     DALEK={}, QUOTED={}, hand_models=lambda: {}))
-        self.enterContext(patch("subprocess.check_output", return_value=""))
+        self.enterContext(no_quotes())
         with self.assertRaisesRegex(SystemExit, r"axioms in a file no group.*Unexpected\.lean"):
             render()
 
@@ -276,7 +298,7 @@ class RenderTests(unittest.TestCase):
         groups = [g for g in LEDGER["GROUPS"] if re.fullmatch(g[0], "X86_64/VgAesCtr.lean")]
         self.enterContext(patch.dict(render.__globals__, lean_files=lambda: files, ABI={}, GROUPS=groups, tcb_allowlist=lambda: [],
                                      DALEK={}, QUOTED={}, hand_models=lambda: {}))
-        self.enterContext(patch("subprocess.check_output", return_value=""))
+        self.enterContext(no_quotes())
         with self.assertRaisesRegex(SystemExit, r"axioms in a file no group.*VgAesCtrCt\.lean"):
             render()
 
@@ -300,7 +322,7 @@ class RenderTests(unittest.TestCase):
         self.enterContext(patch.dict(render.__globals__, lean_files=lambda: files, GROUPS=[], tcb_allowlist=lambda: [],
                                      ABI={"Aarch64/Abi.lean": "aapcs64_call"}, load_allowed=lambda _: allowed,
                                      DALEK={}, QUOTED={}, hand_models=lambda: {}))
-        self.enterContext(patch("subprocess.check_output", return_value=""))
+        self.enterContext(no_quotes())
         pages = render()
         self.assertIn("Aarch64/Abi::aapcs64_call.mldsa", pages["aarch64.md"])
         self.assertNotIn("aapcs64_call", pages["x86_64.md"])
@@ -318,7 +340,7 @@ class RenderTests(unittest.TestCase):
         files.append((files[0][0], "axiom extra : True"))
         self.enterContext(patch.dict(render.__globals__, lean_files=lambda: files, ABI={}, GROUPS=[], tcb_allowlist=lambda: [],
                                     QUOTED={}, hand_models=lambda: {}))
-        self.enterContext(patch("subprocess.check_output", return_value=""))
+        self.enterContext(no_quotes())
         with self.assertRaisesRegex(SystemExit, "axioms in a file no group.*curve25519-dalek"):
             render()
 
@@ -331,7 +353,7 @@ class RenderTests(unittest.TestCase):
         main = LEDGER["main"]
         pages = {"x86_64.md": "x86_64\n", "shared.md": "shared\n"}
         self.enterContext(patch.dict(main.__globals__, DOCS=docs, LEDGER=ledger, AUDIT=audit, render=lambda: pages))
-        self.enterContext(patch("subprocess.run"))  # admin/prove quotes has its own suite.
+        self.enterContext(without("prove", "run", None))  # admin/prove quotes has its own suite.
 
         def run(action):
             with patch.object(sys, "argv", ["ledger", action]):
@@ -365,6 +387,49 @@ class RenderTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "hand-model\\(s\\) that do not exist"):
             check(models={"proofs/Rind/RetiredModel.lean"})
 
+    def test_listed_definitions_exist_in_their_sources(self):
+        check = LEDGER["check_listed_definitions"]
+        check()
+        # Each list's sources alone, with none of the copies admin/prove makes.
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        tracked = lean_foundations.committed()
+        for _, key in lean_foundations.inventory():
+            path = lean_foundations.lean_path(key.partition(":")[0])
+            self.assertIn(path, tracked)
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / path, root / path)
+        check(root)
+        key = "Rind.X86_64.P256Field:rind.x86_64.x962Coords"
+        path = root / lean_foundations.lean_path(key.partition(":")[0])
+        text = path.read_text()
+        path.write_text(text.replace("x962Coords", "sec1Coords"))
+        with self.assertRaisesRegex(SystemExit, f"their sources lack: {re.escape(key)}$"):
+            check(root)
+        path.unlink()
+        with self.assertRaisesRegex(SystemExit, re.escape(key)):
+            check(root)
+        for name, module, entry in [
+            ("SPECS_AWAITING_GROUNDING", "Rind.X86_64.RsaKey", ("a standard", ("rind.x86_64.Retired",))),
+            ("TRUSTED_API_POLICIES", "Rind.X86_64.RsaKey:rind.x86_64.Retired", next(iter(lean_foundations.TRUSTED_API_POLICIES.values()))),
+            ("COMPUTING_HAND_MODELS", "Rind.X86_64.RsaKey:rind.x86_64.Retired", "a sum"),
+        ]:
+            with self.subTest(list=name), patch.dict(getattr(lean_foundations, name), {module: entry}), \
+                    self.assertRaisesRegex(SystemExit, "their sources lack: Rind.X86_64.RsaKey:rind.x86_64.Retired$"):
+                check()
+
+    def test_check_runs_the_listed_definition_checks(self):
+        key, policy = next(iter(lean_foundations.TRUSTED_API_POLICIES.items()))
+        with patch.dict(lean_foundations.TRUSTED_API_POLICIES, {key: policy._replace(rationale="")}), \
+                patch("sys.argv", ["ledger", "check"]), self.assertRaisesRegex(SystemExit, re.escape(key) + " lacks"):
+            LEDGER["main"]()
+
+    def test_page_shows_each_policy_clause(self):
+        page = "\n".join(LEDGER["policies_page"]())
+        for key, policy in lean_foundations.TRUSTED_API_POLICIES.items():
+            for text in (key, policy.rationale, *(text for clause in policy.clauses for text in clause)):
+                with self.subTest(key=key, text=text):
+                    self.assertIn(text, page)
+
     def test_rejects_unproven_steps(self):
         render = LEDGER["render"]
         for step, error in [
@@ -381,6 +446,214 @@ class RenderTests(unittest.TestCase):
                 with patch.dict(render.__globals__, {"lean_files": lambda: [("proofs/Rind/Unexpected.lean", text)]}):
                     with self.assertRaisesRegex(SystemExit, rf"{error} proofs/Rind/Unexpected\.lean"):
                         render()
+
+
+class SignatureTests(unittest.TestCase):
+    """What the maintainer signs, which admin/test-lean-dependencies tests against compiled Lean."""
+
+    SHIM = Review("Rind.Core", "rind.core.min", "core-or-shim", "@kixelated", "2026-12-23", "0" * 64, "It is Rust's.")
+    RECORD = {"axiom": False, "lines": 1, "sha256": "0" * 64, "source": "def rind.core.min := 0"}
+    # A declaration each category may name.
+    KEYS = {
+        "generated-hol-axiom": ("Rind.X86_64.Generated.S2nSha3", "rind.x86_64.sha3_keccak_f1600_spec_generated"),
+        "minimal-abi-axiom": ("Rind.Aarch64.Abi", "rind.aarch64.aapcs64_call.mldsa"),
+        "transliterated-spec": ("Rind.HolX25519", "rind.spec.hol.ladder"),
+        "tiny-spec": ("Rind.Exec.Aes", "rind.vale.aesHeaderMask"),
+        "core-or-shim": ("Rind.Core", "rind.core.min"),
+        "api-policy": ("Rind.X86_64.RsaKey", "rind.x86_64.KeyOk"),
+        "routine-contract": ("Rind.X86_64.Sha3", "rind.x86_64.Sha3Hashed"),
+    }
+
+    def test_every_category_covers_its_own_kind_up_to_its_limit(self):
+        self.assertEqual(self.KEYS.keys(), CATEGORIES.keys())
+        for name, category in CATEGORIES.items():
+            module, declaration = self.KEYS[name]
+            review = self.SHIM._replace(module=module, declaration=declaration, category=name, upstream="a source")
+            check_reviews([review])
+            record = self.RECORD | {"axiom": category.axiom, "lines": category.lines}
+            for change, why in [
+                ({}, None),
+                ({"lines": category.lines + 1}, f"rests on {category.lines + 1} lines, more than the {category.lines}"),
+                ({"sha256": "1" * 64}, "changed since its review of 2026-12-23"),
+                ({"axiom": not category.axiom}, f"so it cannot be a {name}"),
+                ({"refused": "an ISA model"}, "rests on an ISA model"),
+            ]:
+                with self.subTest(category=name, change=change):
+                    found, reason = signature(review.key, record | change, [review])
+                    self.assertEqual(found, None if why else review)
+                    if why:
+                        self.assertIn(why, reason)
+                        with self.assertRaisesRegex(ValueError, re.escape(why)):
+                            check_used({review.key: record | change}, [review])
+                    else:
+                        check_used({review.key: record}, [review])
+
+    def test_a_copy_shares_its_review_but_an_axiom_does_not(self):
+        policy = self.SHIM._replace(module="Rind.X86_64.Policy", declaration="rind.x86_64.KeyOk")
+        self.assertEqual(signature("Rind.Armv7.Policy:rind.armv7.KeyOk", self.RECORD, [policy]), (policy, None))
+        rule = policy._replace(module="Rind.X86_64.Abi", category="minimal-abi-axiom")
+        self.assertEqual(signature("Rind.Aarch64.Abi:rind.aarch64.KeyOk", self.RECORD | {"axiom": True}, [rule]), (None, "has no review"))
+
+    def test_refuses_what_no_signature_may_cover(self):
+        for module in (
+            "Rind.Der", "Rind.Der.Oid", "Rind.Der.FunsExternal", "Foundations.Isa.Observer", "RindIsa.X86_64.Affine", "ArmPilot.Block",
+            "VerifiedGarbage.Spec", "VgOwned.Artifacts.Rsa", "AvxIfma.Field", "Cosim.Run", "Curve25519Dalek.Funs",
+            "ForHumans.Curve", "Proofs.Field", "EllipticCurve.Point",
+        ):
+            with self.subTest(module=module), self.assertRaisesRegex(ValueError, "is not allowed"):
+                check_reviews([self.SHIM._replace(module=module)])
+        # A name that only starts like one is another module.
+        check_reviews([self.SHIM._replace(module="Rind.DerLink")])
+        for change, message in (
+            ({"module": "Rind.X86_64.Funs"}, "needs none"),
+            ({"module": "Rind.SymCrypt.Sha3"}, "needs none"),
+            ({"category": "spec"}, "unknown category"),
+            ({"reviewer": "@someone"}, "is by '@someone'"),
+            ({"date": "20261223"}, "YYYY-MM-DD"),
+            ({"date": "2026-13-01"}, "YYYY-MM-DD"),
+            ({"sha256": "0" * 63}, "no SHA-256"),
+            ({"justification": " "}, "no justification"),
+            ({"category": "tiny-spec"}, "no upstream source"),
+            ({"category": "generated-hol-axiom", "upstream": "a source"}, "cannot be a generated-hol-axiom"),
+            # Else signing a call would clear a theorem of the fork's.
+            ({"category": "minimal-abi-axiom", "module": "Rind.X86_64.Generated.S2nMlKem",
+              "declaration": "rind.x86_64.mlkem_reduce_generated"}, "cannot be a minimal-abi-axiom"),
+        ):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, message):
+                check_reviews([self.SHIM._replace(**change)])
+        with self.assertRaisesRegex(ValueError, "listed twice"):
+            check_reviews([self.SHIM, self.SHIM])
+        with self.assertRaisesRegex(ValueError, "is nothing a ✓ rests on"):
+            check_used({}, [self.SHIM])
+
+    def test_only_a_marked_theorem_may_await_signature(self):
+        entry = {"library": "rind", "theorems": ["rind.a", "rind.b"]}
+        check_awaiting([entry], {"rind.a"})
+        for entries in ([], [entry | {"status": "assumed"}], [entry | {"theorems": ["rind.b"]}]):
+            with self.subTest(entries=entries), self.assertRaisesRegex(ValueError, "behind no ✓.*rind.a"):
+                check_awaiting(entries, {"rind.a"})
+
+    def test_an_edit_voids_a_review_before_the_next_replay(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        original, copy, rust = "proofs/Rind/X86_64/Policy.lean", "proofs/Rind/Aarch64/Policy.lean", "proofs/Rind/Armv7/Own.lean"
+        for path in (original, copy, rust):
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text("namespace rind.x86_64\ndef KeyOk := 1\ndef asX86_64 := KeyOk\n")
+        copied = {"Rind.Aarch64.Policy:rind.aarch64.KeyOk": self.RECORD | {"source": "def KeyOk := 1\ndef asAarch64 := KeyOk"}}
+        own = {"Rind.Armv7.Own:rind.armv7.KeyOk": self.RECORD | {"source": "def KeyOk := 1"}}
+        tracked = [original, rust]
+        self.assertEqual(edited(copied | own, root, tracked), {})
+        # An untracked copy may be stale, so only its original counts.
+        (root / original).write_text("def KeyOk := 2\n")
+        self.assertEqual(edited(copied | own, root, tracked), {next(iter(copied)): "changed since the last replay"})
+        # A target's own file stands for no other's.
+        (root / original).write_text("def KeyOk := 1\n")
+        (root / rust).write_text("def KeyOk := 2\n")
+        self.assertEqual(edited(own, root, [*tracked, "proofs/Rind/X86_64/Own.lean"]), {next(iter(own)): "changed since the last replay"})
+        axiom = {"Rind.X86_64.Generated.S2nSha3:rind.x86_64.sha3_keccak_f1600_spec_generated": self.RECORD | {"source": "", "rust": "0" * 64}}
+        self.assertIn("speaks for Rust that changed", next(iter(edited(axiom).values())))
+
+    def test_an_edit_may_extend_a_declaration(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path, key, source = "proofs/Rind/Own.lean", "Rind.Own:rind.KeyOk", "def KeyOk : Nat → Prop\n  | n => 32 ≤ n"
+        (root / path).parent.mkdir(parents=True)
+        for after, holds in [
+            ("", True), ("\n", True), ("\n\n/-- Next. -/\ntheorem x : True := trivial\n", True), ("\n-- More.\n@[simp] def x := 1\n", True),
+            (" ∨ True\n", False), ("\n    ∨ True\n", False), ("\n  -- More.\n  | _ => True\n", False), ("\nderiving Nonempty\n", False),
+        ]:
+            with self.subTest(after=after):
+                (root / path).write_text(f"namespace rind\n{source}{after}")
+                self.assertEqual(not edited({key: self.RECORD | {"source": source}}, root, [path]), holds)
+        (root / path).write_text(f"namespace rind\nprivate {source}\n")
+        self.assertTrue(edited({key: self.RECORD | {"source": source}}, root, [path]))
+
+    def test_a_rewritten_copy_answers_for_all_of_its_original(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        original, key = "proofs/Rind/X86_64/P384.lean", "Rind.Armv7.P384Field:rind.armv7.HashSpec"
+        (root / original).parent.mkdir(parents=True)
+        (root / original).write_text("def HashSpec : Prop :=\n  -- armv7: 1 < 2 ∧\n  True\n")
+        evidence = {"rind.x": {"foundations": {key: self.RECORD | {"source": "def HashSpec : Prop :=\n  1 < 2 ∧\n  True"}}}}
+        found = evidence["rind.x"]["foundations"]
+        self.assertEqual(edited(found, root, [original]).keys(), {key})
+        pin_originals(evidence, root, [original])
+        self.assertEqual(edited(found, root, [original]), {})
+        (root / original).write_text("def HashSpec : Prop :=\n  -- armv7: 1 < 3 ∧\n  True\n")
+        self.assertEqual(edited(found, root, [original]).keys(), {key})
+        # Its own line in admin/lean-copies says which of two files it copies.
+        other = "proofs/Rind/X86_64/P384Field.lean"
+        (root / other).write_text("def HashSpec := 1\n")
+        named = {key: self.RECORD | {"source": "def HashSpec := 1"}}
+        self.assertEqual(edited(named, root, [original, other]).keys(), {key})
+        # admin/prove generates this one from Rust, so only a replay reads it.
+        self.assertEqual(edited({"Rind.X86_64.MlKemTables:rind.x": self.RECORD | {"source": "def x := 1"}}, root, [original]), {})
+
+    def test_a_binding_covers_the_files_its_rust_takes(self):
+        files = rust_binding(("rind", "aarch64", "mlkem_compress_d5_generated"))[1]
+        for name in ("mlkem.rs", "mlkem_native/mlkem_poly_compress_d5_aarch64_asm.s", "mlkem_native/compress_d5_table.rs"):
+            self.assertIn(f"rind/src/low/aarch64/{name}", files)
+        files = rust_binding(("rind", "x86_64", "curve25519_x25519base_alt_spec_generated"))[1]
+        self.assertIn("rind/src/low/x86_64/curve25519_x25519base.rs", files)
+        path = ROOT / "rind/src/low/aarch64/mlkem.rs"
+        for text in ('include!(concat!("a", $x))', 'include_str!("missing.s")', "x = sym crate::low::table::K,"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "cannot tell|no file for"):
+                list(taken_files(path, text))
+
+    def test_checks_the_registry_and_what_needs_no_signature(self):
+        check = LEDGER["check_signatures"]
+        check()
+        with patch.dict(check.__globals__, check_used=lambda records: check_used(records, [self.SHIM])), \
+                self.assertRaisesRegex(SystemExit, "Rind.Core:rind.core.min, reviewed 2026-12-23, is nothing a ✓ rests on"):
+            check()
+        with patch("subprocess.check_output", return_value="proofs/Rind/Funs.lean\0proofs/Rind/FunsExternal.lean\0proofs/Rind/X86_64/Types.lean\0"), \
+                self.assertRaisesRegex(SystemExit, "only Aeneas may write proofs/Rind/Funs.lean, proofs/Rind/X86_64/Types.lean, "):
+            check()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        shutil.copytree(ROOT / "proofs/Rind/SymCrypt", root / "proofs/Rind/SymCrypt")
+        check_vendored(root)
+        with (root / "proofs/Rind/SymCrypt/Sha3.lean").open("a") as f:
+            f.write("-- Another line.\n")
+        with self.assertRaisesRegex(ValueError, "SymCrypt/Sha3.lean is not the vendored file"):
+            check_vendored(root)
+
+    def test_check_runs_the_signature_checks(self):
+        main = LEDGER["main"]
+        with patch.dict(main.__globals__, check_signatures=lambda: sys.exit("void signature")), \
+                patch("sys.argv", ["ledger", "check"]), self.assertRaisesRegex(SystemExit, "void signature"):
+            main()
+
+    def test_page_shows_each_reviewed_text(self):
+        page = LEDGER["reviews_page"]
+        self.assertIn("None yet.", page([], {}, AWAITING_HUMAN_REVIEW))
+        self.assertIn("- `rind.aarch64.x25519_agree`", page([], {}, AWAITING_HUMAN_REVIEW))
+        text = "\n".join(page([self.SHIM._replace(upstream="Rust 1.90")], {self.SHIM.key: self.RECORD, "Rind.Other:rind.other": self.RECORD}, ()))
+        for shown in ("Reviewed by kixelated on 2026-12-23", "0" * 64, "It is Rust's.", "Upstream: Rust 1.90",
+                      "Covers `Rind.Core:rind.core.min`, 1 lines", self.RECORD["source"]):
+            self.assertIn(shown, text)
+        self.assertNotIn("rind.other", text)
+        self.assertNotIn("Awaiting", text)
+
+    def test_excludes_what_upstream_never_proved(self):
+        fork, _ = changed_files((ROOT / "thirdparty/s2n-bignum/RIND.md").read_text())
+        name = ("rind", "x86_64", "sha3_keccak_f1600_spec_generated")
+        entry = hol_axioms()[name]
+
+        def audited(entry, changed):
+            return name in {n for _, n in audited_axioms({name: entry}, changed)}
+
+        self.assertTrue(audited(entry, fork))
+        # AArch64's routine of the same name is another.
+        self.assertTrue(audited(entry, fork | {"arm/sha3/sha3_keccak_f1600.S", "arm/proofs/sha3_keccak_f1600.ml"}))
+        for change in ({"rind": True}, {"peephole": {"import": "Rind.X86_64.MulP521"}}):
+            with self.subTest(change=change):
+                self.assertFalse(audited(entry | change, fork))
+        for file in (entry["file"], "x86/sha3/sha3_keccak_f1600.S", "x86_att/sha3/sha3_keccak_f1600.S"):
+            with self.subTest(file=file):
+                self.assertFalse(audited(entry, fork | {file}))
+        names = {n for _, n in audited_axioms()}
+        self.assertIn(name, names)
+        for lost in ("mlkem_reduce_generated", "mlkem_tobytes_generated", "bignum_mul_p521_spec_generated"):
+            self.assertIn(("rind", "x86_64", lost), hol_axioms())
+            self.assertNotIn(("rind", "x86_64", lost), names)
 
 
 class TcbTests(unittest.TestCase):
@@ -499,9 +772,6 @@ end VG"""
         witness = "proofs/Rind/HypothesisWitness.lean"
         (root / "allow").write_text(f"init {witness} rind.witness.checked\n")
         self.assertEqual(LEDGER["tcb_allowlist"](root / "allow"), [("init", witness, "rind.witness.checked", None)])
-
-    def test_published_allowlist_matches_sources(self):
-        LEDGER["tcb_check"](LEDGER["lean_files"](), LEDGER["tcb_allowlist"]())
 
 
 if __name__ == "__main__":

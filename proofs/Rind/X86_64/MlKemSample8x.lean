@@ -1,6 +1,6 @@
 module
 public import Rind.X86_64.MlKemTail
-public import Rind.X86_64.Keccak8Avx512
+public import Rind.X86_64.KeccakRows
 public import Rind.X86_64.MlKemCbd
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.simd rind.x86_64.mlkem
@@ -10,11 +10,11 @@ open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.sim
 
 On x86_64 with AVX-512, `sample_ntt` samples ML-KEM-1024's sixteen
 polynomials eight at a time: `low::x86_64::mlkem_sample_poly_ntt_8x` absorbs
-eight SHAKE128 inputs into the eight-way Keccak-f's vectors, squeezes three
+eight SHAKE128 inputs into the eight-way Keccak-f's rows, squeezes three
 blocks of each, and keeps each block's 12-bit candidates below `q` with
 `VPERMB`, `VPSRLVW`, `VPCMPUW`, and `VPCOMPRESSW`, over
 `Rind.X86_64.Simd`'s models of them and `Rind.X86_64.FunsExternal`'s of its
-load and stores, and `Rind.X86_64.Keccak8Avx512`'s proof of the permutation.
+load and store, and `Rind.X86_64.KeccakRows`'s statement of the permutation.
 `sample_poly_ntt_8x_avx512_spec` proves each polynomial then holds the first
 candidates of SHAKE128's first 504 bytes on its input, up to 256 (`Filled`),
 and the tail sponge of each with fewer continues after them;
@@ -38,7 +38,7 @@ namespace rind.x86_64
 
 namespace MlKemSample8x
 
-open MlKemCoding MlKemTail keccak8
+open MlKemCoding MlKemTail keccakLanes
 open low.generic.mlkem (MlkemPoly)
 
 /-! ## Lanes of 512-bit vectors -/
@@ -366,15 +366,15 @@ theorem passes_spec (M : List Byte) (c : ℕ) (bytes : Std.Array U8 232#usize) (
     (i : Usize) (hi : i.val < 8) (four : Usize) (h4 : four.val = 4)
     (out0 : Std.Array MlkemPoly 8#usize) (used0 : Std.Array Usize 8#usize)
     (hinv : GroupInv M c i.val out0 used0 0 (out0, used0)) :
-    low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop1_loop1 four
+    low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop0_loop1 four
       { start := 0#usize, «end» := four } out0 used0 spreadV qV twelveV shiftsV bytes i ⦃ r =>
       GroupInv M c i.val out0 used0 4 r ⦄ := by
-  unfold low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop1_loop1
+  unfold low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop0_loop1
   apply range_loop 4 (GroupInv M c i.val out0 used0) _ ?_ { start := 0#usize, «end» := four } (out0, used0)
     (by simp [h4]) (by simp) hinv
   rintro it ⟨out, used⟩ he hs ⟨hf, hother⟩
   simp only at hf hother
-  unfold low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop1_loop1.body
+  unfold low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop0_loop1.body
   step as ⟨o', it1, ho, he1⟩
   split_ifs at ho with hlt
   · obtain ⟨rfl, hst⟩ := ho
@@ -522,56 +522,18 @@ theorem passes_spec (M : List Byte) (c : ℕ) (bytes : Std.Array U8 232#usize) (
 
 /-! ## `squeeze_rate_and_reject` -/
 
-theorem store_spec (v : BitVec 512) :
-    low.x86_64.mlkem_sample_poly_ntt_8x.store v ⦃ r => ∀ p < 8, (r.val[p]!).bv = lane64x8 v p ⦄ := by
-  simp only [low.x86_64.mlkem_sample_poly_ntt_8x.store, WP.spec_ok]
-  intro p hp
-  simp only [Array.make_val]
-  rw [getElem!_pos _ p (by simp; omega), List.getElem_map, List.getElem_range]
-
-/-- `squeeze_rate_and_reject`'s first loop stores each vector of the rate. -/
-theorem rate_loop_spec (state : Std.Array core.core_arch.x86.__m512i 25#usize) (n : Usize) (hn : n.val = 21)
-    (rate : Std.Array (Std.Array U64 8#usize) 21#usize) :
-    low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop0 { start := 0#usize, «end» := n } state rate
-      ⦃ r => ∀ l < 21, ∀ p < 8, ((r.val[l]!).val[p]!).bv = lane64x8 (state.val[l]!) p ⦄ := by
-  unfold low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop0
-  apply range_loop 21 (fun t (r : Std.Array (Std.Array U64 8#usize) 21#usize) =>
-    ∀ l < t, ∀ p < 8, ((r.val[l]!).val[p]!).bv = lane64x8 (state.val[l]!) p) _ ?_
-    { start := 0#usize, «end» := n } rate (by simp [hn]) (by simp) (fun l hl => absurd hl (by simp))
-  rintro it r he hs hr
-  unfold low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop0.body
-  step as ⟨o', it1, ho, he1⟩
-  split_ifs at ho with hlt
-  · obtain ⟨rfl, hst⟩ := ho
-    simp only
-    step as ⟨v, hv⟩
-    step with store_spec as ⟨a, ha⟩
-    step as ⟨r1, hr1⟩
-    refine ⟨by rw [he1]; exact he, hst, by omega, fun l hl p hp => ?_⟩
-    rw [hr1, Std.Array.set_val_eq]
-    by_cases hlt' : l = it.start.val
-    · subst hlt'
-      rw [MlKemCoding.getElem!_set_self _ _ _ (by simp; omega), ha p hp, hv, getElem!_pos]
-    · rw [MlKemCoding.getElem!_set_ne _ _ _ _ (Ne.symm hlt')]
-      exact hr l (by omega) p hp
-  · obtain ⟨rfl, hst⟩ := ho
-    apply (WP.spec_ok _).2
-    have : it.start.val = 21 := by omega
-    rw [this] at hr
-    exact hr
-
-/-- `squeeze_rate_and_reject`'s second loop lays polynomial `i`'s rate out as bytes. -/
-theorem bytes_loop_spec (rate : Std.Array (Std.Array U64 8#usize) 21#usize) (n : Usize) (hn : n.val = 21)
+/-- `squeeze_rate_and_reject`'s first inner loop lays polynomial `i`'s rate out as bytes. -/
+theorem bytes_loop_spec (state : Std.Array (Std.Array U64 8#usize) 25#usize) (n : Usize) (hn : n.val = 21)
     (i : Usize) (hi : i.val < 8) (bytes : Std.Array U8 232#usize) :
-    low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop1_loop0 { start := 0#usize, «end» := n }
-      rate bytes i ⦃ r => ∀ m < 168, (r.val[m]!).bv = ((rate.val[m / 8]!).val[i.val]!).bv.toLEBytes[m % 8]! ⦄ := by
-  unfold low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop1_loop0
+    low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop0_loop0 { start := 0#usize, «end» := n }
+      state bytes i ⦃ r => ∀ m < 168, (r.val[m]!).bv = ((state.val[m / 8]!).val[i.val]!).bv.toLEBytes[m % 8]! ⦄ := by
+  unfold low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop0_loop0
   apply WP.spec_mono (range_loop 21 (fun t (r : Std.Array U8 232#usize) =>
-    ∀ m < 8 * t, (r.val[m]!).bv = ((rate.val[m / 8]!).val[i.val]!).bv.toLEBytes[m % 8]!) _ ?_
+    ∀ m < 8 * t, (r.val[m]!).bv = ((state.val[m / 8]!).val[i.val]!).bv.toLEBytes[m % 8]!) _ ?_
     { start := 0#usize, «end» := n } bytes (by simp [hn]) (by simp) (fun m hm => absurd hm (by simp)))
   · intro r hr m hm; exact hr m (by omega)
   rintro it r he hs hr
-  unfold low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop1_loop0.body
+  unfold low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop0_loop0.body
   step as ⟨o', it1, ho, he1⟩
   split_ifs at ho with hlt
   · obtain ⟨rfl, hst⟩ := ho
@@ -587,9 +549,9 @@ theorem bytes_loop_spec (rate : Std.Array (Std.Array U64 8#usize) 21#usize) (n :
     step with core.slice.Slice.copy_from_slice.step_spec as ⟨s2, hs2⟩
     refine ⟨by rw [he1]; exact he, hst, by omega, fun m hm => ?_⟩
     rw [hback, hs2, hs1, Std.Array.val_to_slice]
-    have hxa : x = (rate.val[it.start.val]!).val[i.val]! := by
+    have hxa : x = (state.val[it.start.val]!).val[i.val]! := by
       subst ha
-      rw [getElem!_pos rate.val it.start.val (by simp; omega), getElem!_pos _ i.val (by simp; omega)]
+      rw [getElem!_pos state.val it.start.val (by simp; omega), getElem!_pos _ i.val (by simp; omega)]
       exact hx
     by_cases hmt : m < 8 * it.start.val
     · rw [List.getElem!_setSlice!_prefix _ _ _ _ (by omega)]
@@ -630,15 +592,13 @@ theorem xofByte_block (M : List Byte) (c m : ℕ) (hm : m < 168) :
 set_option maxHeartbeats 1000000 in
 /-- The polynomials' loop: each takes the candidates of its block. -/
 theorem polys_spec (M : ℕ → List Byte) (S : ℕ → List (BitVec 64)) (c : ℕ) (hS : AtBlock M S c)
-    (n : Usize) (hn : n.val = 21) (rate : Std.Array (Std.Array U64 8#usize) 21#usize)
-    (hrate : ∀ l < 21, ∀ p < 8, ((rate.val[l]!).val[p]!).bv = (S p)[l]!)
     (out : Std.Array MlkemPoly 8#usize) (used : Std.Array Usize 8#usize)
     (hf : ∀ p < 8, Filled (acc (M p) (168 * c)) 0 (out.val[p]!).val (used.val[p]!).val)
     (bytes : Std.Array U8 232#usize) :
-    low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop1 n { start := 0#usize, «end» := 8#usize }
-      out used rate spreadV qV twelveV shiftsV bytes ⦃ r =>
+    low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop0 { start := 0#usize, «end» := 8#usize }
+      (grid 8#usize 25#usize S) out used spreadV qV twelveV shiftsV bytes ⦃ r =>
       ∀ p < 8, Filled (acc (M p) (168 * (c + 1))) 0 (r.1.val[p]!).val (r.2.val[p]!).val ⦄ := by
-  unfold low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop1
+  unfold low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop0
   apply range_loop' 8 (fun t (s : Std.Array MlkemPoly 8#usize × Std.Array Usize 8#usize ×
       Std.Array U8 232#usize) =>
       (∀ p < t, Filled (acc (M p) (168 * (c + 1))) 0 (s.1.val[p]!).val (s.2.1.val[p]!).val) ∧
@@ -649,18 +609,19 @@ theorem polys_spec (M : ℕ → List Byte) (S : ℕ → List (BitVec 64)) (c : �
     ⟨fun p hp => absurd hp (by simp), fun p _ hp => hf p hp⟩
   rintro it ⟨o, u, b⟩ he hs ⟨hdone, hrest⟩
   simp only at hdone hrest
-  unfold low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop1.body
+  unfold low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject_loop0.body
   step as ⟨o', it1, ho, he1⟩
   split_ifs at ho with hlt
   · obtain ⟨rfl, hst⟩ := ho
     simp only
     have ht : it.start.val < 8 := by omega
-    step with bytes_loop_spec rate n hn it.start ht b as ⟨b1, hb1⟩
+    step with rate_words_spec as ⟨n, hn⟩
+    step with bytes_loop_spec (grid 8#usize 25#usize S) n hn it.start ht b as ⟨b1, hb1⟩
     step with groups_spec as ⟨g4, hg4⟩
     have hrb : RateBytes (M it.start.val) c b1.val := by
       intro m hm
       obtain ⟨hlen, hbytes⟩ := hS it.start.val ht
-      rw [hb1 m hm, hrate _ (by omega) _ ht, xofByte_block _ _ _ hm, ← hbytes, getElem!_stateBytes]
+      rw [hb1 m hm, grid_get S (show m / 8 < 25 by omega), row_get _ ht, xofByte_block _ _ _ hm, ← hbytes, getElem!_stateBytes]
     step with passes_spec (M it.start.val) c b1 hrb it.start ht g4 hg4 o u
       ⟨by rw [show gend 0 = 0 from rfl, Nat.add_zero]; exact hrest _ le_rfl ht,
         fun p _ _ => ⟨rfl, rfl⟩⟩ as ⟨o1, u1, hinv1⟩
@@ -685,17 +646,14 @@ candidates below `q` after those its polynomial holds, as many as fit. -/
 theorem squeeze_rate_and_reject_spec (M : ℕ → List Byte) (S : ℕ → List (BitVec 64)) (c : ℕ)
     (hS : AtBlock M S c) (out : Std.Array MlkemPoly 8#usize) (used : Std.Array Usize 8#usize)
     (hf : ∀ p < 8, Filled (acc (M p) (168 * c)) 0 (out.val[p]!).val (used.val[p]!).val) :
-    low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject (vecs S) out used ⦃ r =>
+    low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject (grid 8#usize 25#usize S) out used ⦃ r =>
       ∀ p < 8, Filled (acc (M p) (168 * (c + 1))) 0 (r.1.val[p]!).val (r.2.val[p]!).val ⦄ := by
   unfold low.x86_64.mlkem_sample_poly_ntt_8x.squeeze_rate_and_reject
-  step with rate_words_spec as ⟨n, hn⟩
-  step with rate_loop_spec (vecs S) n hn as ⟨rate, hrate⟩
   rw [show low.x86_64.mlkem_sample_poly_ntt_8x.load low.x86_64.mlkem_sample_poly_ntt_8x.SPREAD = ok spreadV
     from rfl, bind_ok]
   simp only [lift, bind_ok, core.core_arch.x86.avx512f._mm512_set1_epi16,
     core.core_arch.x86.avx512f._mm512_set1_epi32]
-  apply polys_spec M S c hS n hn rate (fun l hl p hp => by
-    rw [hrate l hl p hp, lane_vecs S l p (by omega) hp]) out used hf
+  exact polys_spec M S c hS out used hf _
 
 /-! ## The states: one padded block each, then Keccak-f -/
 
@@ -713,12 +671,12 @@ theorem word_spec (input : Std.Array U8 40#usize) (lane : Usize) (hl : lane.val 
   step with core.array.TryFromArrayCopySlice.try_from.step as ⟨r, hr⟩
   rcases r with a | e
   · simp only at hr
-    simp only [core.result.Result.unwrap, bind_ok]
-    step as ⟨y, hy⟩
+    simp only [core.result.Result.unwrap, bind_ok, WP.spec_ok]
     intro t ht
+    have hy := core.num.U64.from_le_bytes.step_spec a
+    simp only [lift, WP.spec_ok] at hy
     have hal : (a.val.map U8.bv).length = 8 := by simp [hr.1, hsl]; scalar_tac
-    show (UScalar.hcast .I64 y).bv.toLEBytes[t]! = _
-    rw [hcast_I64_bv, hy, toLEBytes_fromLEBytes _ hal]
+    rw [hy, toLEBytes_fromLEBytes _ hal]
     show (bv a.val)[t]! = _
     rw [getElem!_bv, hr.1, hs, Std.Array.val_to_slice,
       List.getElem!_slice _ _ _ _ ⟨by simp; scalar_tac, by scalar_tac⟩, hi, Nat.mul_comm]
@@ -816,27 +774,19 @@ theorem atBlock_succ (M : ℕ → List Byte) (S : ℕ → List (BitVec 64)) (c :
   refine ⟨length_keccak24 _, ?_⟩
   rw [Function.iterate_succ_apply', ← hb, keccakF_stateBytes _ hl]
 
-theorem rc8_bv : low.x86_64.sha3_keccak8_f1600.RC.val.map (·.bv) = keccakRoundConstants := by
-  unfold low.x86_64.sha3_keccak8_f1600.RC
-  simp [keccakRoundConstants]
-
-theorem keccak8_spec (S : ℕ → List (BitVec 64)) :
-    low.x86_64.sha3_keccak8_f1600.keccak8_f1600 (vecs S) low.x86_64.sha3_keccak8_f1600.RC ⦃ r =>
-      r = vecs fun i => keccak 24 (S i) ⦄ := by
-  unfold low.x86_64.sha3_keccak8_f1600.keccak8_f1600
-  exact rounds_spec S _ rc8_bv _ (vecs S) (by simp) (by simp) rfl
-
-/-- The setup's loop lays each input's five words into the vectors' lanes. -/
+/-- The setup's loop lays each input's five words into the rows. -/
 theorem words_loop_spec (inputs : Std.Array (Std.Array U8 40#usize) 8#usize)
-    (states : Std.Array core.core_arch.x86.__m512i 25#usize) (hz : ∀ k < 25, states.val[k]! = 0) :
+    (states : Std.Array (Std.Array U64 8#usize) 25#usize)
+    (hz : ∀ k < 25, states.val[k]! = row 8#usize fun _ => 0) :
     low.x86_64.mlkem_sample_poly_ntt_8x.sample_poly_ntt_8x_avx512_loop0 { start := 0#usize, «end» := 5#usize }
       inputs states ⦃ r => (∀ k < 5, ∀ p < 8, ∀ t < 8,
-        (lane64x8 (r.val[k]!) p).toLEBytes[t]! = ((inputs.val[p]!).val[8 * k + t]!).bv) ∧
-        ∀ k, 5 ≤ k → k < 25 → r.val[k]! = 0 ⦄ := by
+        ((r.val[k]!).val[p]!).bv.toLEBytes[t]! = ((inputs.val[p]!).val[8 * k + t]!).bv) ∧
+        ∀ k, 5 ≤ k → k < 25 → r.val[k]! = row 8#usize fun _ => 0 ⦄ := by
   unfold low.x86_64.mlkem_sample_poly_ntt_8x.sample_poly_ntt_8x_avx512_loop0
-  apply range_loop 5 (fun n (r : Std.Array core.core_arch.x86.__m512i 25#usize) =>
-    (∀ k < n, ∀ p < 8, ∀ t < 8, (lane64x8 (r.val[k]!) p).toLEBytes[t]! = ((inputs.val[p]!).val[8 * k + t]!).bv) ∧
-      ∀ k, n ≤ k → k < 25 → r.val[k]! = 0) _ ?_ { start := 0#usize, «end» := 5#usize } states (by simp) (by simp)
+  let inv (n : ℕ) (r : Std.Array (Std.Array U64 8#usize) 25#usize) : Prop :=
+    (∀ k < n, ∀ p < 8, ∀ t < 8, ((r.val[k]!).val[p]!).bv.toLEBytes[t]! = ((inputs.val[p]!).val[8 * k + t]!).bv) ∧
+      ∀ k, n ≤ k → k < 25 → r.val[k]! = row 8#usize fun _ => 0
+  refine range_loop 5 inv _ ?_ { start := 0#usize, «end» := 5#usize } states (by simp) (by simp)
     ⟨fun k hk => absurd hk (by simp), fun k _ hk => hz k hk⟩
   rintro it r he hs ⟨hw, hz'⟩
   unfold low.x86_64.mlkem_sample_poly_ntt_8x.sample_poly_ntt_8x_avx512_loop0.body
@@ -861,16 +811,15 @@ theorem words_loop_spec (inputs : Std.Array (Std.Array U8 40#usize) 8#usize)
     step with word_spec a6 it.start hl5 as ⟨w6, hw6⟩
     step as ⟨a7, ha7⟩
     step with word_spec a7 it.start hl5 as ⟨w7, hw7⟩
-    rw [setr_Q, bind_ok]
     step as ⟨r1, hr1⟩
     refine ⟨by rw [he1]; exact he, hst, hl5, fun k hk p hp t ht => ?_, fun k hk1 hk2 => ?_⟩
     · rw [hr1, Std.Array.set_val_eq]
       by_cases hkk : k = it.start.val
       · subst hkk
-        rw [MlKemCoding.getElem!_set_self _ _ _ (by simp; omega), lane_Q _ _ hp]
+        rw [MlKemCoding.getElem!_set_self _ _ _ (by simp; omega)]
         have hget (j : ℕ) (hj : j < 8) (a : Std.Array U8 40#usize) (h : a = inputs.val[j]'(by simp; omega)) :
             a = inputs.val[j]! := by rw [h, getElem!_pos]
-        interval_cases p <;> simp only [List.getElem!_cons_zero, List.getElem!_cons_succ]
+        interval_cases p <;> simp only [Array.make_val, List.getElem!_cons_zero, List.getElem!_cons_succ]
         · rw [hw0 t ht, hget 0 (by decide) a0 ha0]
         · rw [hw1 t ht, hget 1 (by decide) a1 ha1]
         · rw [hw2 t ht, hget 2 (by decide) a2 ha2]
@@ -890,14 +839,14 @@ theorem words_loop_spec (inputs : Std.Array (Std.Array U8 40#usize) 8#usize)
     exact ⟨hw, hz'⟩
 
 /-- `extract_state` collects state `index`'s lanes. -/
-theorem extract_state_spec (states : Std.Array core.core_arch.x86.__m512i 25#usize) (index : Usize)
+theorem extract_state_spec (states : Std.Array (Std.Array U64 8#usize) 25#usize) (index : Usize)
     (hi : index.val < 8) :
     low.x86_64.mlkem_sample_poly_ntt_8x.extract_state states index ⦃ r =>
-      ∀ l < 25, (r.val[l]!).bv = lane64x8 (states.val[l]!) index.val ⦄ := by
+      ∀ l < 25, (r.val[l]!).bv = ((states.val[l]!).val[index.val]!).bv ⦄ := by
   unfold low.x86_64.mlkem_sample_poly_ntt_8x.extract_state
   unfold low.x86_64.mlkem_sample_poly_ntt_8x.extract_state_loop
   apply range_loop 25 (fun n (r : Std.Array U64 25#usize) =>
-    ∀ l < n, (r.val[l]!).bv = lane64x8 (states.val[l]!) index.val) _ ?_
+    ∀ l < n, (r.val[l]!).bv = ((states.val[l]!).val[index.val]!).bv) _ ?_
     { start := 0#usize, «end» := 25#usize } (Std.Array.repeat 25#usize 0#u64) rfl (Nat.zero_le _)
     (fun l hl => absurd hl (Nat.not_lt_zero _))
   rintro it r he hs hr
@@ -907,14 +856,14 @@ theorem extract_state_spec (states : Std.Array core.core_arch.x86.__m512i 25#usi
   · obtain ⟨rfl, hst⟩ := ho
     simp only
     step as ⟨v, hv⟩
-    step with store_spec as ⟨a, ha⟩
     step as ⟨x, hx⟩
     step as ⟨r1, hr1⟩
     refine ⟨by rw [he1]; exact he, hst, by omega, fun l hl => ?_⟩
     rw [hr1, Std.Array.set_val_eq]
     by_cases hll : l = it.start.val
     · subst hll
-      rw [MlKemCoding.getElem!_set_self _ _ _ (by simp; omega), hx, ← getElem!_pos, ha _ hi, hv, getElem!_pos]
+      rw [MlKemCoding.getElem!_set_self _ _ _ (by simp; omega), hx, hv, getElem!_pos states.val _ (by simp; omega),
+        getElem!_pos _ index.val (by simp; omega)]
     · rw [MlKemCoding.getElem!_set_ne _ _ _ _ (Ne.symm hll)]
       exact hr l (by omega)
   · obtain ⟨rfl, hst⟩ := ho
@@ -938,7 +887,7 @@ theorem sbl_of_lanes (r : Std.Array U64 25#usize) (S : List (BitVec 64)) (hS : S
 theorem tails_loop_spec (M : ℕ → List Byte) (S : ℕ → List (BitVec 64)) (hS : AtBlock M S 2)
     (used : Std.Array Usize 8#usize) (a : Std.Array (Std.Array U64 25#usize) 8#usize) :
     low.x86_64.mlkem_sample_poly_ntt_8x.sample_poly_ntt_8x_avx512_loop1 { start := 0#usize, «end» := 8#usize }
-      (vecs S) used a ⦃ r => ∀ p < 8, (used.val[p]!).val < 256 →
+      (grid 8#usize 25#usize S) used a ⦃ r => ∀ p < 8, (used.val[p]!).val < 256 →
         keccakF (sbl (r.val[p]!).val) = keccakF^[3] (shake128Absorbed (M p)) ⦄ := by
   unfold low.x86_64.mlkem_sample_poly_ntt_8x.sample_poly_ntt_8x_avx512_loop1
   apply range_loop 8 (fun n (r : Std.Array (Std.Array U64 25#usize) 8#usize) =>
@@ -956,7 +905,7 @@ theorem tails_loop_spec (M : ℕ → List Byte) (S : ℕ → List (BitVec 64)) (
     have huv : u = used.val[it.start.val]! := by rw [hu, getElem!_pos]
     split
     · rename_i hlt256
-      step with extract_state_spec (vecs S) it.start ht as ⟨x, hx⟩
+      step with extract_state_spec (grid 8#usize 25#usize S) it.start ht as ⟨x, hx⟩
       step as ⟨r1, hr1⟩
       refine ⟨by rw [he1]; exact he, hst, ht, fun p hp hpu => ?_⟩
       rw [hr1, Std.Array.set_val_eq]
@@ -964,7 +913,7 @@ theorem tails_loop_spec (M : ℕ → List Byte) (S : ℕ → List (BitVec 64)) (
       · subst hpi
         obtain ⟨hl, hb⟩ := hS _ ht
         rw [MlKemCoding.getElem!_set_self _ _ _ (by simp; omega),
-          sbl_of_lanes x _ hl (fun l hl' => by rw [hx l hl', lane_vecs S l _ hl' ht]), hb,
+          sbl_of_lanes x _ hl (fun l hl' => by rw [hx l hl', grid_get S hl', row_get _ ht]), hb,
           ← Function.iterate_succ_apply' keccakF]
       · rw [MlKemCoding.getElem!_set_ne _ _ _ _ (Ne.symm hpi)]
         exact hr p (by omega) hpu
@@ -985,14 +934,11 @@ theorem getElem!_setupLanes (w : ℕ → BitVec 64) (k : ℕ) (hk : k < 25) :
     (setupLanes w)[k]! = if k < 5 then w k else if k = 20 then 0x8000000000000000#64 else 0 := by
   rw [setupLanes, getElem!_pos _ k (by simp; omega), List.getElem_map, List.getElem_range]
 
-theorem ofLanes64x8_zero : ofLanes64x8 (fun _ => 0) = 0 := by
-  apply BitVec.eq_of_getLsbD_eq; intro k hk; simp [getLsbD_Q]
-
-theorem i64_min_bv : core.num.I64.MIN.bv = 0x8000000000000000#64 := by decide
-
 theorem filled_nil (out : List I16) : Filled (acc M 0) 0 out 0 := by
   refine ⟨Nat.zero_le _, ?_, fun k hk => absurd hk (Nat.not_lt_zero _)⟩
   simp [shake128_map, accepted]
+
+theorem last_bit : (1#u64 <<< 63#i32 : Result U64) = ok 0x8000000000000000#u64 := by rfl
 
 /-- ML-KEM's eight-way sampler, with AVX-512: each polynomial holds the
 candidates below `q` of SHAKE128's first three blocks on its input, as many
@@ -1005,61 +951,57 @@ theorem sample_poly_ntt_8x_avx512_spec (M : ℕ → List Byte)
         ((r.1.used.val[p]!).val < 256 →
           keccakF (sbl (r.1.states.val[p]!).val) = keccakF^[3] (shake128Absorbed (M p))) ⦄ := by
   unfold low.x86_64.mlkem_sample_poly_ntt_8x.sample_poly_ntt_8x_avx512
-  simp only [core.core_arch.x86.avx512f._mm512_setzero_si512, bind_ok]
-  step with words_loop_spec inputs _ (fun k hk => by
-    rw [Std.Array.repeat_val, List.getElem!_replicate _ (by simp; omega)]) as ⟨st1, hw, hz⟩
-  rw [set1_Q, bind_ok]
+  step with words_loop_spec inputs (Std.Array.repeat 25#usize (Std.Array.repeat 8#usize 0#u64)) (fun k hk => by
+    rw [Std.Array.repeat_val, List.getElem!_replicate _ (show k < (25#usize : Usize).val from hk)]
+    refine eq_row fun i hi => ?_
+    rw [Std.Array.repeat_val, List.getElem!_replicate _ hi]
+    rfl) as ⟨st1, hw, hz⟩
+  rw [last_bit, bind_ok]
   step with rate_words_spec as ⟨n, hn⟩
   step as ⟨i1, hi1⟩
   step as ⟨st2, hst2⟩
   -- One padded block in each state.
-  set S0 : ℕ → List (BitVec 64) := fun p => setupLanes fun k => lane64x8 (st1.val[k]!) p with hS0
-  have hv2 : st2 = vecs S0 := by
+  set S0 : ℕ → List (BitVec 64) := fun p => setupLanes fun k => ((st1.val[k]!).val[p]!).bv with hS0
+  have hl0 : ∀ p < 8, (S0 p).length = 25 := fun p _ => by simp [hS0, setupLanes]
+  have hv2 : st2 = grid 8#usize 25#usize S0 := by
     rw [hst2]
-    apply Aeneas.Std.Array.ext
-    apply ext_getElem! (by simp [vecs])
-    intro k hk
-    have hk25 : k < 25 := by simpa using hk
-    rw [Std.Array.set_val_eq, vecs, Array.make_val,
-      getElem!_pos (List.map (fun k => ofLanes64x8 fun i => (S0 i)[k]!) (List.range 25)) k (by simp; omega),
-      List.getElem_map, List.getElem_range]
+    refine eq_grid fun k hk => ?_
+    change k < 25 at hk
+    rw [Std.Array.set_val_eq]
     by_cases h20 : k = 20
     · subst h20
       rw [show i1.val = 20 by omega, MlKemCoding.getElem!_set_self _ _ _ (by simp)]
-      apply Q_congr
-      intro p hp
-      rw [hS0, getElem!_setupLanes _ _ (by omega), i64_min_bv]
+      refine eq_row fun p hp => ?_
+      rw [Std.Array.repeat_val, List.getElem!_replicate _ hp, hS0, getElem!_setupLanes _ _ (by omega)]
       rfl
     · rw [MlKemCoding.getElem!_set_ne _ _ _ _ (by omega)]
       by_cases h5 : k < 5
-      · conv_lhs => rw [← Q_lane (st1.val[k]!)]
-        apply Q_congr
+      · refine eq_row fun p hp => ?_
+        rw [hS0, getElem!_setupLanes _ _ hk, ite_eq_left h5]
+      · rw [hz k (by omega) hk]
+        apply row_congr
         intro p hp
-        rw [hS0, getElem!_setupLanes _ _ hk25, ite_eq_left h5]
-      · rw [hz k (by omega) hk25, ← ofLanes64x8_zero]
-        apply Q_congr
-        intro p hp
-        rw [hS0, getElem!_setupLanes _ _ hk25, ite_eq_right h5, ite_eq_right h20]
+        rw [hS0, getElem!_setupLanes _ _ hk, ite_eq_right h5, ite_eq_right h20]
   have hA0 : AtBlock M (fun p => keccak 24 (S0 p)) 0 := by
     intro p hp
     obtain ⟨hMl, hinp⟩ := hin p hp
     refine ⟨length_keccak24 _, ?_⟩
     have hb : stateBytes (S0 p) = padded (M p) :=
-      stateBytes_setup (M p) hMl (inputs.val[p]!) hinp (fun k => lane64x8 (st1.val[k]!) p)
+      stateBytes_setup (M p) hMl (inputs.val[p]!) hinp (fun k => ((st1.val[k]!).val[p]!).bv)
         (fun l hl t ht => hw l hl p hp t ht)
     rw [Function.iterate_zero_apply, absorbed_padded _ hMl, ← hb,
       keccakF_stateBytes _ (by simp [hS0, setupLanes])]
   rw [hv2]
-  step with keccak8_spec S0 as ⟨st3, hst3⟩
+  step with permute8_spec S0 hl0 as ⟨st3, hst3⟩
   rw [hst3]
   step with squeeze_rate_and_reject_spec M _ 0 hA0 outputs (Std.Array.repeat 8#usize 0#usize) (fun p hp => by
     rw [Std.Array.repeat_val, List.getElem!_replicate _ (by simp; omega), Nat.mul_zero]
     exact filled_nil _) as ⟨o1, u1, hf1⟩
-  step with keccak8_spec _ as ⟨st4, hst4⟩
+  step with permute8_spec _ (fun p _ => length_keccak24 _) as ⟨st4, hst4⟩
   rw [hst4]
   have hA1 := atBlock_succ M _ 0 hA0
   step with squeeze_rate_and_reject_spec M _ 1 hA1 o1 u1 hf1 as ⟨o2, u2, hf2⟩
-  step with keccak8_spec _ as ⟨st5, hst5⟩
+  step with permute8_spec _ (fun p _ => length_keccak24 _) as ⟨st5, hst5⟩
   rw [hst5]
   have hA2 := atBlock_succ M _ 1 hA1
   step with squeeze_rate_and_reject_spec M _ 2 hA2 o2 u2 hf2 as ⟨o3, u3, hf3⟩

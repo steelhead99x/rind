@@ -8,22 +8,46 @@ Rind-authored specs awaiting external grounding, unaudited until a proof shows e
 - [`Rind.Argon2.BlockSpec`](../Rind/Argon2/BlockSpec.lean), RFC 9106's compression function G: every definition
 - [`Rind.Argon2.HashSpec`](../Rind/Argon2/HashSpec.lean), RFC 9106's H0 and variable-length hash H': every definition
 - [`Rind.Argon2.MixingSpec`](../Rind/Argon2/MixingSpec.lean), RFC 9106's BlaMka permutation P: `Rind.Argon2.blaMka`, `Rind.Argon2.modifiedAdd`, `Rind.Argon2.permute`
-- [`Rind.Argon2.Spec`](../Rind/Argon2/Spec.lean), RFC 9106's Argon2id indexing: every definition
+- [`Rind.Argon2.Spec`](../Rind/Argon2/Spec.lean), RFC 9106's Argon2id indexing and input lengths: every definition
 - [`Rind.Argon2.TraversalSpec`](../Rind/Argon2/TraversalSpec.lean), RFC 9106's memory traversal and tag: every definition
-- [`Rind.Curve448`](../Rind/Curve448.lean), RFC 7748's X448 and RFC 8032's Ed448: `rind.spec.ed448Sign`, `rind.spec.ed448Verifies`, `rind.spec.rfcx448`
 - [`Rind.Der.EcdsaSig`](../Rind/Der/EcdsaSig.lean), X.690's DER of ECDSA signatures: every definition
 - [`Rind.Der.Keys`](../Rind/Der/Keys.lean), X.690's DER of RFC 5280, 5915, 5958, 8017 and 9881 key containers: every definition
 - [`Rind.Der.Oid`](../Rind/Der/Oid.lean), X.690's DER of object identifiers: every definition
 - [`Rind.Exec.Aes`](../Rind/Exec/Aes.lean), RFC 9001's AES header protection: `rind.vale.aesHeaderMask`
-- [`Rind.Exec.AesKw`](../Rind/Exec/AesKw.lean), SP 800-38F's KW and KWP: every definition
+- [`Rind.Exec.AesKw`](../Rind/Exec/AesKw.lean), SP 800-38F's KW and KWP at every AES key size and length: `rind.vale.wStep`, `rind.vale.kwW`, `rind.vale.uStep`, `rind.vale.kwWInv`, `rind.vale.kwAE`, `rind.vale.kwAD`, `rind.vale.kwpAE`, `rind.vale.kwpAD`
 - [`Rind.Exec.AesModes`](../Rind/Exec/AesModes.lean), SP 800-38A's CTR mode at every counter width, its CBC mode, and RFC 5652's PKCS#7 padding: `rind.vale.ctrBlock`, `rind.vale.aesCtr`, `rind.vale.cbcEncrypt`, `rind.vale.cbcDecrypt`, `rind.vale.pkcs7Pad`, `rind.vale.pkcs7Unpad`
 - [`Rind.Exec.ChaCha`](../Rind/Exec/ChaCha.lean), RFC 8439's ChaCha20, Poly1305 and AEAD, RFC 9001's ChaCha20 header protection, and draft-irtf-cfrg-xchacha: `rind.spec.chacha20.hchacha20`, `rind.spec.chacha20.headerProtectionMask`, `rind.spec.chacha20poly1305.xKeyNonce`, `rind.spec.chacha20poly1305.xseal`, `rind.spec.chacha20poly1305.xopen`
-- [`Rind.Exec.Curve448`](../Rind/Exec/Curve448.lean), RFC 7748's X448 and RFC 8032's Ed448: every definition
 - [`Rind.Exec.HashSpec`](../Rind/Exec/HashSpec.lean), RFC 8018's PBKDF2: `rind.spec.pbkdf2`
-- [`Rind.Exec.HpkeSpec`](../Rind/Exec/HpkeSpec.lean), RFC 9180's HPKE suite-ID encodings and ExtractAndExpand, its DHKEM scalar derivation, and draft-ietf-hpke-pq's labeled SHAKE256 seed derivation: `rind.spec.hpke.deriveSeedInput`, `rind.spec.hpke.extractAndExpand`, `rind.spec.hpke.deriveX25519`, `rind.spec.hpke.deriveX448`, `rind.spec.hpke.scalarValue`, `rind.spec.hpke.candidate`, `rind.spec.hpke.deriveNist`, `rind.spec.hpke.kemSuiteId`, `rind.spec.hpke.hpkeSuiteId`
-- [`Rind.Exec.Rsa`](../Rind/Exec/Rsa.lean), RFC 8017's RSASSA-PKCS1-v1_5 and RSAES-OAEP, including the CRT private operation: `rind.spec.rsa.rsasp1Crt`, `rind.spec.rsa.emsaPkcs1v15Encode`, `rind.spec.rsa.digestInfoSha1`, `rind.spec.rsa.digestInfoSha256`, `rind.spec.rsa.digestInfoSha384`, `rind.spec.rsa.digestInfoSha512`, `rind.spec.rsa.emeOaepEncode`, `rind.spec.rsa.emeOaepDecode`
+- [`Rind.Exec.HpkeSpec`](../Rind/Exec/HpkeSpec.lean), RFC 9180's HPKE suite-ID encodings and ExtractAndExpand, its DHKEM scalar derivation, and draft-ietf-hpke-pq's labeled SHAKE256 seed derivation: `rind.spec.hpke.deriveSeedInput`, `rind.spec.hpke.extractAndExpand`, `rind.spec.hpke.deriveX25519`, `rind.spec.hpke.scalarValue`, `rind.spec.hpke.candidate`, `rind.spec.hpke.deriveNist`, `rind.spec.hpke.kemSuiteId`, `rind.spec.hpke.hpkeSuiteId`
+- [`Rind.Exec.Rsa`](../Rind/Exec/Rsa.lean), RFC 8017's RSASSA-PKCS1-v1_5 and RSAES-OAEP: `rind.spec.rsa.emsaPkcs1v15Encode`, `rind.spec.rsa.digestInfoSha1`, `rind.spec.rsa.digestInfoSha256`, `rind.spec.rsa.digestInfoSha384`, `rind.spec.rsa.digestInfoSha512`, `rind.spec.rsa.emeOaepEncode`, `rind.spec.rsa.emeOaepDecode`
 - [`Rind.Exec.SlhDsa`](../Rind/Exec/SlhDsa.lean), FIPS 205's SLH-DSA: `rind.spec.slhdsa`
 - [`Rind.GcmSpec`](../Rind/GcmSpec.lean), SP 800-38D's truncated GCM tags: `rind.vale.gcmDecryptTrunc`
 - [`Rind.Nist`](../Rind/Nist.lean), FIPS 186-5's ECDSA on P-384 and P-521 (P-256 is grounded by HACL*'s audited P-256 specification): `rind.spec.ecdsaP384Sign`, `rind.spec.ecdsaP384Verifies`, `rind.spec.ecdsaP521Sign`, `rind.spec.ecdsaP521Verifies`
 - [`Rind.Rsa`](../Rind/Rsa.lean), RFC 8017's RSASSA-PKCS1-v1_5 and RSAES-OAEP: `rind.spec.rsa.rsassaPkcs1v15Verify`, `rind.spec.rsa.rsassaPkcs1v15Sign`, `rind.spec.rsa.rsaesOaepDecrypt`, `rind.spec.rsa.rsaesOaepEncrypt`
+- [`Rind.RsaCrt`](../Rind/RsaCrt.lean), RFC 8017 section 3.2's relations between an RSA private key's numbers: `rind.spec.rsa.CrtRelations`
+- [`Rind.X86_64.EcdsaPublicKey`](../Rind/X86_64/EcdsaPublicKey.lean), SEC 1 section 2.3's point encodings (X9.62's, with its hybrid form): `rind.x86_64.hybridAgrees`, `rind.x86_64.P256.sec1Outcome`, `rind.x86_64.P384.sec1Outcome`, `rind.x86_64.P521.sec1Outcome`, `rind.x86_64.P521.decompress`
+- [`Rind.X86_64.HpkeConstructors`](../Rind/X86_64/HpkeConstructors.lean), RFC 9180 section 4.1's DHKEM shared secret over its KEM context, and draft-ietf-hpke-pq's seed derivation: `rind.x86_64.constructors.transcript`, `rind.x86_64.constructors.seedBytes`
+- [`Rind.X86_64.HpkeSetup`](../Rind/X86_64/HpkeSetup.lean), RFC 9180's key schedule with the export-only AEAD identifier: `rind.x86_64.setup.ExportOnly`
+- [`Rind.X86_64.MlDsaSignFips`](../Rind/X86_64/MlDsaSignFips.lean), FIPS 204 Algorithm 7's setup and rejection loop, where every iteration rejects: `rind.x86_64.MlDsaSignFips.signMuRejects`, `rind.x86_64.MlDsaSignFips.signLoopRejects`
+- [`Rind.X86_64.MlDsaVerifyFips`](../Rind/X86_64/MlDsaVerifyFips.lean), FIPS 204 Algorithm 8's checks of a signature's hints and norm: `rind.x86_64.MlDsaVerifyFips.SigShapeOk`
+- [`Rind.X86_64.MlKemDecapKey`](../Rind/X86_64/MlKemDecapKey.lean), FIPS 203's modulus check (equation 7.1) of a secret vector, and where a decapsulation key holds its encapsulation key: `rind.x86_64.MlKemDecapKey.Reduced`, `rind.x86_64.MlKemDecapKey.dkEk`
+- [`Rind.X86_64.MlKemKem`](../Rind/X86_64/MlKemKem.lean), FIPS 203's key generation seeds, d and z, as one 64-byte seed holds them: `rind.x86_64.MlKemKem.seedD`, `rind.x86_64.MlKemKem.seedZ`
+- [`Rind.X86_64.MlKemKeygen`](../Rind/X86_64/MlKemKeygen.lean), FIPS 203 Algorithm 13's seed expansion, G(d ‖ k): `rind.x86_64.MlKemKeygen.kgG`
+- [`Rind.X86_64.P256`](../Rind/X86_64/P256.lean), SEC 1 section 2.3's point encodings (X9.62's, with its hybrid form): `rind.x86_64.p256PublicKey`
+- [`Rind.X86_64.P256Agreement`](../Rind/X86_64/P256Agreement.lean), SP 800-56A section 5.7.1.2's ECDH with a peer's point in SEC 1's encoding: `rind.x86_64.p256Agreement`
+- [`Rind.X86_64.P256Decompress`](../Rind/X86_64/P256Decompress.lean), SEC 1 section 2.3's point encodings (X9.62's, with its hybrid form): `rind.x86_64.P256Decompress.decompress`
+- [`Rind.X86_64.P256Ecdsa`](../Rind/X86_64/P256Ecdsa.lean), SEC 1 section 2.3's point encodings (X9.62's, with its hybrid form): `rind.x86_64.P256.x962Outcome`
+- [`Rind.X86_64.P256Field`](../Rind/X86_64/P256Field.lean), SEC 1 section 2.3's point encodings (X9.62's, with its hybrid form): `rind.x86_64.x962Coords`
+- [`Rind.X86_64.P256Signature`](../Rind/X86_64/P256Signature.lean), SEC 1 section 2.3's point encodings (X9.62's, with its hybrid form), and FIPS 186-5 section 6.4's conversion of a digest to an integer: `rind.x86_64.x962Compress`, `rind.x86_64.x962Hybrid`, `rind.x86_64.sha256E`, `rind.x86_64.digestE`
+- [`Rind.X86_64.P384`](../Rind/X86_64/P384.lean), SEC 1 section 2.3's point encodings (X9.62's, with its hybrid form): `rind.x86_64.p384Coords`
+- [`Rind.X86_64.P384Agreement`](../Rind/X86_64/P384Agreement.lean), SP 800-56A section 5.7.1.2's ECDH with a peer's point in SEC 1's encoding: `rind.x86_64.p384Agreement`
+- [`Rind.X86_64.P384Decompress`](../Rind/X86_64/P384Decompress.lean), SEC 1 section 2.3's point encodings (X9.62's, with its hybrid form): `rind.x86_64.P384Decompress.decompress`
+- [`Rind.X86_64.P384Ecdsa`](../Rind/X86_64/P384Ecdsa.lean), SEC 1 section 2.3's point encodings (X9.62's, with its hybrid form): `rind.x86_64.P384.x962Outcome`
+- [`Rind.X86_64.P384Keygen`](../Rind/X86_64/P384Keygen.lean), SEC 1 section 2.3's point encodings (X9.62's, with its hybrid form): `rind.x86_64.p384PublicKey`
+- [`Rind.X86_64.P384Signature`](../Rind/X86_64/P384Signature.lean), SEC 1 section 2.3's point encodings (X9.62's, with its hybrid form), and FIPS 186-5 section 6.4's conversion of a digest to an integer: `rind.x86_64.x962Compress384`, `rind.x86_64.sha384E`
+- [`Rind.X86_64.P521`](../Rind/X86_64/P521.lean), SEC 1 section 2.3's point encodings (X9.62's, with its hybrid form): `rind.x86_64.p521Coords`
+- [`Rind.X86_64.P521Agreement`](../Rind/X86_64/P521Agreement.lean), SP 800-56A section 5.7.1.2's ECDH with a peer's point in SEC 1's encoding: `rind.x86_64.p521Agreement`
+- [`Rind.X86_64.P521Ecdsa`](../Rind/X86_64/P521Ecdsa.lean), SEC 1 section 2.3's point encodings (X9.62's, with its hybrid form): `rind.x86_64.P521.x962Outcome`
+- [`Rind.X86_64.P521Keygen`](../Rind/X86_64/P521Keygen.lean), SEC 1 section 2.3's point encodings (X9.62's, with its hybrid form): `rind.x86_64.p521PublicKey`
+- [`Rind.X86_64.P521Signature`](../Rind/X86_64/P521Signature.lean), FIPS 186-5 section 6.4's conversion of a digest to an integer: `rind.x86_64.sha512E`
 - [`Rind.XWing`](../Rind/XWing.lean), draft-connolly-cfrg-xwing-kem: `rind.spec.xwing`

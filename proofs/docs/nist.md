@@ -191,7 +191,7 @@ linking them, with the curve OIDs `Rind/Der/Oid.lean` evaluates, and
 `rsa::private_components` and `pkcs8_private_components`, which read an RSA
 private key's integers from PKCS#1 and PKCS#8 for `SigningKey::from_pkcs1_der`
 and `from_pkcs8_der`, both of which x86_64's translation reaches, its
-`FunsExternal.lean` linking them. All three ML-DSA targets also link
+`FunsExternal.lean` linking them. All ML-DSA targets also link
 `ml_dsa::decode_pkcs8` and `decode_spki` for RFC 9881 private and public keys.
 `Rind/Der/Keys.lean` states each as a pure reader over the input
 (`decodeSec1`, `decodeSec1Pkcs8`, `pkcs1Components`, `spkiComponents`,
@@ -232,10 +232,11 @@ signing and verification take its `Sha256Blocks` and messages of at most
 `maxInput` bytes. Signing draws nonces until r and s are both
 nonzero, with no bound, so `p256_ecdsa_sign` says what a returned signature
 is, not that one returns. The nonces come from RFC 6979's HMAC-DRBG, hedged
-with 16 bytes from the system source. `Rind/X86_64/Rfc6979.lean` proves
-the signing premise `Drbg` for the translated wrapper. Instantiation and
+with 16 bytes from the system source. `drbg_sha256` in
+`Rind/X86_64/Rfc6979.lean` proves what signing needs of the translated
+wrapper, `Drbg`, so the theorem does not assume it. Instantiation and
 each draw preserve the digest length, including the deferred update before
-each draw after the first. The signing theorems use only `Drbg`'s
+each draw after the first. Signing uses only `Drbg`'s
 `DrawsAt` contract. It rules out a panic and preserves the invariant, allows
 an inner `RngFailed` error and makes no distribution claim. The system source need only return on the
 zeroed buffer the code supplies, 16 bytes for the hedge and 32, 48 or 66
@@ -328,8 +329,8 @@ zero-extended 525-digit width-4 NAF of r/s across those rows and adds
 the signed comb windows of e/s at offsets 15, 10, 5 and 0. Both walks
 compute e/s·G + r/s·Q in Mathlib's group of points, skipping doublings
 at infinity and using `public_add_affine`, which `Rind/X86_64/P521Msm.lean`
-proves for any points. The theorems assume `Drbg`, the same system and
-entry checks as P-256, and the cache invariants for public key encodings
+proves for any points. The theorems assume the same system and
+entry checks as P-256, `Drbg` for signing, and the cache invariants for public key encodings
 and the four slices.
 Loading and cloning preserve the latter through the quote-checked
 `Rind/ReuseCache.lean` model.
@@ -377,8 +378,12 @@ e/s·G + r/s·Q and that every finite point on the curve has order n
 (`p384_order`). Verification adds each term by s2n-bignum's
 `p384_montjmixadd` first and compares y's only when the sum's z is zero, which
 rind proves for equal or opposite points in Lean on both architectures.
-The theorems assume `Drbg`, the same system and entry checks as P-256,
-and correct cached slices and public key encodings.
+The theorems assume the same system and entry checks as P-256,
+and correct cached slices and public key encodings. `drbg_sha384` proves
+the nonces' `Drbg`. On x86_64 it takes `RunsHmac512`, since VG keys
+SHA-384's HMAC there on CPUs with AVX-512 FP16, and
+`Rind/X86_64/P384SignatureAudit.lean`'s `p384_ecdsa_sign_closed` supplies
+VG's checked run.
 
 Where pyca/verified-garbage's checks pass, P-384 runs VG's routines: its
 `d·G` for key generation and each signature's k·G, on every x86_64 and
@@ -433,9 +438,13 @@ naked NEON routine that loads all 16 rows and keeps the one whose counter
 matches the index with BIT. `Rind/Aarch64/PointSelectAsm.lean` proves its
 RindIsa program, `RindIsa/AArch64/PointSelect.lean`, returns row `index`
 or zeros, keeps x30, and passes the taint check with only X0 and X1
-public. `Rind/Aarch64/PointSelectBinding.lean` quotes the wrapper, and
-`bignum_aff_point_select_p521_spec` reads the result through
-`aapcs64_call.pointselect`. Both take the exact table length.
+public. `Rind/Aarch64/PointSelectSail.lean` lifts both claims to Arm's Sail
+model: whatever the index and table hold, runs with the same pointers fetch
+the same PCs and data addresses. `admin/assembly-wrapper-bindings` describes the
+call from the Rust wrapper, `Rind/Aarch64/Aapcs64.lean` says what the description
+means, and `bignum_aff_point_select_p521_spec` reads the result through
+`aapcs64_call.pointselect`, over those Sail runs. Both selects take the exact
+table length.
 
 `Rind/X86_64/CopyRow.lean` proves the AVX2 kernel on the program in
 `RindIsa/X86_64/CopyRow.lean`. Each 16-word block starts with zero accumulators
@@ -443,8 +452,8 @@ and scans every row. The width-18 path takes the last two words in the same
 scan. Other tails scan once per word. The program returns zeros when the
 zero-based index is out of range. Its entire trace is fixed by the pointers,
 stack address and dimensions. The proof uses rind's unaudited x86_64 model.
-`CopyRowBinding.lean` quotes the Rust wrapper, and `CopyRowSpec.lean` reads
-the result through `sysv_x86_64_call.copyrow`. The scalar fallback uses s2n-bignum's
+`admin/assembly-wrapper-bindings` describes the call from the Rust wrapper, and
+`CopyRowSpec.lean` reads the result through `sysv_x86_64_call.copyrow`. The scalar fallback uses s2n-bignum's
 HOL Light contract. s2n-bignum's row copy alone, for P-521's selects and
 RSA's gathers, made P-521 key generation 19% and signing 15% slower, and
 RSA-2048 signing 16% and RSA-4096 9% slower, on an Intel Core Ultra 7 270K

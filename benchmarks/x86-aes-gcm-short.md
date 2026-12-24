@@ -216,8 +216,9 @@ with `taskset -c 4` (also 14 for Arrow Lake E-cores). Test native, then
 deny `avx512f` and `vaes` for Avx, also `avx` for Clmul, setting each
 `RIND_CPU_DISABLE_<feature>=1`. aws-lc-rs always uses the native CPU.
 
-Use the pinned Swole 0.1.3 harness with `SWOLE_VERSION=0.1.3`,
-`SWOLE_TIME=1` and `SWOLE_BENCH` set to
+These results used Swole 0.1.3's harness, which takes
+`SWOLE_VERSION=0.1.3` where 0.2.0's takes `SWOLE_PROTOCOL=2`. Set that,
+`SWOLE_TIME=1` and `SWOLE_BENCH` to
 `rind-bench/benches/aes_gcm.rs::aes128_gcm::rind[m64a13]`, substituting
 192 or 256, appending `_open` to `gcm` for opens, and replacing the
 argument with `::key` for setup and drop. Start base and candidate plus

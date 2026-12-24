@@ -11,7 +11,6 @@ import VerifiedGarbage.Proof.Framework.X86_64.Call
 meta import VerifiedGarbage.Proof.Framework.X86_64.Call
 meta import VerifiedGarbage.Proof.Bignum.WordStep
 meta import VerifiedGarbage.Proof.Bignum.X86_64.CrtArith
-meta import VerifiedGarbage.Proof.Bignum.X86_64.R2wSub
 meta import VerifiedGarbage.Proof.Framework.WriteBytes
 meta import VerifiedGarbage.Proof.Framework.X86_64.VecKeep
 meta import VerifiedGarbage.Proof.Rsa.Ranges
@@ -1791,9 +1790,7 @@ open VG VG.X86_64 VG.Impl.Bignum.X86_64 VG.Impl.Rsa.X86_64 VG.Impl.Rsa.X86_64.Cr
 open VG.Proof.MlKem.X86_64
 open VG.Impl.Bignum.X86_64.Public
 open VG.Impl.Rsa.X86_64.CrtIfma (Lay lay2048 lay3072 lay4096 sizes ifma vec result region sIfma)
-open VG.Proof.Bignum.X86_64 (NSafe nsafe_word preRanges_nsafe APost PrePub PostPub
-  pins_eqs StageRel Stage stage_step two_stage R0 R1 R2 R3 R5 CrtPub RedcCT LoadCT
-  SetupCT ChecksCT QPhaseCT PPhaseCT setupS_ct checksS_ct qS_ct pS_ct nSetup_ct nPart_ok RelCT.seqs_append)
+open VG.Proof.Bignum.X86_64 (NSafe nsafe_word preRanges_nsafe APost PrePub PostPub pins_eqs StageRel Stage stage_step two_stage R0 R1 R2 R3 R5 CrtPub RedcCT LoadCT SetupCT ChecksCT QPhaseCT PPhaseCT setupS_ct checksS_ct qS_ct pS_ct RelCT.seqs_append)
 
 variable {l : VG.Impl.Rsa.X86_64.CrtIfma.Lay}
 

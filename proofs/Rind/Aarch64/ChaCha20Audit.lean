@@ -23,7 +23,6 @@ theorem chacha20_apply_keystream (h : RunsCipher) (k : mid.chacha20.ChaCha20)
       else r = .Err .WrongLength ∧ inout' = inout ⦄ :=
   chacha20_apply_keystream_of_runs streamRuns h k nonce counter inout
 
-open rind.chacha_sealer in
 /-- The public API, from key expansion through any partition and consuming
 finish, computes RFC 8439's ciphertext and tag on the accepted pieces. -/
 theorem chacha20_poly1305_sealer (runs : RunsCipher) (key : Slice U8)

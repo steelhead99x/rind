@@ -35,7 +35,6 @@ meta import VerifiedGarbage.Proof.Framework.X86_64.CallFrame
 meta import VerifiedGarbage.Proof.Framework.X86_64.RelCT
 meta import VerifiedGarbage.Proof.Framework.X86_64.CallInline
 public import VerifiedGarbage.Impl.ChaCha20Poly1305.X86_64.SealGather
-public import VerifiedGarbage.Proof.ChaCha20Poly1305.X86_64.Gather.CT
 import VerifiedGarbage.Proof.Aes.X86_64.CodeLit
 import VerifiedGarbage.Proof.Aes.X86_64.Lit
 import VerifiedGarbage.Proof.Framework.RegionsSub
@@ -94,36 +93,6 @@ theorem pairFacts_ro (l : List (Region × Bool)) (h : ∀ a ∈ l, a.2 = false) 
 theorem stackArgs_three (s : State) : List.map (stackArg s) (List.range 3) =
     [stackArg s 0, stackArg s 1, stackArg s 2] := rfl
 
-theorem gatherPre_of_spec {s : State} (h : (Spec.ChaCha20Poly1305.sealGatherContract X86_64.abi 1880).pre s) :
-    gatherPre s := by
-  sig_pre [Spec.ChaCha20Poly1305.sealGatherContract, Spec.ChaCha20Poly1305.sealGatherSig,
-    Spec.ChaCha20Poly1305.sealGatherPre, X86_64.abi, X86_64.argRegs, stackArgs_three, List.append_eq] at h
-  rw [Sig.pairFacts, Sig.pairFacts, Sig.pairFacts, pairFacts_ro _ (by simp)] at h
-  simp only [List.map_append, List.filter_append, List.filter_map, List.map_map, List.filterMap_append,
-    List.filterMap_map, List.map_cons, List.map_nil, List.filter_cons, List.filter_nil, Function.comp_def,
-    Bool.not_false, Bool.false_eq_true, ite_true, ite_false, filter_true', filter_false', filterMap_some',
-    filterMap_none', List.map_id', Sig.conj_cons, Sig.conj_append, Sig.conj_map, Bool.cond_false, Bool.cond_true,
-    List.filterMap_cons, List.filterMap_nil, List.append_nil, List.nil_append, Sig.conj, Bool.true_or, Bool.or_true,
-    Bool.false_or, Bool.or_false, List.cons_append, List.singleton_append, Sig.descRegion] at h
-  obtain ⟨w₁, w₂, rd, wr, ⟨kd, kt, nd, nt, ad, at_, dt, dds, ⟨dls, darg⟩, tds, tls, -⟩, -, -, -, rdd, rt,
-    ⟨-, -, bk, bn, ba, bd, bt, bds, bls, -⟩, ok, on, oa, od, ot, ⟨ods, ol⟩, hgl, hpm⟩ := h
-  exact ⟨rd, wr, kd, kt, nd, nt, ad, at_, dt, dds, dls, darg, rdd, rt, bk, bn, ba, bd, bt, bds, bls, ok, on, oa,
-    od, ot, ods, ol, w₁, w₂, hgl, hpm, tds, tls⟩
-
-theorem gatherPost_of {s s' : State} (h : gatherPost s s') :
-    (Spec.ChaCha20Poly1305.sealGatherContract X86_64.abi 1880).post s s' := by
-  sig_post [Spec.ChaCha20Poly1305.sealGatherContract, Spec.ChaCha20Poly1305.sealGatherSig,
-    Spec.ChaCha20Poly1305.sealGatherPost, X86_64.abi, X86_64.argRegs, stackArgs_three, List.append_eq]
-  exact fun _ _ => h
-
-theorem gatherPub_of {s₁ s₂ : State}
-    (hp : (Spec.ChaCha20Poly1305.sealGatherContract X86_64.abi 1880).pub s₁ s₂) : gatherPub s₁ s₂ := by
-  sig_pub_keep [Spec.ChaCha20Poly1305.sealGatherContract, Spec.ChaCha20Poly1305.sealGatherSig,
-    Spec.ChaCha20Poly1305.sealGatherPre, X86_64.abi, X86_64.argRegs, stackArgs_three, List.append_eq] at hp
-  simp only [List.getD_cons_succ, List.getD_cons_zero, Sig.descRegion] at hp
-  obtain ⟨qsp, qmx, q₁, q₂, q₃, q₄, q₅, q₆, a₀, a₁, a₂, hd⟩ := hp
-  exact ⟨q₁, q₂, q₃, q₄, q₅, q₆, qsp, qmx, a₀, a₁, a₂, fun i hi => hd i (by simpa using hi)⟩
-
 /-- A state satisfying the precondition of `vg_chacha20_poly1305_seal_gather`:
 no slices, no additional data or text; `dst` at `0x4000` and `tag` at
 `0x5000`, on the stack at `0x9008`. -/
@@ -137,14 +106,6 @@ def gatherSat : State where
   mem a := if 0x9000 ≤ a.toNat then (bif Nat.beq a.toNat 0x9009 then 0x40 else bif Nat.beq a.toNat 0x9019 then 0x50 else 0) else 0
   rd := [⟨0x1000, 32⟩, ⟨0x2000, 12⟩, ⟨0x3000, 0⟩, ⟨0x3100, 0⟩, ⟨0x9008, 24⟩]
   wr := [⟨0x4000, 0⟩, ⟨0x5000, 16⟩]
-
-theorem gatherSat_pre : ∃ s, (Spec.ChaCha20Poly1305.sealGatherContract X86_64.abi 1880).pre s := by
-  sig_implies_sat [Spec.ChaCha20Poly1305.sealGatherContract, Spec.ChaCha20Poly1305.sealGatherSig,
-    Spec.ChaCha20Poly1305.sealGatherPre, X86_64.abi, X86_64.argRegs, stackArgs_three, List.append_eq]
-    [gatherSat, stackArg, stackArgAddr, Mem.readW, Mem.read, Spec.ChaCha20Poly1305.pMax] using gatherSat
-
-theorem gather_implies : gatherX86_64.Implies (Spec.ChaCha20Poly1305.sealGatherContract X86_64.abi 1880) :=
-  ⟨fun _ h => gatherPre_of_spec h, fun _ _ _ h => gatherPost_of h, fun _ _ _ _ h => gatherPub_of h, gatherSat_pre⟩
 
 end VG.Proof.ChaCha20Poly1305.X86_64.Gather
 

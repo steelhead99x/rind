@@ -20,12 +20,10 @@ import VerifiedGarbage.Proof.Framework.Offset
 meta import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.AesGcm.AArch64.BodyCT
 import VerifiedGarbage.Proof.AesGcm.AArch64.Cmp
-import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Entry
 import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Pad
 import VerifiedGarbage.Proof.AesGcm.AArch64.Fn
 import VerifiedGarbage.Proof.AesGcm.AArch64.PieceCT
 import VerifiedGarbage.Proof.AesGcm.AArch64.StreamCryptCT
-import VerifiedGarbage.Proof.AesGcm.AArch64.StreamFinish
 import VerifiedGarbage.Proof.AesGcm.AArch64.StreamVerify
 import VerifiedGarbage.Proof.Cmac.Frame
 import VerifiedGarbage.Proof.Cmac.Spec
@@ -35,15 +33,12 @@ import VerifiedGarbage.Proof.Framework.AddrArith
 import VerifiedGarbage.Proof.Framework.Range
 import VerifiedGarbage.Proof.Framework.RegionsSub
 import VerifiedGarbage.Proof.Gcm.Bits
-meta import VerifiedGarbage.Impl.Aes.AArch64.Alloc
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.BodyCT
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Cmp
-meta import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Entry
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Pad
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Fn
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.PieceCT
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.StreamCryptCT
-meta import VerifiedGarbage.Proof.AesGcm.AArch64.StreamFinish
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.StreamVerify
 meta import VerifiedGarbage.Proof.Cmac.Frame
 meta import VerifiedGarbage.Proof.Cmac.Spec

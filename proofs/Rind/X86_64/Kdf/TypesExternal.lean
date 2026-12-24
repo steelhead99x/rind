@@ -18,7 +18,6 @@ abbrev aead.quic.Algorithm := rind.x86_64.symmetric.aead.quic.Algorithm
 abbrev aead.quic.HeaderProtectionKey := rind.x86_64.symmetric.aead.quic.HeaderProtectionKey
 abbrev aead.Algorithm := rind.x86_64.symmetric.aead.Algorithm
 abbrev aead.Key := rind.x86_64.symmetric.aead.Key
-abbrev aead.Nonce := rind.x86_64.symmetric.aead.Nonce
 abbrev aead.Tag := rind.x86_64.symmetric.aead.Tag
 
 /-- Each KEM static supplies a constructor table. Keep its type and the

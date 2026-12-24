@@ -878,7 +878,7 @@ theorem fill_spec (geometry : mid.argon2.Geometry) (hv : Valid geometry)
 
 /-- Every cost `Params::new` accepts is legal. -/
 theorem params_new_legal (memory passes lanes : U32) :
-    high.argon2.Params.new memory passes lanes ⦃ r => ∀ params, r = .Ok params → Legal params ⦄ := by
+    high.argon2.Params.new { memory_kib := memory, passes, lanes } ⦃ r => ∀ params, r = .Ok params → Legal params ⦄ := by
   unfold high.argon2.Params.new
   split
   · simp

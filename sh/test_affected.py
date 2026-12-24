@@ -79,6 +79,18 @@ class Selection(unittest.TestCase):
             "proofs/docs/ledger.md", "admin/check-hand-model-quotes", "admin/check-quote.sh",
         ], ["docs/architecture.md", "rind-tests/tests/api.rs"])
 
+    def test_self_tests(self):
+        # A diff reaching none of what a self-test reads skips it, and one
+        # reaching what it reads beside its script does not.
+        proof, rust = "proofs/Rind/X86_64/Digest.lean", "rind/src/low/x86_64/mont_exp.rs"
+        self.check("bench", ["quest/README.md", proof], [])
+        self.check("bench-test", [
+            "quest/m3/README.md", "benchmarks/verified.toml", "proofs/Rind/X86_64/Axioms.lean",
+            "proofs/Rind/Aarch64/Generated/S2nBignum.lean", rust,
+        ], ["quest/README.md", proof])
+        self.check("ledger-test", [proof, rust, "admin/lean_source.py"], ["quest/README.md", "admin/memory-budget"])
+        self.check("prove-test", ["admin/memory-budget", "sh/prove.sh", "proofs/hol-light/objects.txt"], [proof, rust])
+
     def test_local(self):
         self.check("rs", [
             "rind/src/lib.rs", "thirdparty/vectors/README.md", "clippy.toml", ".rustfmt.toml", "flake.lock",
@@ -134,7 +146,7 @@ class Agreement(unittest.TestCase):
 
     def test_prove(self):
         paths = workflow_paths("prove")
-        tasks = [selector(MANIFEST, name) for name in ("bench", "ledger", "drops")]
+        tasks = [selector(MANIFEST, name) for name in ("bench", "bench-test", "ledger", "ledger-test", "prove-test", "drops")]
         files = output("git", "ls-files", "--cached", "--others", "--exclude-standard", "admin").splitlines()
         self.assertTrue(files)
         for path in files:

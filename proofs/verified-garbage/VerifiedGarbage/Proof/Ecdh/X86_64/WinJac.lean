@@ -3,7 +3,8 @@ module
 public import VerifiedGarbage.Proof.Ecdh.X86_64.MulOk
 public import VerifiedGarbage.Proof.Weierstrass.PrimeOrder
 public import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJacState
-import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJac
+import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJacDbls
+import VerifiedGarbage.Proof.Weierstrass.Window5
 import VerifiedGarbage.Proof.Ecdsa.X86_64.Fixed
 import VerifiedGarbage.Proof.Ecdh.X86_64.Window
 import VerifiedGarbage.Proof.Weierstrass.X86_64.TComb
@@ -131,19 +132,6 @@ theorem jwLayQ (hc : CfgOk c) (h46 : c.n = 4 ∨ c.n = 6) : JacWinLay (jwQ c) si
       rcases h46 with h4 | h4 <;> rw [h4] <;> omega_arith
 
 /-! ## The recoded scalar -/
-
-/-- `k + 16 Σ_{j<J} 32^j < 32^J` for `k < 2^b` and `J = ⌊(b + 6) / 5⌋`
-(`Cfg.jwinJ`). -/
-theorem recodeJ_lt {k b : Nat} (hk : k < 2 ^ b) :
-    k + JacWinCfg.offset ((b + 6) / 5) < 32 ^ ((b + 6) / 5) := by
-  rw [Weierstrass.X86_64.offset_eq]
-  have hg := Window5.geom_mul ((b + 6) / 5)
-  have h4 : 2 ^ b * 4 ≤ 32 ^ ((b + 6) / 5) := by
-    rw [show (32 : Nat) = 2 ^ 5 by rfl, ← Nat.pow_mul, show 2 ^ b * 4 = 2 ^ (b + 2) by rw [Nat.pow_add]]
-    exact Nat.pow_le_pow_right (by decide) (by omega_arith)
-  omega_arith
-
-/-! ## `[d]P` and `Z^(p-2)` -/
 
 /-- What the window method writes, but its recoded scalar and bits and
 the power's: `K` and the window method's slots. -/

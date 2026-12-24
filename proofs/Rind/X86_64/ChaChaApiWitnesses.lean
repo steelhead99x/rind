@@ -34,27 +34,27 @@ theorem polyUnbounded : hypotheses_of% poly_simd.Unbounded.mac_spec :=
 END aarch64 -/
 
 theorem chachaSealOfEmpty (h : EmptySeal) : hypotheses_of% chacha20_poly1305_seal :=
-  ⟨_, _, keyHolds, nonce, bytes 0#usize, bytes 0#usize, (by simpa [bytesLength] using h), trivial⟩
+  ⟨_, _, keyHolds, nonce, bytes 0#usize, bytes 0#usize, (by simpa [bytesLength] using h), by decide, trivial⟩
 
 theorem chachaSealAppendTagOfEmpty (h : EmptySeal) :
     hypotheses_of% chacha20_poly1305_seal_append_tag := by
   refine ⟨_, _, keyHolds, nonce, bytes 0#usize, alloc.vec.Vec U8, VecAsMut, VecExtend, buffer,
-    bytes 0#usize, fun s => ⟨s⟩, vec_as_mut buffer, (by simpa [bytesLength] using h), fun _ => True, fun _ => trivial, ?_, trivial⟩
+    bytes 0#usize, fun s => ⟨s⟩, vec_as_mut buffer, (by simpa [bytesLength] using h), by decide, fun _ => True, fun _ => trivial, ?_, trivial⟩
   intro ct tag _ hlen _
   exact WP.spec_mono (vec_extend_tag ct tag 0 (by simpa [bytesLength] using hlen) room) (fun _ _ => trivial)
 
 theorem chachaSealVecOfEmpty (h : EmptySeal) :
     hypotheses_of% chacha20_poly1305_seal_append_tag_vec :=
-  ⟨_, _, keyHolds, nonce, bytes 0#usize, buffer, h, room, trivial⟩
+  ⟨_, _, keyHolds, nonce, bytes 0#usize, buffer, h, by decide, room, trivial⟩
 
 theorem chachaOpenTagOfEmpty (h : EmptyOpen) :
     hypotheses_of% chacha20_poly1305_open_separate_tag :=
-  ⟨_, _, keyHolds, nonce, bytes 0#usize, tag, bytes 0#usize, (by simpa [bytesLength] using h), trivial⟩
+  ⟨_, _, keyHolds, nonce, bytes 0#usize, tag, bytes 0#usize, (by simpa [bytesLength] using h), by decide, trivial⟩
 
 theorem chachaOpenOfEmpty (h : EmptyOpen) : hypotheses_of% chacha20_poly1305_open :=
-  ⟨_, _, keyHolds, nonce, bytes 0#usize, bytes 16#usize, (by simpa [bytesLength] using h), trivial⟩
+  ⟨_, _, keyHolds, nonce, bytes 0#usize, bytes 16#usize, (by simpa [bytesLength] using h), by decide, trivial⟩
 
 theorem randomNonceOpenOfEmpty (h : EmptyOpen) : hypotheses_of% randomized_nonce_key_open :=
-  ⟨⟨⟨key.key⟩⟩, ⟨Array.repeat 24#usize 0#u8⟩, bytes 0#usize, bytes 16#usize, (by simpa [bytesLength] using h), trivial⟩
+  ⟨⟨⟨key.key⟩⟩, ⟨Array.repeat 24#usize 0#u8⟩, bytes 0#usize, bytes 16#usize, (by simpa [bytesLength] using h), by decide, trivial⟩
 
 end rind.x86_64.witness

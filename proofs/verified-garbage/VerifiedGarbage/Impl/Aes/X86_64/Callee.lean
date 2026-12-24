@@ -1,8 +1,5 @@
 module
 
-public import VerifiedGarbage.Impl.Aes.X86_64.ExpandKey
-public import VerifiedGarbage.Impl.Aes.X86_64.Blocks
-public import VerifiedGarbage.Impl.Aes.X86_64.Ctr32
 public import VerifiedGarbage.Impl.Aes.X86_64.VaesBlocks
 
 /-!
@@ -34,9 +31,6 @@ structure Ctr32 where
   code : Prog isa
   scrOff : Nat := 0
 
-/-- The bitsliced implementation needs the first 1480 bytes of its scratch
-buffer: 512 bytes into a buffer of 2048, it leaves the first 512 unused. -/
-def Ctr32.scalar : Ctr32 := { name := "vg_aes_ctr32", code := ctr32, scrOff := 512 }
 def Ctr32.aesni : Ctr32 := { name := "vg_aes_ctr32_aesni", code := AesNi.ctr32 }
 def Ctr32.vaes : Ctr32 := { name := "vg_aes_ctr32_vaes", code := Vaes.ctr32 }
 
@@ -46,15 +40,11 @@ def Ctr32.aesniTo : Ctr32 := { name := "vg_aes_ctr32_to_aesni", code := AesNi.ct
 /-- `vg_aes_ctr32_vaes` out of place (`Vaes.ctr32To`). -/
 def Ctr32.vaesTo : Ctr32 := { name := "vg_aes_ctr32_to_vaes", code := Vaes.ctr32To }
 
-/-- `vg_aes_ctr32` out of place (`ctr32To`). -/
-def Ctr32.scalarTo : Ctr32 := { name := "vg_aes_ctr32_to", code := ctr32To }
-
 /-- An implementation of `vg_aes_expand_key_scratch` to call: its symbol and its code. -/
 structure ExpandKey where
   name : String
   code : Prog isa
 
-def ExpandKey.scalar : ExpandKey := ⟨"vg_aes_expand_key_scratch", expandKey⟩
 def ExpandKey.aesni : ExpandKey := ⟨"vg_aes_expand_key_scratch_aesni", AesNi.expandKey⟩
 
 /-- An implementation of `vg_aes_encrypt_blocks` or `vg_aes_decrypt_blocks`
@@ -63,8 +53,6 @@ structure Blocks where
   name : String
   code : Prog isa
 
-def Blocks.encScalar : Blocks := ⟨"vg_aes_encrypt_blocks", encryptBlocks⟩
-def Blocks.decScalar : Blocks := ⟨"vg_aes_decrypt_blocks", decryptBlocks⟩
 def Blocks.encAesni : Blocks := ⟨"vg_aes_encrypt_blocks_aesni", AesNi.encryptBlocks⟩
 def Blocks.decAesni : Blocks := ⟨"vg_aes_decrypt_blocks_aesni", AesNi.decryptBlocks⟩
 def Blocks.encVaes : Blocks := ⟨"vg_aes_encrypt_blocks_vaes", VaesBlocks.encryptBlocks⟩

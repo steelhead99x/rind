@@ -2,8 +2,7 @@ module
 
 public import VerifiedGarbage.Impl.Gcm.X86_64.Flag
 public import VerifiedGarbage.Impl.Gcm.X86_64.PrepareZ
-public import VerifiedGarbage.Impl.Gcm.X86_64.Prepare16
-public import VerifiedGarbage.Impl.Gcm.X86_64.PrepareAvx
+public import VerifiedGarbage.Impl.Gcm.X86_64.StitchAvx8
 public import VerifiedGarbage.Impl.Scrub.X86_64.Fn
 
 /-! # Preparing AES-GCM's key context on x86-64: the functions as emitted
@@ -22,14 +21,6 @@ open VG.Impl.Scrub.X86_64 (scrubAll)
 
 /-- `vg_aes_gcm_prepare_vpclmul_avx512` as emitted. -/
 def prepareZ : Prog isa := scrubAll .avx 0 0 (Impl.Gcm.X86_64.Flag.prepareFlagged 48 Impl.Gcm.X86_64.PrepareZ.prepare)
-
-/-- `vg_aes_gcm_prepare_vpclmul` as emitted. -/
-def prepare16 : Prog isa :=
-  scrubAll .avx 0 0 (Impl.Gcm.X86_64.Flag.prepareFlagged 16 Impl.Gcm.X86_64.Prepare16.prepare16)
-
-/-- `vg_aes_gcm_prepare_pclmul_avx` as emitted. -/
-def prepareAvx : Prog isa :=
-  scrubAll .avx 0 0 (Impl.Gcm.X86_64.Flag.prepareFlagged 16 Impl.Gcm.X86_64.PrepareAvx.prepare16)
 
 /-- `vg_aes_gcm_prepare` as emitted. -/
 def prepareAbsent : Prog isa := scrubAll .sse 0 0 Impl.Gcm.X86_64.Flag.prepareAbsent

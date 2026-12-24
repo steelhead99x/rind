@@ -4,7 +4,7 @@ public import VerifiedGarbage.Proof.Weierstrass.X86_64.NafTableTimingInit
 
 import VerifiedGarbage.Proof.Weierstrass.X86_64.NafTableTimingStep
 import VerifiedGarbage.Proof.Weierstrass.X86_64.TCombDigit
-import VerifiedGarbage.Proof.Weierstrass.PointContract
+import VerifiedGarbage.Impl.Weierstrass.Layout.Point
 import VerifiedGarbage.Proof.Framework.RelCTAssoc
 
 /-! Public table construction has equal traces for equal input field values. -/

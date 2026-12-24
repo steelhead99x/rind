@@ -295,8 +295,8 @@ def vgStep (names : List String) : VG.AArch64.Instr → Taint → Option Taint
   | .movk _ d _ _, a => some (a.set d (a.pub d))
   | .adrSym d name, a => some (a.set d (names.contains name))
   | .umov .x d _ _, a => some (a.set d false)
-  | .ldr _ t n _, a => if a.pub n then some (a.set t false) else none
-  | .str _ _ n _, a | .stp _ _ n _, a | .ldrq _ n _, a | .strq _ n _, a => if a.pub n then some a else none
+  | .ldr _ t n _, a | .ldrb t n _, a => if a.pub n then some (a.set t false) else none
+  | .str _ _ n _, a | .strb _ n _, a | .stp _ _ n _, a | .ldrq _ n _, a | .strq _ n _, a => if a.pub n then some a else none
   | .ldp t u n _, a => if a.pub n then some ((a.set t false).set u false) else none
   | _, _ => none
 
@@ -597,7 +597,13 @@ theorem vg_sound {names : List String} {a a' : Taint} {j : VG.AArch64.Instr}
       refine ⟨by simp only [VG.AArch64.addrs, hA.gpr hn], ?_⟩
     case w => exact hA.write32 t
     case x => exact hA.write t fun hf => by simp at hf
-  case str sz t n off | strq t n off =>
+  case ldrb t n off =>
+    simp only [vgStep] at h
+    obtain ⟨hn, rfl⟩ := ite_some h
+    simp only [VG.AArch64.exec, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h₁ h₂
+    obtain ⟨_, -, _, -, rfl⟩ := h₁; obtain ⟨_, -, _, -, rfl⟩ := h₂
+    exact ⟨by simp only [VG.AArch64.addrs, hA.gpr hn], hA.write32 t⟩
+  case str sz t n off | strb t n off | strq t n off =>
     simp only [vgStep] at h
     obtain ⟨hn, rfl⟩ := ite_some h
     simp only [VG.AArch64.exec, Option.bind_eq_some_iff] at h₁ h₂

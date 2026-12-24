@@ -48,7 +48,12 @@ macro_rules! rows {
         }
 
         fn rind_setup() -> Dit<(rind::argon2::Params, rind::argon2::Secret, [u8; 32])> {
-            let params = rind::argon2::Params::new($memory_kib, $passes, $lanes).unwrap();
+            let params = rind::argon2::Params::new(rind::argon2::Config {
+                memory_kib: $memory_kib,
+                passes: $passes,
+                lanes: $lanes,
+            })
+            .unwrap();
             Dit::hold((params, rind::argon2::Secret::new(PASSWORD), [0; 32]))
         }
 

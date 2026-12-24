@@ -41,7 +41,21 @@ opaque low.aarch64.chacha20poly1305.open_aws_lc
 /-! `cipher::ChaCha20`'s pyca/verified-garbage routines, behind one wrapper
 each, whose contracts `Rind.Aarch64.VgChaCha20` restates. -/
 
-opaque low.aarch64.chacha20.VgState.uninit : Result low.aarch64.chacha20.VgState
+/-- The bytes Rust leaves in a new state, which it does not say, so no proof can
+read them. -/
+opaque low.aarch64.chacha20.VgState.unspecified : low.aarch64.chacha20.VgState := Std.Array.repeat 768#usize 0#u8
+
+/-- `VgState::uninit`, which only names the memory `init` writes.
+`admin/prove` fails unless this quote is still its body:
+
+```rust
+    fn uninit() -> Self {
+        Self(MaybeUninit::uninit())
+    }
+
+```
+-/
+def low.aarch64.chacha20.VgState.uninit : Result low.aarch64.chacha20.VgState := ok low.aarch64.chacha20.VgState.unspecified
 
 opaque low.aarch64.chacha20.VgState.init
   : low.aarch64.chacha20.VgState → Std.Array Std.U32 8#usize → Std.Array Std.U32 4#usize →

@@ -201,10 +201,12 @@ def high.digest.Algorithm.hash (algorithm : high.digest.Algorithm) (data : Slice
       let output ← mid.md5.Md5State.finish_with initial data
       let algorithm ← high.digest.MD5
       high.digest.Digest.new algorithm (Array.to_slice output)
-  | .SHA384 => high.hash.Hash.hash.default
-      high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State data
-  | .SHA512 => high.hash.Hash.hash.default
-      high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State data
+  | .SHA384 => do
+      let initial ← high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.initial
+      high.hash.Sha384State.Insts.RindHighHashHashStateSha384Context.finish_with initial data
+  | .SHA512 => do
+      let initial ← high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.initial
+      high.hash.Sha512State.Insts.RindHighHashHashStateSha512Context.finish_with initial data
   | .SHA512_256 => do
       let initial ← mid.sha2.Sha512_256Context.INITIAL
       let output ← mid.sha2.Sha512State.finish_with initial data
@@ -217,6 +219,19 @@ def high.digest.Algorithm.hash (algorithm : high.digest.Algorithm) (data : Slice
   | .SHA3_512 => high.digest.one_shot high.digest.Sha3_512Context.Insts.RindHighDigestVariant data
 -- END other digests
   -- armv7: | _ => fail .panic
+
+/-! `hash` writes the SHA-384 and SHA-512 arms as `Hash::hash`'s body, because
+`Hash.hash.default` takes the whole `Hash` instance. That instance also holds
+`hmac_states`, so every digest proof through `hash`, SHA-3's too, would rest on
+the HMAC setup's assembly model. These check that each arm is that call. -/
+
+theorem high.digest.Algorithm.hash_sha384 (data : Slice Std.U8) :
+    high.digest.Algorithm.hash .SHA384 data = high.hash.Hash.hash.default
+      high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State data := rfl
+
+theorem high.digest.Algorithm.hash_sha512 (data : Slice Std.U8) :
+    high.digest.Algorithm.hash .SHA512 data = high.hash.Hash.hash.default
+      high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State data := rfl
 
 /-- The function each static holds as `start`. -/
 def high.digest.Algorithm.start :

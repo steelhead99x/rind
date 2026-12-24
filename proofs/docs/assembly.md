@@ -41,7 +41,10 @@ ADD the linker fills and as the NOP and ADR lld may relax them to.
 On both targets, `rind-asm` also prints the bytes of each `provenBlocks` entry.
 The release check matches the whole relocation-free inline block, excluding
 the compiler's prologue, epilogue and return. The cosimulation includes the
-block's instructions and branch conditions.
+block's instructions and branch conditions. On x86_64, `provenParts` lists
+proven parts of functions that do not yet lay out whole, by byte offset. The
+release check compares each with that range of the function, which must have
+no relocations.
 
 `verified-garbage/RindIsa/X86_64.lean` extends VG's x86_64 model the same
 way: its state is VG's with `lo`, the lowest address the stack may reach, and

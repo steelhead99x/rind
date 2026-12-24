@@ -12,8 +12,7 @@ meta import VerifiedGarbage.Impl.Rsa.X86_64.Folded
 meta import VerifiedGarbage.Spec.Rsa.Contract
 meta import VerifiedGarbage.Proof.Framework.Offset
 meta import VerifiedGarbage.Proof.Framework.RegionsSub
-public import VerifiedGarbage.Proof.Rsa.Contract
-meta import VerifiedGarbage.Proof.Rsa.Contract
+public import VerifiedGarbage.Spec.Rsa.PrivatePrecompute
 
 @[expose] public section
 

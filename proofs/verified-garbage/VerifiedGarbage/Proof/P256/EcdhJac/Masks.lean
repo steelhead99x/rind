@@ -1,7 +1,6 @@
 module
 
 public import VerifiedGarbage.Proof.P256.EcdhJac.BuildDblu
-public import VerifiedGarbage.Proof.P256.EcdhJac.DbluCertificate
 public import VerifiedGarbage.Proof.P256.EcdhTable.Dblu
 public import VerifiedGarbage.Proof.P256.EcdhTable.Zaddu
 public import VerifiedGarbage.Proof.Weierstrass.PrimeOrder
@@ -13,9 +12,6 @@ import VerifiedGarbage.Proof.P256.EcdhTable.Transfer
 import VerifiedGarbage.Proof.Weierstrass.AArch64.TCombDigit
 import VerifiedGarbage.Proof.Framework.AArch64.RegUpd
 import VerifiedGarbage.Proof.Framework.AArch64.Exec
-import VerifiedGarbage.Proof.Ed25519.AArch64.Mem
-public import VerifiedGarbage.Proof.Weierstrass.PointOpsContract
-public import VerifiedGarbage.Proof.Weierstrass.InverseContract
 
 /-! ## `Counter` -/
 

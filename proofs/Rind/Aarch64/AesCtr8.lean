@@ -61,18 +61,6 @@ structure Ctr8Post (n : Nat) (rk : List (BitVec 128)) (count : Nat) (s t : S) : 
 
 /-! ## Running blocks -/
 
-private def Runs (is : List Ins) (s t : S) := ∃ tr, execBlock I is s = some (t, tr)
-
-private theorem Runs.append {a b : List Ins} {s t u : S} (ha : Runs a s t) (hb : Runs b t u) :
-    Runs (a ++ b) s u := by
-  obtain ⟨_, h⟩ := ha
-  obtain ⟨_, h'⟩ := hb
-  exact ⟨_, execBlock_append_of h h'⟩
-
-private theorem runOf {is : List Ins} {s : S} {P : S → Prop} {u : S} {tr : List Leak}
-    (h : execBlock I is s = some (u, tr)) (hu : P u) : ∃ t, Runs is s t ∧ P t :=
-  ⟨u, ⟨tr, h⟩, hu⟩
-
 /-- A block made of `m` pieces, each keeping `Q` one step further. -/
 private theorem runs_range (f : Nat → List Ins) (Q : Nat → S → Prop) {s : S} (h0 : Q 0 s) :
     ∀ m, (∀ j u, j < m → Q j u → ∃ u', Runs (f j) u u' ∧ Q (j + 1) u') →
@@ -84,21 +72,6 @@ private theorem runs_range (f : Nat → List Ins) (Q : Nat → S → Prop) {s : 
     refine ⟨u', ?_, q'⟩
     rw [List.range_succ, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil]
     exact r.append r'
-
-/-- `u` is `t` but for the vector registers `vs`, the general registers `gs`
-and the flags. -/
-private def Keeps (t u : S) (vs : List VReg) (gs : List Reg) : Prop :=
-  Frame t u vs gs ∧ u.vg.mem = t.vg.mem
-
-private theorem Keeps.trans {s t u : S} {vs gs} (h : Keeps s t vs gs) (h' : Keeps t u vs gs) :
-    Keeps s u vs gs :=
-  ⟨h.1.trans h'.1, h'.2.trans h.2⟩
-
-private theorem Keeps.mono {t u : S} {vs gs vs' gs'} (h : Keeps t u vs gs) (hv : ∀ r ∈ vs, r ∈ vs')
-    (hg : ∀ r ∈ gs, r ∈ gs') : Keeps t u vs' gs' :=
-  ⟨h.1.mono hv hg, h.2⟩
-
-private theorem Keeps.frame {t u : S} {vs gs} (h : Keeps t u vs gs) : Frame t u vs gs := h.1
 
 /-! ## Registers -/
 
@@ -366,14 +339,6 @@ private theorem xorBlocks_read (m : Mem) (a : Addr) (ks : Nat → BitVec 128) (i
   xorBlocks_read_out m a ks i _ 16 (by omega) fun j hj => by
     rw [add_ofNat, add_sub_left, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
 
-private theorem load_congr {s t : S} (hrd : t.vg.rd = s.vg.rd) (hwr : t.vg.wr = s.vg.wr) {a : Addr}
-    {n : Nat} (h : t.vg.mem.read a n = s.vg.mem.read a n) : t.vg.load a n = s.vg.load a n := by
-  simp only [VG.AArch64.State.load, hrd, hwr, h]
-
-private theorem inRead {g : VG.AArch64.State} {a : Addr} {n : Nat} (h : InRegions g.wr a n) :
-    InRegions (g.rd ++ g.wr) a n :=
-  let ⟨r, hr, hc⟩ := h; ⟨r, List.mem_append_right _ hr, hc⟩
-
 /-- The chunk at `a + 128 c`, its lanes holding keystream blocks `8 c` to `8 c + 7`, XORed into
 memory. -/
 private theorem stream (m : Mem) (a : Addr) (ks : Nat → BitVec 128) (c count : Nat) (hc : c < count)
@@ -426,18 +391,6 @@ private theorem stream (m : Mem) (a : Addr) (ks : Nat → BitVec 128) (c count :
   exact ⟨u, run, by rw [hm, show 8 * c + 2 * 4 = 8 * (c + 1) by ring], f⟩
 
 /-! ## The loop -/
-
-private theorem loop_run {body : Prog I} {cnd : Rind.AArch64.Cond} (Inv : Nat → S → Prop)
-    (count : Nat) (step : ∀ c t, Inv c t → c < count → ∃ t' tr, Exec I body t tr t' ∧
-      I.eval cnd t' = some (decide (c + 1 < count)) ∧ Inv (c + 1) t') :
-    ∀ m c t, Inv c t → c + m + 1 = count → ∃ t' tr, Exec I (.loop body cnd) t tr t' ∧ Inv count t'
-  | 0, c, t, h, e => by
-    obtain ⟨t', tr, x, ev, h'⟩ := step c t h (by omega)
-    exact ⟨t', _, Exec.loopExit x (by rw [ev]; simp; omega), by rwa [show count = c + 1 by omega]⟩
-  | m + 1, c, t, h, e => by
-    obtain ⟨t', tr, x, ev, h'⟩ := step c t h (by omega)
-    obtain ⟨t'', tr', x', h''⟩ := loop_run Inv count step m (c + 1) t' h' (by omega)
-    exact ⟨t'', _, Exec.loopNext x (by rw [ev]; simp; omega) x', h''⟩
 
 /-- The state after `c` chunks from `s`. -/
 private structure Inv (n : Nat) (rk : List (BitVec 128)) (s : S) (count c : Nat) (t : S) : Prop where

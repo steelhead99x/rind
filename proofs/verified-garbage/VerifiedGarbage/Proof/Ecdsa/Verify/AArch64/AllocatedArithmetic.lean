@@ -10,7 +10,6 @@ public import VerifiedGarbage.Proof.P256.VerifyAllocated.CachedHead
 public import VerifiedGarbage.Proof.P256.EcdhDouble.Certificate
 public import VerifiedGarbage.Proof.P256.EcdhDouble.Verified
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.CachedAddField
-public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.ArithmeticJacHead
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.ArithmeticJacTail
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.ArithmeticMixedHead
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.ArithmeticMixedTail

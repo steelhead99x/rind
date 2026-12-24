@@ -6,7 +6,9 @@ Each word is built from the field layout in the Arm ARM (C6.2), with 0xfa401904,
 arithmetic is checked against an independent reference over every pair of
 8-bit operands, and every program is run with symbolic and with known values.
 """
+import contextlib
 from importlib import machinery, util
+import io
 from pathlib import Path
 import struct
 import subprocess
@@ -1472,19 +1474,74 @@ def check_manifest():
                "duplicate entry drop_hmac")
         text = manifest.read_text()
         reject(manifest, "".join(line for line in text.splitlines(keepends=True)
-                                 if "variant_key_pair_ed448," not in line),
-               "rind::KeyPair::Ed448 (ed448::KeyPair) has no variant line")
-        ed448 = next(line for line in text.splitlines(keepends=True) if "variant_key_pair_ed448," in line)
-        reject(manifest, text.replace(ed448, ed448.replace("rind::ed448::KeyPair", "rind::ed25519::KeyPair")),
-               "variant line for rind::KeyPair::Ed448 names no variant of that type")
-        reject(manifest, text + ed448, "duplicate variant line for Ed448")
-        reject(manifest, text + ed448.replace("drop_key_pair", "drop_other"),
+                                 if "variant_key_pair_ed25519," not in line),
+               "rind::KeyPair::Ed25519 (ed25519::KeyPair) has no variant line")
+        ed25519 = next(line for line in text.splitlines(keepends=True) if "variant_key_pair_ed25519," in line)
+        reject(manifest, text.replace(ed25519, ed25519.replace("rind::ed25519::KeyPair", "rind::ecdsa::KeyPair")),
+               "variant line for rind::KeyPair::Ed25519 names no variant of that type")
+        reject(manifest, text + ed25519, "duplicate variant line for Ed25519")
+        reject(manifest, text + ed25519.replace("drop_key_pair", "drop_other"),
                "does not name drop_key_pair")
-        reject(variants, variants.read_text().replace("Ed448(ed448::KeyPair),", "Ed448(ed448::KeyPair),\n    Extra(ed448::KeyPair),"),
-               "rind::KeyPair::Extra (ed448::KeyPair) has no variant line")
+        reject(variants, variants.read_text().replace("Ed25519(ed25519::KeyPair),", "Ed25519(ed25519::KeyPair),\n    Extra(ed25519::KeyPair),"),
+               "rind::KeyPair::Extra (ed25519::KeyPair) has no variant line")
         lines = manifest.read_text().splitlines(keepends=True)
         reject(manifest, "".join(line for line in lines if "!(drop_boxed_rsa_key_pair," not in line),
                "Boxed<rsa::KeyPair> has no glue entry")
+
+
+def check_code():
+    """Print what the entries and a box reach in fake objects, and show every change to them."""
+    text = {"glue.o": {"drop_key": ("g", b"\x01" * 20, [(16, "JUMP", "KEY")]), "drop_alias": ("g", b"\x02" * 4, [(0, "CALL", "KEY-0x4")])},
+            "a.o": {"KEY": ("g", b"\x03" * 4, [(0, "CALL", "LOCAL"), (0, "PAGE", "FEATURES"), (0, "JUMP", "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc"),
+                                                  (0, "PC32", ".rodata._RNvCsgwjzhsyMRdZ_4rind4drop+0x10")]),
+                    "LOCAL": ("l", b"\x04" * 4, [(0, "CALL", "KEY")]), "UNUSED": ("g", b"\x05" * 4, [])},
+            "b.o": {"LOCAL": ("l", b"\x06" * 4, [])}}
+    paths = {("a.o", "KEY"): "<rind::Key as core::ops::drop::Drop>::drop (.0.llvm.17)", ("a.o", "LOCAL"): "rind::wipe",
+             ("a.o", "FEATURES"): "rind::FEATURES", ("a.o", "UNUSED"): "rind::unused", ("b.o", "LOCAL"): "rind::other"}
+    names = ("glue", "symbols", "read", "by_symbol", "demangled", "arch", "avx2_bits")
+    saved = {name: getattr(glue, name) for name in names}
+    glue.glue, glue.demangled = "glue.o", paths
+    glue.by_symbol = {sym: [(o, p) for (o, s), p in paths.items() if s == sym] for _, sym in paths}
+    glue.symbols = lambda obj: {
+        **{sym: [(f".text.{sym}", 0, len(body), bind)] for sym, (bind, body, _) in text[obj].items()},
+        **({"FEATURES": [(".bss.FEATURES", 0, 4, "g")]} if obj == "a.o" else {})}
+    glue.read = lambda obj, sym: text[obj][sym][1:]
+    glue.avx2_bits = lambda: 768
+
+    def printed(arch):
+        glue.arch = arch
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            glue.code({"drop_key": "drop_key", "drop_alias": "drop_alias"}, {"box_key": ("b.o", "LOCAL")})
+        return out.getvalue().splitlines()
+
+    want = ["function drop_alias", "text 02020202", "reloc 0 CALL -4 <rind::Key as core::ops::drop::Drop>::drop",
+            "function drop_key", "text " + "01" * 16, "text 01010101", "reloc 16 JUMP 0 <rind::Key as core::ops::drop::Drop>::drop",
+            "function box_key", "text 06060606", "function <rind::Key as core::ops::drop::Drop>::drop", "text 03030303", "reloc 0 CALL 0 rind::wipe",
+            "reloc 0 PAGE 0 rind::FEATURES", "reloc 0 JUMP 0 _RNvC7___rustc14___rust_dealloc",
+            "reloc 0 PC32 16 .rodata._RNvC4rind4drop",
+            "function rind::wipe", "text 04040404", "reloc 0 CALL 0 <rind::Key as core::ops::drop::Drop>::drop"]
+    assert printed("aarch64") == want, printed("aarch64")
+    assert printed("x86_64") == ["avx 768", *want]
+    # Another byte, length, relocation offset, kind, addend or symbol each prints differently.
+    bind, body, relocs = text["a.o"]["LOCAL"]
+    for changed in ((b"\x04\x04\x04\x05", relocs), (body + b"\x00", relocs), (body, []), (body, [(1, "CALL", "KEY")]),
+                    (body, [(0, "JUMP", "KEY")]), (body, [(0, "CALL", "KEY+0x4")]), (body, [(0, "CALL", "UNUSED")])):
+        text["a.o"]["LOCAL"] = (bind, *changed)
+        assert printed("aarch64") != want, changed
+    text["a.o"]["LOCAL"] = bind, body, relocs
+    # Neither a crate's hash nor LLVM's suffix does.
+    key = text["a.o"]["KEY"]
+    text["a.o"]["KEY"] = *key[:2], [*key[2][:2], (0, "JUMP", "_RNvCsgxBkk5gSRhY_7___rustc14___rust_dealloc.llvm.9"),
+                                         (0, "PC32", ".rodata._RNvCs69KKACWg7bl_4rind4drop+0x10")]
+    assert printed("aarch64") == want, printed("aarch64")
+    # A global that two units define names neither.
+    text["b.o"]["KEY"] = "g", b"\x07" * 4, []
+    glue.by_symbol["KEY"].append(("b.o", "rind::again"))
+    assert printed("aarch64") == ["function drop_alias", "text 02020202", "reloc 0 CALL -4 KEY",
+                                  "function drop_key", "text " + "01" * 16, "text 01010101", "reloc 16 JUMP 0 KEY", "function box_key", "text 06060606"]
+    for name, value in saved.items():
+        setattr(glue, name, value)
 
 
 def check_cosim():
@@ -1546,6 +1603,7 @@ def check_cosim():
         assert result.returncode == 1 and "no run of pub" in result.stderr, result
 
 
+check_code()
 check_cosim()
 check_manifest()
 print("drop-glue-test: ok", file=sys.stderr)

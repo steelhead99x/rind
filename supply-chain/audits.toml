@@ -15,6 +15,14 @@ notes = """
 Agent review for kixel-ai/rind#1223. The delta fixes the AVX-512 IFMA backend's negate_lazy bias (RUSTSEC-2026-0620, now 32p). It factors the NAF-digit step into add_naf_digit! and serial squaring into square_limbs, both moving existing code. It adds vartime_triple_scalar_mul_basepoint (serial and vector), HalfWidthScalar, decompress_rfc8032 and decompress_nist_full, precomputed tables, docs and tests. There is no new unsafe beyond the crate's existing unsafe_target_feature_specialize attribute on the new vector routine. There is no build script change, and no I/O, network, process or environment access. The new dev-dependency is hex-literal.
 """
 
+[[audits.getrandom]]
+who = "Claude Opus 5.6 <noreply@anthropic.com>"
+criteria = "safe-to-deploy"
+delta = "0.4.3 -> 0.4.4"
+notes = """
+Agent review for kixel-ai/rind#2602. macOS moves from getentropy to CCRandomGenerateBytes, through the backend iOS, tvOS, watchOS and visionOS already used: its one unsafe call passes an exclusively borrowed buffer with that buffer's length, and any status but kCCSuccess is an error. Redox moves from /dev/urandom to libc::getrandom and NuttX is added, both through the existing getrandom backend, whose sys_fill_exact loop fails on a zero return, a negative one other than EINTR's -1, or one longer than the buffer. QNX SDP 8.0 joins the existing /dev/urandom backend. The Linux, Android and Windows random sources are unchanged. The esp_fill_random declaration drops a return value the C function never had. wasi_p1 no longer negates a negative error code, which overflowed on i32::MIN. The backends' error constants move into error.rs and get distinct codes. The nightly-only extern_impl backend no longer lets a caller override u32 and u64. There is no new unsafe block and no new dependency: the minimum libc rises to 0.2.176 (0.2.190 on Redox) and r-efi, which only UEFI with the efi_rng backend uses, moves to 7. build.rs is unchanged and only reads CARGO_CFG_SANITIZE. There is no new file, network, process or environment access. The published source matches the commit upstream tagged v0.4.4.
+"""
+
 [[audits.pin-project-lite]]
 who = "GPT 6.2 Astra <noreply@openai.com>"
 criteria = "safe-to-deploy"
@@ -23,6 +31,14 @@ notes = """
 Agent review for kixel-ai/rind#1464. Upstream yanked 0.2.17 because project_replace could skip a pinned destructor. The struct and enum macro arms now reject project_replace with PinnedDrop. The generated Drop pins its exclusive receiver in place during destruction and calls the private, shadowed drop helper exactly once. An uncalled closure checks the receiver against the projected type through an invariant &mut *mut T without dereferencing it.
 
 For an attributed PinnedDrop, only the generated destructor supplies the unsafe GeneratedDrop impl for its local marker. DetectDrop selects the actual type for a Drop impl and unit otherwise. The unsafe unit impl therefore permits a disabled destructor without authorizing a handwritten one. Without PinnedDrop, the conflicting Drop impl check now covers unsized types. The !Unpin parser accepts only Unpin. No new runtime pointer operations, build script or production dependencies. The build-context dev-dependency replaces rustversion in the nightly test harnesses.
+"""
+
+[[audits.r-efi]]
+who = "Claude Opus 5.6 <noreply@anthropic.com>"
+criteria = "safe-to-deploy"
+delta = "6.0.0 -> 7.2.0"
+notes = """
+Agent review for kixel-ai/rind#2602. The delta is almost all UEFI definitions: constants, GUIDs, #[repr(C)] and packed(1) plain-data types, two unions, and unsafe extern "efiapi" function pointer types. They cover the component name, component name 2, driver supported EFI version, partition info, SMBIOS and USB I/O protocols, GPT entries, USB descriptors, load options and the debug image table. The only new runtime code is Status::description, a match over constants, and a Display impl for Status that prints it. There is no new unsafe block. The breaking change renames MemoryAttributesTable's reserved field to flags, the same u32 at the same offset, and raises MEMORY_ATTRIBUTES_TABLE_VERSION to 2. BootServices and the RNG protocol, which getrandom's efi_rng backend calls, are unchanged. There is no build script, no new dependency, and no I/O, network, process or environment access. The published source matches the commit upstream tagged v7.2.0.
 """
 
 [[audits.zeroize]]

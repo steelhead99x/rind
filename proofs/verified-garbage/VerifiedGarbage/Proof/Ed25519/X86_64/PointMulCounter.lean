@@ -8,10 +8,7 @@ import VerifiedGarbage.Proof.Framework.X86_64.RegUpd
 import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.X86_64.Exec
 import VerifiedGarbage.Proof.Framework.Lit
-import VerifiedGarbage.Proof.Ed25519.X86_64.PointSelect
 public import VerifiedGarbage.Proof.Ed25519.X86_64.PointTableAddr
-public import VerifiedGarbage.Impl.Ed25519.X86_64.PointAccumulateLoop
-public import VerifiedGarbage.Proof.Ed25519.ScalarMul
 import VerifiedGarbage.Proof.Ed25519.X86_64.FieldMemory
 
 /-! ### `Ed25519.X86_64.PointAccumulateLoop`, which this module and modules that import it used -/

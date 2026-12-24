@@ -1,25 +1,22 @@
 module
 
-import VerifiedGarbage.Proof.Sha256.X86_64.ShaNi.Compress
+public import VerifiedGarbage.Impl.MdStream.X86_64
+public import VerifiedGarbage.Spec.Sha256
+import VerifiedGarbage.Proof.Sha256.X86_64.Compress
+meta import VerifiedGarbage.Proof.Sha256.X86_64.Compress
+meta import VerifiedGarbage.Impl.MdStream.X86_64
 import VerifiedGarbage.Proof.Sha256.Stream
 import VerifiedGarbage.Proof.Framework.X86_64.RelCT
-public import VerifiedGarbage.Impl.Sha256.X86_64.Stream
 public import VerifiedGarbage.Proof.Framework.RelCT
 public import VerifiedGarbage.Proof.Framework.X86_64.Call
-public import VerifiedGarbage.Proof.Sha256.X86_64.Contract
-import VerifiedGarbage.Proof.Sha256.X86_64.Lit
 import VerifiedGarbage.Proof.Framework.Bswap
 import VerifiedGarbage.Proof.Framework.X86_64.Exec
 import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.RegionsSub
-meta import VerifiedGarbage.Proof.Sha256.X86_64.ShaNi.Compress
 meta import VerifiedGarbage.Proof.Sha256.Stream
 meta import VerifiedGarbage.Proof.Framework.X86_64.RelCT
-meta import VerifiedGarbage.Impl.Sha256.X86_64.Stream
 meta import VerifiedGarbage.Proof.Framework.RelCT
 meta import VerifiedGarbage.Proof.Framework.X86_64.Call
-meta import VerifiedGarbage.Proof.Sha256.X86_64.Contract
-meta import VerifiedGarbage.Proof.Sha256.X86_64.Lit
 meta import VerifiedGarbage.Proof.Framework.Bswap
 meta import VerifiedGarbage.Proof.Framework.X86_64.Exec
 meta import VerifiedGarbage.Proof.Framework.Offset
@@ -36,55 +33,11 @@ either `Callee`, and memory written byte by byte.
 
 namespace VG.Proof.Sha256.X86_64.Stream
 
-open VG VG.X86_64 VG.Impl.Sha256.X86_64.Stream
-open VG.Impl.Sha256.X86_64 (at_)
-open VG.Proof.Sha256.X86_64 (ea_at contains_offset contains_offset' toNat_ofNat_lt compress_verified)
+open VG VG.X86_64
+open VG.Proof.Sha256.X86_64 (contains_offset contains_offset' toNat_ofNat_lt)
 open VG.Spec.Sha256 (HashValue stateAt blockAt compressBlocks compress parseBlock bytesAt)
 
 /-! ## The compression functions -/
-
-/-- What the streaming code needs of the compression function it calls: that
-it is correct and constant time, does not touch `rsp` or the stack, and keeps
-`rdi` and `rcx`. -/
-structure _root_.VG.Impl.Sha256.X86_64.Stream.Callee.Ok (f : Callee) : Prop where
-  verified : ∀ s, Proof.Sha256.compressX86_64.pre s →
-    ∃ t s', Exec isa f.code s t s' ∧ abiPreserved s s' ∧ Proof.Sha256.compressX86_64.post s s'
-  ct : ConstantTime isa Proof.Sha256.compressX86_64.pre Proof.Sha256.compressX86_64.pub f.code
-  nosp : NoSp f.code
-  depth : f.code.depth = 0
-  keeps_rdi : ∀ i ∈ instrs f.code, Taint.clobbers i .rdi = false
-  keeps_rcx : ∀ i ∈ instrs f.code, Taint.clobbers i .rcx = false
-
-/-- The facts about the instructions of `f`, from one kernel check each. -/
-theorem _root_.VG.Impl.Sha256.X86_64.Stream.Callee.Ok.of_verified {f : Callee} (hv : ∀ s, Proof.Sha256.compressX86_64.pre s →
-      ∃ t s', Exec isa f.code s t s' ∧ abiPreserved s s' ∧ Proof.Sha256.compressX86_64.post s s')
-    (hct : ConstantTime isa Proof.Sha256.compressX86_64.pre Proof.Sha256.compressX86_64.pub f.code)
-    (hk : ((instrs f.code).all fun i => !Taint.clobbers i .rdi && !Taint.clobbers i .rcx &&
-      !Taint.clobbers i .rsp) = true)
-    (hd : f.code.depth = 0) : f.Ok := by
-  have h := fun i hi => List.all_eq_true.mp hk i hi
-  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
-  exact ⟨hv, hct, fun i hi => (h i hi).2, hd, fun i hi => (h i hi).1.1, fun i hi => (h i hi).1.2⟩
-
-theorem scalar_ok : Callee.scalar.Ok :=
-  .of_verified compress_verified.1 compress_verified.2.1
-    (by change (instrs Impl.Sha256.X86_64.compress).all _ = true; rw [← Code.allInstrs_eq]; lit_decide)
-    (by change Impl.Sha256.X86_64.compress.depth = 0; lit_decide)
-
-/-- The scalar compression function, verified with the scratch space it uses. -/
-theorem scalar_verified112 :
-    Verified X86_64.target Callee.scalar.code (Proof.Sha256.compressX86_64S 112) :=
-  Proof.Sha256.X86_64.compress_verified112
-
-/-- The compression function with the SHA extensions, verified with no
-scratch space, which it does not use. -/
-theorem shani_verified0 : Verified X86_64.target Callee.shani.code (Proof.Sha256.compressX86_64S 0) :=
-  Proof.Sha256.X86_64.ShaNi.compress_verified0
-
-theorem shani_ok : Callee.shani.Ok :=
-  .of_verified Proof.Sha256.X86_64.ShaNi.compress_verified.1
-    Proof.Sha256.X86_64.ShaNi.compress_verified.2.1 (by rw [← Code.allInstrs_eq]; decide +kernel)
-    (by decide +kernel)
 
 /-- A region disjoint from the return address of a call reads the same on
 entry to the callee. -/

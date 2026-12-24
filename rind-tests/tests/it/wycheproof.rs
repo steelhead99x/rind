@@ -12,7 +12,7 @@ use rind::cipher::{
 use rind::key_wrap::{self, AesKek, Mode};
 use rind::rsa::verify::legacy;
 use rind::rsa::{self, DecryptingKey, OaepAlgorithm};
-use rind::{ecdsa, ed448, ed25519, hkdf, hmac, ml_dsa, pbkdf2};
+use rind::{ecdsa, ed25519, hkdf, hmac, ml_dsa, pbkdf2};
 use serde::Deserialize;
 
 use crate::common::der;
@@ -1081,51 +1081,6 @@ fn test_ed25519_verify() {
 
         let key = ed25519::PublicKey::new(&group.public_key.pk);
         let from_spki = ed25519::PublicKey::from_spki(&group.public_key_der);
-        match (&key, from_spki) {
-            (Ok(key), Ok(from_spki)) => {
-                assert_eq!(from_spki.as_ref(), key.as_ref());
-                assert_eq!(from_spki.to_spki().as_ref(), &group.public_key_der[..]);
-            }
-            (Err(e), Err(from_spki)) => assert_eq!(*e, from_spki),
-            (key, from_spki) => panic!("{key:?} but from SPKI {from_spki:?}"),
-        }
-
-        for test in group.tests {
-            summary.start(&test);
-
-            // rind refuses a small-order key, which verifies forgeries.
-            if test.flags.iter().any(|flag| flag == "SmallOrderPublicKey") {
-                assert_eq!(test.result, ExpectedResult::Acceptable);
-                let err = key.as_ref().unwrap_err().to_string();
-                assert!(err.contains("small-order"), "{err}");
-                continue;
-            }
-
-            let result = key.as_ref().unwrap().verify(&test.msg, &test.sig);
-            match (test.result, result) {
-                // "acceptable" cases are mixed-order public keys
-                (ExpectedResult::Valid | ExpectedResult::Acceptable, Ok(())) => {}
-                (
-                    ExpectedResult::Invalid | ExpectedResult::Acceptable,
-                    Err(Error::BadSignature),
-                ) => {}
-                _ => panic!("expected {:?} got {:?}", test.result, result.err()),
-            }
-        }
-    }
-}
-
-#[test]
-fn test_ed448_verify() {
-    println!("file: ed448_test.json");
-    let tests: TestFile = load_vectors("ed448_test.json");
-    let mut summary = Summary::new();
-
-    for group in tests.groups {
-        summary.group(&group);
-
-        let key = ed448::PublicKey::new(&group.public_key.pk);
-        let from_spki = ed448::PublicKey::from_spki(&group.public_key_der);
         match (&key, from_spki) {
             (Ok(key), Ok(from_spki)) => {
                 assert_eq!(from_spki.as_ref(), key.as_ref());

@@ -73,6 +73,8 @@ import tomllib
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import s2n_fork
 # A table's definition, such as `mldsa_rej_uniform_table`'s 2048 bytes, is a
 # list that many conses deep, which `term` and `canonical` recurse through.
 sys.setrecursionlimit(1 << 16)
@@ -409,15 +411,12 @@ class Wrapper:
         params = fn["params"]
         if self.gcm:
             keys = 11 if self.gcm[1] == "128" else 15
-            powers = 12 if self.gcm[3] else 6
-            if rust.signature(fn) != ("inout:*mut[u8;16],blocks:usize,tag:&mut[u8;16],ivec:&mut[u8;16],"
-                                     f"key:&[[u8;16];{keys}],htable:&[[u64;2];{powers}]"):
+            if rust.signature(fn) != ("blocks:&mut[[u8;16]],tag:&mut[u8;16],ivec:&mut[u8;16],"
+                                     f"key:&[[u8;16];{keys}],htable:&[[u64;2];12]"):
                 raise Untranslatable(f"{path} has an unexpected GCM buffer layout")
-            # AesGcmModel.stitched passes the pointer and length of one block slice.
-            params = [dict(params[0], name="blocks", mutability="mut", inner="[[u8;16]]"), *params[2:4],
-                      dict(params[4], inner=f"[u8;{16*keys}]"), dict(params[5], inner=f"[u8;{16*powers}]")]
+            params = [*params[:3], dict(params[3], inner=f"[u8;{16*keys}]"), dict(params[4], inner=f"[u8;{16*12}]")]
             self.types.update(key=f"Std.Array (Std.Array U8 16#usize) {keys}#usize",
-                              htable=f"Std.Array (Std.Array U64 2#usize) {powers}#usize")
+                              htable="Std.Array (Std.Array U64 2#usize) 12#usize")
         for param in params:
             name, ty, mode = param["name"], param["inner"], param["mutability"]
             if (naked or inline) and mode == "value" and name in ("_token", "_") and (token := re.fullmatch(r"(super::cpu::)?(HaveSsse3|HaveSha256|HaveAvx2)", ty)):
@@ -963,7 +962,7 @@ def gpr(x):
 FLAGS = {"CF", "PF", "AF", "ZF", "SF", "OF"}
 
 # The integer and vector types an argument's array may hold, with their sizes in bytes.
-ELEMENTS = {"u32": 4, "u8": 1, "i8": 1, "i16": 2, "i32": 4, "u64": 8, "__m256i": 32}
+ELEMENTS = {"u32": 4, "u8": 1, "i8": 1, "i16": 2, "i32": 4, "u64": 8}
 
 # The integers an array holds, by the type of the word list
 # `wordlist_from_memory` reads of it.
@@ -2658,14 +2657,16 @@ class Axiom:
         take(cs, f"(= (read (:> memory (bytes128 ?4)) ?8) (word_reversefields 8 (ctr_block ?11 (+ {count} ?12))))")
         # The remaining output word and stack wipe aren't part of KernelOut.
         self.check_frame(frame, env, None, None)
-        self.imports.update(["Rind.Aarch64.AesGcmModel", "Rind.S2nGcm"])
+        self.imports.update(["Rind.Aarch64.Aes.AssemblyExternal", "Rind.Aarch64.AesGcmBytes", "Rind.S2nGcm"])
         enc = f"aes{bits}Cipher"
+        # The four-way kernels read the first six of the wrapper's twelve table entries.
+        table = "htable.val" if powers == 8 else "htable.val.take 6"
         seq = f"(nistCipherBlock {enc} c nonce rk inblock)" if direction == "enc" else "(nistInputBlock inblock)"
         self.hyps.extend(["(loadBytes tag.val = wordReversefields 8 tag0)",
                           "(loadBytes ivec.val = wordReversefields 8 (ctrBlock nonce c))",
                           "(key.val = (rk.map (wordReversefields 8)).map bytesOf)",
                           "(∀ i < blocks.length, loadBytes blocks.val[i]!.val = inblock i)",
-                          f"(htable.val = (htable{powers} (ghashTwist ({enc} 0#128 rk))).map wordsOf)"])
+                          f"({table} = (htable{powers} (ghashTwist ({enc} 0#128 rk))).map wordsOf)"])
         self.results = ["r.1.length = blocks.length",
                         f"(∀ i < blocks.length, loadBytes r.1.val[i]!.val = aesCtrBlock {enc} c nonce rk i ^^^ inblock i)",
                         f"loadBytes r.2.1.val = wordReversefields 8 (nistGhash ({enc} 0#128 rk) tag0 (listOfSeq {seq} blocks.length))",
@@ -3192,7 +3193,7 @@ class Axiom:
         regs = hol_list(t)
         registers = ARGUMENTS[self.arch]
         if self.wrapper.gcm:
-            inputs = ["inout", "blocks * 128", "inout", "tag.as_mut_ptr()", "ivec.as_mut_ptr()", "key.as_ptr()", "htable.as_ptr()"]
+            inputs = ["blocks.as_mut_ptr()", "blocks.len() * 128", "blocks.as_mut_ptr()", "tag.as_mut_ptr()", "ivec.as_mut_ptr()", "key.as_ptr()", "htable.as_ptr()"]
             if self.wrapper.inputs != dict(zip(registers, inputs)) or len(regs) != 7 or any(v[0] != "V" for v in regs):
                 self.fail("unexpected in-place GCM call")
             self.distinct(regs, "GCM ")
@@ -3708,22 +3709,10 @@ def changed_files(text=None):
     """The files rind's fork changes, from its RIND.md, and the base."""
     if text is None:
         text = open(os.path.join(S2N, "RIND.md")).read()
-    base = re.search(r"^Base: `([0-9a-f]{40})`", text, re.M).group(1)
-    # As `fork_unchanged` in `admin/prove` reads it, which checks the list:
-    # its sed range would read a second such section, which this would not.
-    if len(re.findall(r"^## Changed files$", text, re.M)) != 1:
-        raise Untranslatable("thirdparty/s2n-bignum/RIND.md has no single `## Changed files` section")
-    section = re.split(r"^## ", text.split("\n## Changed files\n", 1)[1], maxsplit=1, flags=re.M)[0]
-    # Each bullet names its file on its first line, which is all the sed
-    # reads, so one missing its closing backtick fails rather than hiding the
-    # next bullet from this reading.
-    files = set()
-    for line in section.splitlines():
-        if line.startswith("- "):
-            if (f := re.match(r"- `([^`]+)`", line)) is None:
-                raise Untranslatable(f"thirdparty/s2n-bignum/RIND.md's bullet `{line}` names no file in backticks")
-            files.add(f.group(1))
-    return files, base
+    try:
+        return s2n_fork.changed_files(text)
+    except ValueError as e:
+        raise Untranslatable(str(e))
 
 
 def manifest():
@@ -3931,6 +3920,36 @@ def proof_closure(path):
     return out
 
 
+def statement_lines(arch, path, entries):
+    """The OCaml that prints what `Axiom` reads of each of `entries`' theorems,
+    once `path`, the proof file they cite, is loaded."""
+    lines = []
+    for e in entries:
+        if "fold" in e:
+            original = e["frame"]
+            defs = ";".join(e["fold"])
+            lines.append(f'rind_axiom_theorem "{original}" {original};;')
+            lines.append(f'let {e["theorem"]} = rind_prefix_rule [{defs}] {original};;')
+        for k in ("theorem", "core"):
+            if k in e:
+                lines.append(f'rind_axiom_theorem "{e[k]}" {e[k]};;')
+        if arch == "x86_64" and e.get("session") != "mlkem_native":
+            routine = os.path.basename(path).removesuffix(".ml")
+            if "core" in e:
+                lines.append(f'rind_axiom_outside "{routine}" {symbol(routine)}_tmc {e["core"]};;')
+            else:
+                lines.append(f'rind_axiom_block "{routine}" {symbol(routine)}_tmc;;')
+    return lines
+
+
+def definition_lines(m, arch):
+    """The OCaml that prints the definition of each vocabulary constant."""
+    # An OCaml string, since names such as `/\` hold a backslash.
+    quoted = (name.replace("\\", "\\\\").replace('"', '\\"')
+              for name in dict.fromkeys(n for v in vocabulary(m, arch) for n in vocabulary_constants(v)))
+    return [f'rind_axiom_definition "{name}";;' for name in quoted]
+
+
 def program(dir):
     """Writes the programs `admin/prove bytes` runs in parallel. Targets, and
     files whose definitions conflict, need separate HOL Light sessions; the
@@ -4003,21 +4022,7 @@ def program(dir):
                     # for the common dependencies inline_load loads only once.
                     lines.append(f'module Compressor{i} = struct')
                 lines.append(f'loadt "{path}";;')
-                for e in entries:
-                    if "fold" in e:
-                        original = e["frame"]
-                        defs = ";".join(e["fold"])
-                        lines.append(f'rind_axiom_theorem "{original}" {original};;')
-                        lines.append(f'let {e["theorem"]} = rind_prefix_rule [{defs}] {original};;')
-                    for k in ("theorem", "core"):
-                        if k in e:
-                            lines.append(f'rind_axiom_theorem "{e[k]}" {e[k]};;')
-                    if arch == "x86_64" and session != "mlkem_native":
-                        routine = os.path.basename(path).removesuffix(".ml")
-                        if "core" in e:
-                            lines.append(f'rind_axiom_outside "{routine}" {symbol(routine)}_tmc {e["core"]};;')
-                        else:
-                            lines.append(f'rind_axiom_block "{routine}" {symbol(routine)}_tmc;;')
+                lines += statement_lines(arch, path, entries)
                 if session == "mlkem_native":
                     lines += ['end;;', f'open Compressor{i};;']
             # One session refuses a file that redefines a constant another
@@ -4026,10 +4031,7 @@ def program(dir):
             # each shape's included, so `check` refuses programs that
             # disagree, as `statements` reads.
             if not session:
-                for name in dict.fromkeys(n for v in vocabulary(m, arch) for n in vocabulary_constants(v)):
-                    # An OCaml string, since names such as `/\` hold a backslash.
-                    quoted = name.replace("\\", "\\\\").replace('"', '\\"')
-                    lines.append(f'rind_axiom_definition "{quoted}";;')
+                lines += definition_lines(m, arch)
             with open(os.path.join(dir, f"axioms_{arch}_{shard}.ml"), "w") as f:
                 f.write("\n".join(lines) + "\n")
 

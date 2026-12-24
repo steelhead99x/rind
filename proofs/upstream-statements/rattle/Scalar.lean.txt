@@ -1,0 +1,20 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+namespace X86.Insn
+variable {n : Nat}
+
+def ShiftOp.apply (a : Bits n) (k : Nat) : ShiftOp → Bits n
+  | .shl => a <<< min k n
+  | .shr => a >>> k
+  | .sar => Bits.sshiftRight a k
+  | .rol => (a <<< (k % n)) ||| (a >>> (n - k % n))
+  | .ror => (a >>> (k % n)) ||| (a <<< (n - k % n))
+
+def Sign.extend (m : Nat) (x : Bits n) : Sign → Bits m
+  | .unsigned => Bits.zext m x
+  | .signed => Bits.sext m x
+
+def Sign.product (sign : Sign) (a b : Bits n) : Bits (2 * n) :=
+  sign.extend (2 * n) a * sign.extend (2 * n) b
+
+end X86.Insn

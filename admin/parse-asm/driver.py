@@ -1425,14 +1425,12 @@ ABI_ARGS = {
         "&super::mldsa::MLDSA_REJ_UNIFORM_TABLE",
     ],
 }
-# AES-GCM's `blocks` counts 128-byte strides, eight AES blocks each.
 for bits in (128, 256):
     for op in ("enc", "dec"):
         for alt in ("", "_alt"):
-            ABI_ARGS["aes%d_gcm_%s%s" % (bits, op, alt)] = [
-                "[[0; 16]; 8].as_mut_ptr()",
-                "1",
-            ] + [None] * 4
+            ABI_ARGS["aes%d_gcm_%s%s" % (bits, op, alt)] = ["&mut [[0; 16]]"] + [
+                None
+            ] * 4
 
 
 def zero_value(ty):

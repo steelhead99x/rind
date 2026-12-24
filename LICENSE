@@ -136,8 +136,8 @@ aws-lc <https://github.com/aws/aws-lc>, from OpenSSL and BoringSSL
   rind/src/low/arm/poly1305_arm.rs,
   rind/src/low/x86_64/ghash_ssse3_x86_64.rs,
   rind/src/low/x86_64/rsaz.rs, rind/src/low/generic/aes_nohw.rs,
-  rind/src/low/generic/ghash_nohw.rs, rind/src/low/generic/sha256.rs, and
-  rind/src/low/generic/sha512.rs:
+  rind/src/low/generic/ghash_nohw.rs,
+  rind/src/low/generic/sha256.rs, and rind/src/low/generic/sha512.rs:
 
   - For 32-bit ARM, aesv8-armx.s (AES), ghashv8-armx.s (GHASH),
     vpaes-armv7.s and bsaes-armv7.s (AES on NEON), ghash-armv4.s
@@ -219,10 +219,11 @@ aws-lc <https://github.com/aws/aws-lc>, from OpenSSL and BoringSSL
 
   - For x86_64, the gcm_ghash_ssse3 routine and tables of
     ghash-ssse3-x86_64 (GHASH), which aws-lc takes from BoringSSL;
-    aes_nohw.rs, which ports aws-lc's crypto/fipsmodule/aes/aes_nohw.c
-    (AES), in its SSE2 configuration, to Rust; and, for x86_64 and 32-bit ARM, ghash_nohw.rs, which ports aws-lc's
-    crypto/fipsmodule/modes/gcm_nohw.c (GHASH) to Rust. aws-lc takes both
-    C files from BoringSSL.
+    and, for x86_64, 32-bit ARM, and the portable backend, aes_nohw.rs,
+    whose S-box circuits come from aws-lc's
+    crypto/fipsmodule/aes/aes_nohw.c (AES), and ghash_nohw.rs, which ports
+    aws-lc's crypto/fipsmodule/modes/gcm_nohw.c (GHASH) to Rust. aws-lc
+    takes both C files from BoringSSL.
     Copyright (c) 2019, Google Inc.
     License: ISC.
 
@@ -266,6 +267,16 @@ aws-lc-verification <https://github.com/awslabs/aws-lc-verification>
   License: Apache-2.0. The excerpt directory includes upstream's LICENSE
   and NOTICE files.
 
+Rattle <https://github.com/anthropics/rattle>
+
+  What: the x86 model excerpts under proofs/upstream-statements/rattle,
+  at commit 3237c1496bb7566637d2bacf51c67d8c984d4e56, and their copies in
+  proofs/Rind/X86_64/Rattle.lean, which joins them in one namespace, and
+  in the docstrings of proofs/Rind/X86_64/RattleMatch.lean.
+  Copyright 2026 Anthropic PBC
+  License: Apache-2.0. The excerpt directory includes upstream's LICENSE
+  and NOTICE files.
+
 BoringSSL <https://boringssl.googlesource.com/boringssl>
 
   What: the files under rind/src/low/{x86_64,arm}/boringssl, which
@@ -293,11 +304,6 @@ OpenSSL <https://github.com/openssl/openssl>
   crypto/sha/asm/sha512-x86_64.pl, written by Andy Polyakov;
   for 32-bit ARM, Keccak-f[1600] in integer code and on NEON, generated from
   crypto/sha/asm/keccak1600-armv4.pl, written by Andy Polyakov.
-  Also rind/src/low/p448/openssl.rs, a Rust port of Mike Hamburg's field
-  multiplication and squaring in OpenSSL 3.5.9's
-  crypto/ec/curve448/arch_64/f_impl64.c with extra carries for fiat bounds.
-  Copyright 2014 Cryptography Research, Inc.
-  Copyright 2017-2024 The OpenSSL Project Authors. All Rights Reserved.
   Copyright 2005-2026 The OpenSSL Project Authors. All Rights Reserved.
   Copyright 2017-2026 The OpenSSL Project Authors. All Rights Reserved.
   License: Apache-2.0. OpenSSL has no NOTICE file.
@@ -316,7 +322,7 @@ fiat-crypto <https://github.com/mit-plv/fiat-crypto>
   What: the files under rind/src/low/generic/fiat, which admin/import-fiat
   takes from fiat-crypto's generated Rust at commit
   67316f05d771f7f2db62beede59e9b56406a9efd, its fiat-crypto crate's 0.3.0
-  release: field arithmetic for P-256, P-384, P-521 and Curve448, and
+  release: field arithmetic for P-256, P-384 and P-521, and
   P-256 and P-384 scalar arithmetic, on 64-bit and 32-bit words.
   Copyright (c) 2015-2020 the fiat-crypto authors.
   License: MIT OR Apache-2.0 OR BSD-1-Clause, which the files keep, taken
@@ -346,8 +352,9 @@ pyca/verified-garbage <https://github.com/pyca/verified-garbage>
   operation and CRT on x86_64 with AVX-512 IFMA, and the Montgomery
   product they call; RSA's R² mod n for a public modulus on x86_64
   with BMI2 and ADX and on aarch64; ML-KEM-768's encapsulation key check and
-  encapsulation on x86_64 and on aarch64 with the SHA-3 instructions,
-  and its key generation and decapsulation on x86_64 with AVX-512;
+  encapsulation on x86_64 and on Apple's aarch64 cores with the SHA-3
+  instructions, and its key generation and decapsulation on x86_64 with
+  AVX-512;
   PBKDF2 on aarch64 over HMAC-SHA1 and HMAC-SHA256 with the crypto
   extension and over HMAC-SHA384 and HMAC-SHA512 with the SHA-512
   instructions; P-256's public key derivation, ECDH, and ECDSA
@@ -378,8 +385,8 @@ pyca/verified-garbage <https://github.com/pyca/verified-garbage>
   under proofs/verified-garbage/VerifiedGarbage from the same commit.
   admin/import-vg-models applies rind's BTR correction and taint proof,
   omits SM4-GCM from AES-GCM and changes ML-KEM's vector load lemma.
-  VerifiedGarbage/Artifacts and VgOwned under proofs/verified-garbage
-  adapt the registrations and cleanup proofs, including memory lemmas
+  VgOwned under proofs/verified-garbage
+  adapts the registrations and cleanup proofs, including memory lemmas
   from the FFDH cleanup proof. proofs/Rind/MlDsaSpec.lean adapts
   VerifiedGarbage/Spec/MlDsa.lean to use Rind’s SHAKE functions.
   admin/import-vg-models --tables generates P-256's
@@ -430,6 +437,17 @@ SymCrypt <https://github.com/microsoft/SymCrypt>
   Copyright (c) Microsoft Corporation. All rights reserved.
   License: MIT.
 
+cryptol-specs <https://github.com/GaloisInc/cryptol-specs>
+
+  What: the Lean specification in proofs/Rind/CryptolAesKw.lean, from
+  Primitive/Symmetric/Cipher/Block's AES.cry, AESKeyWrap.cry and
+  AESKeyWrapPadded.cry at commit
+  fba861b858fc62e6f77e7bc033d81eff6c0af9df, which upstream has since put
+  under its LICENSE.
+  Copyright (c) 2010-2018, Galois Inc.
+  Copyright (c) 2020, Galois Inc.
+  License: BSD-3-Clause.
+
 SPHINCS+ <https://github.com/sphincs/sphincsplus>
 
   What: rind/src/mid/slhdsa.rs, a port of the SPHINCS+ team's FIPS 205
@@ -445,7 +463,7 @@ XKCP <https://github.com/XKCP/XKCP>
   What: rind/src/low/x86_64/sha3_keccak4x_avx2.rs, a port of the Keccak
   team's four-way Keccak-f[1600] for AVX2,
   KeccakP1600times4_PermuteAll_24rounds in KeccakP-1600-times4-SIMD256.c, to
-  Rust intrinsics, again with AVX-512 VL rotations.
+  inline assembly.
   Copyright (c) The Keccak team (Guido Bertoni, Joan Daemen, Michael
   Peeters, Gilles Van Assche, and Ronny Van Keer).
   License: CC0-1.0. The port is under rind's own license.
@@ -729,6 +747,7 @@ SOFTWARE.
 BSD 3-Clause license
 -------------------------------------
 
+Copyright (c) 2013-2019 Galois Inc. All rights reserved.
 Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
 Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
 Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.

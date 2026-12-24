@@ -1,19 +1,18 @@
 name: miri
 
-# Weekly only, at its own hour (see TESTING.md, "Scheduled workflows"). A
+# Weekly only, called by weekly.yml (see TESTING.md, "Scheduled workflows"). A
 # Miri run takes hours, longer than a pull request should wait, and a
 # cancelled check blocks the merge queue. Run `just miri TARGET` locally, or
 # dispatch this workflow, to check a change before it lands.
 on:
-  schedule:
-    - cron: "23 0 * * 0"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: miri-${{ github.ref }}
+  group: miri-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:

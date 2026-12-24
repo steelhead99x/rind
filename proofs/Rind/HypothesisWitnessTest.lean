@@ -3,6 +3,7 @@ public import VerifiedGarbage.Spec.Gcm
 import all Rind.FunsExternal
 public import Rind.BvAxioms
 public import Rind.Core
+public import Rind.CallBoundary
 @[expose] public section
 
 open Aeneas Aeneas.Std Result

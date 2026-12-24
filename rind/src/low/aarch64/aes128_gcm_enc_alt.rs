@@ -170,12 +170,11 @@ use crate::low::macros::*;
 #[inline(never)]
 #[expect(
     clippy::arithmetic_side_effects,
-    reason = "callers cap the message at 2^36 - 32 bytes, so blocks * 128 bits fits in usize"
+    reason = "callers cap the message at 2^36 - 32 bytes, so blocks.len() * 128 bits fits in usize"
 )]
 #[target_feature(enable = "aes,sha3")]
 pub(crate) unsafe fn aes128_gcm_enc_alt(
-    inout: *mut [u8; 16],
-    blocks: usize,
+    blocks: &mut [[u8; 16]],
     tag: &mut [u8; 16],
     ivec: &mut [u8; 16],
     key: &[[u8; 16]; 11],
@@ -1635,9 +1634,9 @@ pub(crate) unsafe fn aes128_gcm_enc_alt(
         Q!("    st1             " "{{ v19.16b }}, [x3]"),
         Q!("    b               " Label!("L128_enc_epilogue", 19, Before)),
         Q!(Label!("exit", 20) ":"),
-        inout("x0") inout => _,
-        inout("x1") blocks * 128 => _,
-        inout("x2") inout => _,
+        inout("x0") blocks.as_mut_ptr() => _,
+        inout("x1") blocks.len() * 128 => _,
+        inout("x2") blocks.as_mut_ptr() => _,
         inout("x3") tag.as_mut_ptr() => _,
         inout("x4") ivec.as_mut_ptr() => _,
         inout("x5") key.as_ptr() => _,
@@ -1700,6 +1699,6 @@ fn abi() {
     }
     // SAFETY: the CPU has the features checked above.
     unsafe {
-        crate::low::abi::call!(unsafe aes128_gcm_enc_alt, [[0; 16]; 8].as_mut_ptr(), 1, &mut crate::low::abi::Aligned([0; 16]).0, &mut crate::low::abi::Aligned([0; 16]).0, &crate::low::abi::Aligned([[0; 16]; 11]).0, &crate::low::abi::Aligned([[0; 2]; 12]).0);
+        crate::low::abi::call!(unsafe aes128_gcm_enc_alt, &mut [[0; 16]], &mut crate::low::abi::Aligned([0; 16]).0, &mut crate::low::abi::Aligned([0; 16]).0, &crate::low::abi::Aligned([[0; 16]; 11]).0, &crate::low::abi::Aligned([[0; 2]; 12]).0);
     }
 }

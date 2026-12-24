@@ -13,5 +13,9 @@ found that the current AES-256-GCM open with empty AAD at 192, 224 and
 `AVX512_MINIMUM_CIPHER_LEN` for `_cipher_avx512` and its `_mul_tail`.
 Keep the bulk VAES crossover separate. Measure at block boundaries and
 adjacent lengths on Zen 5 and Granite Rapids with empty, partial and full
-AAD blocks, all key sizes and both directions. Keep only measured wins,
-with Lean, SDE and differential checks covering the new crossover.
+AAD blocks, all key sizes and both directions. Check against `AGENTS.md`'s
+published-row / narrow-length-bracket rule before taking a change; keep
+only measured wins that preserve proofs without growing untrusted Lean LOC
+(refreshing `HUMAN_REVIEWED_FOUNDATIONS` CODEOWNERS hash-pins if
+`AVX512_MINIMUM_CIPHER_LEN` sits in a `✓` dispatch closure), with Lean,
+SDE, constant-time, and differential checks covering the new crossover.

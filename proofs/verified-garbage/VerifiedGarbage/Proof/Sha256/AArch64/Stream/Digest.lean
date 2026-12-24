@@ -1,8 +1,7 @@
 module
 
-import VerifiedGarbage.Proof.Sha256.Digest
+import VerifiedGarbage.Spec.Sha256.Contract
 import VerifiedGarbage.Proof.MdStream.AArch64.Words
-import VerifiedGarbage.Proof.MdStream.Prefix
 public import VerifiedGarbage.Proof.MdStream.AArch64.Update
 public import VerifiedGarbage.Proof.MdStream.AArch64.Finalize
 public import VerifiedGarbage.Proof.Sha256.Md
@@ -202,16 +201,6 @@ namespace VG.Proof.Sha256.AArch64.Stream
 
 open VG VG.AArch64 VG.Proof.MdStream VG.Proof.MdStream.AArch64
 open VG.Impl.Sha256.AArch64.Stream (params224)
-
-theorem shape224 : ShapeD (P := params224) md 28 where
-  le := by decide
-  lenKeepsV := shape.lenKeepsV
-  outKeepsV := by decide +kernel
-  len := shape.len
-  out s hin hout hd := by
-    refine (out32_ok (n := 7) true (by decide) (inRegions_prefix hin (by decide)) hout
-      (hd.sub_left (Region.sub_prefix (by decide)))).mono fun s' ⟨g, rd, wr, sp, m⟩ => ⟨g, rd, wr, sp, ?_⟩
-    rw [m, digest_take _ _ (n := 7) (by decide)]
 
 /-- A state satisfying the precondition of SHA-224's `finalize`. -/
 abbrev Finalize.sat224 : State := MdStream.AArch64.Finalize.satD params 28

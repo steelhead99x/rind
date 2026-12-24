@@ -1,5 +1,6 @@
 module
 -- SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
+public import Rind.Slice
 public import Rind.Argon2.Funs
 @[expose] public section
 open Aeneas Aeneas.Std Result

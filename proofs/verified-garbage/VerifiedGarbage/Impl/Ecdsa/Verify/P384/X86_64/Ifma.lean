@@ -1,7 +1,7 @@
 module
 
 public import VerifiedGarbage.Impl.Ecdsa.Verify.P384.X86_64
-public import VerifiedGarbage.Impl.Ecdh.P384.X86_64.Ifma
+public import VerifiedGarbage.Impl.Scrub.X86_64.Fn
 public import VerifiedGarbage.Impl.Fe48.X86_64.P384Joint
 
 /-!

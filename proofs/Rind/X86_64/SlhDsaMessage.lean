@@ -24,7 +24,8 @@ private theorem len_parts (parts : Slice (Slice U8)) : (Slice.len parts).val = p
   simp [Slice.len, Slice.length]
 
 /-- `sha256_update` hashes the parts from `i` in turn. -/
-theorem sha256_update_spec (hb : Sha256Blocks) (parts : Slice (Slice U8)) (d : Nat) :
+theorem sha256_update_spec (hb : Sha256Blocks) (parts : Slice (Slice U8)) (d : Nat)
+    /- armv7: (h32 : ∀ s ∈ parts.val, s.length < 2 ^ 32) -/ :
     ∀ (ctx : mid.sha2.Sha256Context) (p : List U8) (i : Usize),
       parts.length - i.val = d → i.val ≤ parts.length → Sha256Ctx p ctx →
       p.length + ((parts.val.drop i.val).flatMap (·.val)).length ≤ maxInput →
@@ -55,7 +56,7 @@ theorem sha256_update_spec (hb : Sha256Blocks) (parts : Slice (Slice U8)) (d : N
       congr 1
       rw [hs]
     rw [hdrop, List.flatMap_cons, List.length_append] at hl
-    step with sha256_ctx_update_spec hb p ctx s hc
+    step with sha256_ctx_update_spec hb p ctx s hc /- armv7: (h32 s (by rw [hs]; exact List.getElem_mem _)) -/
       (by have : s.length = s.val.length := rfl; omega) as ⟨c1, hc1⟩
     step as ⟨i2, hi2⟩
     apply WP.spec_mono (ih c1 _ i2 (by omega) (by omega) hc1
@@ -66,7 +67,8 @@ theorem sha256_update_spec (hb : Sha256Blocks) (parts : Slice (Slice U8)) (d : N
     exact h'
 
 /-- `sha512_update` hashes the parts from `i` in turn. -/
-theorem sha512_update_spec (h512 : RunsSha512) (parts : Slice (Slice U8)) (d : Nat) :
+theorem sha512_update_spec (h512 : RunsSha512) (parts : Slice (Slice U8)) (d : Nat)
+    /- armv7: (h32 : ∀ s ∈ parts.val, s.length < 2 ^ 32) -/ :
     ∀ (ctx : mid.sha2.Sha512Context) (p : List U8) (i : Usize),
       parts.length - i.val = d → i.val ≤ parts.length → Hashed rind.spec.sha512Iv ctx p →
       p.length + ((parts.val.drop i.val).flatMap (·.val)).length < 2 ^ 64 →
@@ -98,7 +100,7 @@ theorem sha512_update_spec (h512 : RunsSha512) (parts : Slice (Slice U8)) (d : N
       rw [hs]
     rw [hdrop, List.flatMap_cons, List.length_append] at hl
     step with context_update_spec h512 rind.spec.sha512Iv ctx p s hc
-      (by have : s.length = s.val.length := rfl; omega) as ⟨c1, hc1⟩
+      (by have : s.length = s.val.length := rfl; omega) /- armv7: (h32 s (by rw [hs]; exact List.getElem_mem _)) -/ as ⟨c1, hc1⟩
     step as ⟨i2, hi2⟩
     apply WP.spec_mono (ih c1 _ i2 (by omega) (by omega) hc1
       (by rw [hi2, List.length_append]; omega))
@@ -143,7 +145,8 @@ theorem length_sha2Hash (n : Nat) (M : List Byte) : (sha2Hash n M).length = sha2
 buffer. -/
 theorem sha2_spec (hb : Sha256Blocks) (h512 : RunsSha512) {X PK SK : Type}
     (inst : mid.slhdsa.Params X PK SK) (n : Usize) (hN : inst.N = ok n)
-    (parts : Slice (Slice U8)) (hl : (parts.val.flatMap (·.val)).length ≤ maxInput) :
+    (parts : Slice (Slice U8)) (hl : (parts.val.flatMap (·.val)).length ≤ maxInput)
+    /- armv7: (h32 : ∀ s ∈ parts.val, s.length < 2 ^ 32) -/ :
     mid.slhdsa.sha2 inst parts ⦃ r =>
       r.2.val = sha2Len n.val ∧
       (bv r.1.val).take r.2.val = sha2Hash n.val (bv (parts.val.flatMap (·.val))) ⦄ := by
@@ -154,7 +157,7 @@ theorem sha2_spec (hb : Sha256Blocks) (h512 : RunsSha512) {X PK SK : Type}
   · rename_i h24
     have h24' : n.val < 24 := by scalar_tac
     step with sha256_ctx_new_spec as ⟨c, hc⟩
-    step with sha256_update_spec hb parts parts.length c [] 0#usize (by simp) (by simp) hc
+    step with sha256_update_spec hb parts parts.length /- armv7: h32 -/ c [] 0#usize (by simp) (by simp) hc
       (by simpa using hl) as ⟨c1, hc1⟩
     step as ⟨s, back, hs, hsl, hback⟩
     step with sha256_ctx_finish_spec hb _ c1 hc1 (by simpa using hl) as ⟨a, ha⟩
@@ -174,7 +177,7 @@ theorem sha2_spec (hb : Sha256Blocks) (h512 : RunsSha512) {X PK SK : Type}
   · rename_i h24
     have h24' : ¬ n.val < 24 := by scalar_tac
     step with sha512_ctx_new_spec as ⟨c, hc⟩
-    step with sha512_update_spec h512 parts parts.length c [] 0#usize (by simp) (by simp) hc
+    step with sha512_update_spec h512 parts parts.length /- armv7: h32 -/ c [] 0#usize (by simp) (by simp) hc
       (by simpa using lt_of_le_of_lt hl hmax) as ⟨c1, hc1⟩
     step with Std.Array.to_slice_mut_spec as ⟨s, back, hs, hback⟩
     step with context_finish_spec h512 _ c1 _ hc1 as ⟨a, ha⟩
@@ -296,7 +299,8 @@ theorem hash_message_spec (hb : Sha256Blocks) (h512 : RunsSha512) (h3 : RunsSha3
     (hh : h.val = P.h) (hHP : inst.HP = ok hp) (hhp : hp.val = P.hp)
     (hS : inst.SHAKE = ok (P.family == .shake))
     (r pk_seed pk_root pre message : Slice U8) (hr : r.length = P.n) (hpk : pk_seed.length = P.n)
-    (hroot : pk_root.length = P.n) (hmsg : pre.length + message.length ≤ maxInput - 96) :
+    (hroot : pk_root.length = P.n) (hmsg : pre.length + message.length ≤ maxInput - 96)
+    /- armv7: (h32 : pre.length < 2 ^ 32 ∧ message.length < 2 ^ 32) -/ :
     mid.slhdsa.hash_message inst r pk_seed pk_root pre message ⦃ res =>
       (bv res.1.val).take P.m =
         Hmsg P (bv r.val) (bv pk_seed.val) (bv pk_root.val) (bv pre.val ++ bv message.val) ∧
@@ -334,7 +338,8 @@ theorem hash_message_spec (hb : Sha256Blocks) (h512 : RunsSha512) (h3 : RunsSha3
       step as ⟨s, hs⟩
       have hsv : s.val = [r, pk_seed, pk_root, pre, message] := by rw [hs]; rfl
       step with sha2_spec hb h512 inst n hN s
-        (by rw [hsv]; simp [Slice.length] at hr hpk hroot hmsg ⊢; omega) as ⟨inner, len, hlen, hinner⟩
+        (by rw [hsv]; simp [Slice.length] at hr hpk hroot hmsg ⊢; omega)
+        /- armv7: (by rw [hsv]; simp [Slice.length] at hr hpk hroot h32 ⊢; omega) -/ as ⟨inner, len, hlen, hinner⟩
       have hL : len.val = sha2Len P.n := by rw [hlen, hn]
       have hL' : len.val = sha2Len n.val := hlen
       have hL64 : 32 ≤ len.val ∧ len.val ≤ 64 := by rw [hL]; unfold sha2Len; split <;> omega
@@ -355,7 +360,8 @@ theorem hash_message_spec (hb : Sha256Blocks) (h512 : RunsSha512) (h3 : RunsSha3
       have hs2l : s2.length = 4 := by
         simp [Slice.length, hs2, Array.val_to_slice, ha0]
       step with sha2_spec hb h512 inst n hN s3
-        (by rw [hs3v]; simp [Slice.length] at hr hpk hs1l hs2l ⊢; omega) as ⟨block, blen, hblen, hblock⟩
+        (by rw [hs3v]; simp [Slice.length] at hr hpk hs1l hs2l ⊢; omega)
+        /- armv7: (by rw [hs3v]; simp [Slice.length] at hr hpk hs1l hs2l ⊢; omega) -/ as ⟨block, blen, hblen, hblock⟩
       have hseed : bv (s3.val.flatMap (·.val)) =
           (bv r.val ++ bv pk_seed.val ++ sha2Hash P.n (bv r.val ++ bv pk_seed.val ++ bv pk_root.val ++
             (bv pre.val ++ bv message.val))) ++ (BitVec.ofNat 32 0).toBEBytes := by
@@ -391,7 +397,8 @@ theorem hash_message_spec (hb : Sha256Blocks) (h512 : RunsSha512) (h3 : RunsSha3
         have hs7l : s7.length = 4 := by
           simp [Slice.length, hs7, Array.val_to_slice, ha1]
         step with sha2_spec hb h512 inst n hN s8
-          (by rw [hs8v]; simp [Slice.length] at hr hpk hs1l hs7l ⊢; omega) as ⟨block1, blen1, hblen1, hblock1⟩
+          (by rw [hs8v]; simp [Slice.length] at hr hpk hs1l hs7l ⊢; omega)
+          /- armv7: (by rw [hs8v]; simp [Slice.length] at hr hpk hs1l hs7l ⊢; omega) -/ as ⟨block1, blen1, hblen1, hblock1⟩
         have hseed1 : bv (s8.val.flatMap (·.val)) =
             (bv r.val ++ bv pk_seed.val ++ sha2Hash P.n (bv r.val ++ bv pk_seed.val ++ bv pk_root.val ++
               (bv pre.val ++ bv message.val))) ++ (BitVec.ofNat 32 1).toBEBytes := by
@@ -595,7 +602,8 @@ theorem prf_msg_spec (hb : Sha256Blocks) (h512 : RunsSha512) (h3 : RunsSha3) {X 
     (inst : mid.slhdsa.Params X PK SK) (P : Params) (hP : P.n = 16 ∨ P.n = 24 ∨ P.n = 32)
     (n : Usize) (hN : inst.N = ok n) (hn : n.val = P.n) (hS : inst.SHAKE = ok (P.family == .shake))
     (sk_prf opt_rand pre message : Slice U8) (hsk : sk_prf.length = P.n)
-    (hopt : opt_rand.length = P.n) (hmsg : pre.length + message.length ≤ maxInput - 256) :
+    (hopt : opt_rand.length = P.n) (hmsg : pre.length + message.length ≤ maxInput - 256)
+    /- armv7: (h32 : pre.length < 2 ^ 32 ∧ message.length < 2 ^ 32) -/ :
     mid.slhdsa.prf_msg inst sk_prf opt_rand pre message ⦃ r =>
       nodeBytes P.n r = PRFmsg P (bv sk_prf.val) (bv opt_rand.val) (bv pre.val ++ bv message.val) ⦄ := by
   have hn32 : P.n ≤ 32 := by omega
@@ -630,7 +638,8 @@ theorem prf_msg_spec (hb : Sha256Blocks) (h512 : RunsSha512) (h3 : RunsSha3) {X 
     step as ⟨s2, hs2⟩
     have hs2v : s2.val = [s1, opt_rand, pre, message] := by rw [hs2]; rfl
     step with sha2_spec hb h512 inst n hN s2
-      (by rw [hs2v]; simp [Slice.length] at hs1l hopt hmsg ⊢; omega) as ⟨inner, len, hlen, hinner⟩
+      (by rw [hs2v]; simp [Slice.length] at hs1l hopt hmsg ⊢; omega)
+      /- armv7: (by rw [hs2v]; simp [Slice.length] at hs1l hopt h32 ⊢; omega) -/ as ⟨inner, len, hlen, hinner⟩
     have hL : len.val = sha2Len n.val := hlen
     have hL64 : 32 ≤ len.val ∧ len.val ≤ 64 := by rw [hL]; unfold sha2Len; split <;> omega
     step as ⟨s3, hs3⟩
@@ -642,7 +651,8 @@ theorem prf_msg_spec (hb : Sha256Blocks) (h512 : RunsSha512) (h3 : RunsSha3) {X 
     step as ⟨s7, hs7⟩
     have hs7v : s7.val = [s4, s6] := by rw [hs7]; rfl
     step with sha2_spec hb h512 inst n hN s7
-      (by rw [hs7v]; simp [Slice.length] at hs4l hs6l ⊢; omega) as ⟨outer, olen, holen, houter⟩
+      (by rw [hs7v]; simp [Slice.length] at hs4l hs6l ⊢; omega)
+      /- armv7: (by rw [hs7v]; simp [Slice.length] at hs4l hs6l ⊢; omega) -/ as ⟨outer, olen, holen, houter⟩
     step with Std.Array.to_slice_mut_spec as ⟨s8, back, hs8, hback⟩
     simp only [hN, bind_ok]
     have hs8l : s8.length = 32 := by simp [Slice.length, hs8]

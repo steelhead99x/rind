@@ -89,14 +89,6 @@ structure MulW (c : Cfg) (W : List (Nat × Nat)) : Prop where
 abbrev mulQW (c : Cfg) : List (Nat × Nat) :=
   winX c ++ slW c mulI ++ pwW c ++ [(bitsAt c.n 0, 64 * c.n + 8)]
 
-theorem mulQ_ok (hc : BaseCfgOk c) (hC : Law c.C) (hm : c.mul.isSome = true → (c.n = 4 ∨ c.n = 6 ∨ c.n = 8 ∨ c.n = 5) ∧
-      (c.mulAdd = false → c.mulFn.noCalls = true) ∧ (c.mulAdd = true → Mont.callOf c.MP' = none)) :
-    MulOk c (Impl.Ecdh.X86_64.Cfg.mulQ c) (mulQW c) :=
-  fun hs _ F hbp _ hP hpx hpy hrep hrx hry hrz _ hk hk8 ht₀ _ _ h =>
-    mulPow_ok hc hC hs F hbp hP hpx hpy hrep hrx hry hrz hk hk8 ht₀ hm fun s' L =>
-      h s' ⟨L.scr, L.gpr _ (rsi_not_invClob _), L.rd, L.wr, L.unch,
-        fun _ hn => L.q (Nat.lt_of_lt_of_le hn hc.n_bits), L.acc_lt, L.acc, L.rz_lt⟩
-
 theorem mulQ_w (hc : BaseCfgOk c) : MulW c (mulQW c) where
   fixed := fixedOk_mulW
   d := apart_mulW (by decide) (by decide) (by decide)

@@ -5,9 +5,9 @@
 //! scalar `sha512-armv8` routine, imported by `admin/import-aws-lc`,
 //! otherwise.
 //!
-//! VG proves its routine in Lean, over its own model of the instructions,
-//! which `admin/prove vg` cosimulates, against its contract
-//! `compressAArch64`. aws-lc-verification's NSym proof covers the scalar
+//! VG proves its routine in Lean against its contract `compressAArch64`, and
+//! `proofs/Rind/Aarch64/VgCallSail.lean` carries the proof to Arm's Sail model
+//! of the instructions. aws-lc-verification's NSym proof covers the scalar
 //! Linux routine with eight-byte-aligned state and input, which
 //! `compress_nohw` passes it, copying input that is not aligned a block at a
 //! time. `admin/prove-bytes` checks rind's Linux bytes.

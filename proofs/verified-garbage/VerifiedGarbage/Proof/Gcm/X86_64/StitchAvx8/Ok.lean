@@ -22,7 +22,6 @@ public import VerifiedGarbage.Proof.Gcm.X86_64.StitchZ.Cvt
 import VerifiedGarbage.Proof.Gcm.X86_64.Stitch.Aes
 import VerifiedGarbage.Proof.Aes.X86_64.CodeLit
 import VerifiedGarbage.Proof.Framework.Taint
-public import VerifiedGarbage.Impl.Gcm.X86_64.Prepare16
 public import VerifiedGarbage.Impl.Gcm.X86_64.StitchAvx8
 public import VerifiedGarbage.Proof.Framework.Mem
 public import VerifiedGarbage.Proof.Framework.Semantics

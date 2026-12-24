@@ -19,7 +19,6 @@ fn main() {
     // Family 19h without AVX-512 is Zen 3's, or a Zen 4 whose hypervisor
     // hides AVX-512.
     let zen3 = has(cpuid::FAMILY_19H) && !has(cpuid::AVX512F);
-    let coffee_lake_u0 = regs.intel && regs.eax1 & 0x0fff_0fff == 0x0009_06ea;
     // Family 1Ah is Zen 5's, whose AES-GCM runs verified-garbage's AVX-512
     // code for long messages.
     let zen5 = has(cpuid::FAMILY_1AH);
@@ -31,7 +30,6 @@ fn main() {
     // plus `sha512`, which rind records and does not dispatch on.
     let mut cpuid = vec![
         ("intel", intel),
-        ("coffee_lake_u0", coffee_lake_u0),
         ("zen3", zen3),
         ("zen4", zen4),
         ("zen5", zen5),

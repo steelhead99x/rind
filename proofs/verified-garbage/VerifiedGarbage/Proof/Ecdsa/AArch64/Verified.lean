@@ -1,21 +1,22 @@
 module
 
 import VerifiedGarbage.Proof.Ecdsa.AArch64.Main
-public import VerifiedGarbage.Proof.Ecdsa.AArch64.Contract
+public import VerifiedGarbage.Proof.Ecdsa.AArch64.Tables
+public import VerifiedGarbage.Proof.Framework.Contract
+public import VerifiedGarbage.Spec.Ecdsa.P256
+meta import VerifiedGarbage.Proof.Ecdsa.AArch64.Tables
+meta import VerifiedGarbage.Proof.Framework.Contract
+meta import VerifiedGarbage.Spec.Ecdsa.P256
 public import VerifiedGarbage.Proof.Ecdsa.AArch64.Layout
 public import VerifiedGarbage.Proof.Weierstrass.CombW
-public import VerifiedGarbage.Proof.Ecdsa.Contract
-import VerifiedGarbage.Proof.Ecdsa.AArch64.Lit
 import VerifiedGarbage.Proof.P256.Point
 import VerifiedGarbage.Proof.Framework.AArch64.TaintSym
 import VerifiedGarbage.Proof.Ecdsa.AArch64.Abi
 import VerifiedGarbage.Proof.P256.Prime
 import VerifiedGarbage.Proof.Weierstrass.AArch64.P256Literals
 meta import VerifiedGarbage.Proof.Ecdsa.AArch64.Main
-meta import VerifiedGarbage.Proof.Ecdsa.AArch64.Contract
 meta import VerifiedGarbage.Proof.Ecdsa.AArch64.Layout
 meta import VerifiedGarbage.Proof.Weierstrass.CombW
-meta import VerifiedGarbage.Proof.Ecdsa.AArch64.Lit
 meta import VerifiedGarbage.Proof.P256.Point
 meta import VerifiedGarbage.Proof.Framework.AArch64.TaintSym
 meta import VerifiedGarbage.Proof.Ecdsa.AArch64.Abi
@@ -80,10 +81,5 @@ theorem p256_ok (hI : Weierstrass.AArch64.InvSounds) : CfgOk p256 where
   inv_fn := fun _ => ⟨by decide, by lit_decide, by lit_decide, by lit_decide, by lit_decide⟩
   padd := fun h => absurd rfl h
   check_fn := fun _ => ⟨by lit_decide, by lit_decide, by lit_decide⟩
-
-theorem pre_of {s : State} (h : signAArch64.pre s) : Pre p256 s := by
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, held, fit, hdw⟩ := h
-  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11,
-    ⟨by rw [h1]; simp, held, fit, hdw _ (by simp)⟩⟩
 
 end VG.Proof.Ecdsa.AArch64

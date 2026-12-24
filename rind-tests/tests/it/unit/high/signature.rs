@@ -6,7 +6,7 @@ use core::fmt;
 use rind::ml_dsa::{self, MlDsa44, MlDsa65, MlDsa87, ParameterSet};
 #[cfg(feature = "slh-dsa")]
 use rind::slh_dsa::{self, SlhDsaSha2_128f, SlhDsaSha2_128s};
-use rind::{Error, ecdsa, ed448, ed25519, rsa};
+use rind::{Error, ecdsa, ed25519, rsa};
 
 const ECDSA_SIGNING: [&ecdsa::SigningAlgorithm; 6] = [
     &ecdsa::sign::P256_SHA256_ASN1,
@@ -343,19 +343,6 @@ fn ed25519_seed_round_trips() {
 }
 
 #[test]
-fn ed448_seed_round_trips() {
-    use rind::ed448::KeyPair;
-
-    // The seed stays secret, so ctgrind checks the copy out and the load
-    // back in.
-    let pair = KeyPair::generate().unwrap();
-    let seed = pair.to_seed();
-    let public = pair.public_key();
-    let reloaded = KeyPair::from_seed_and_public_key(seed.as_ref(), public.as_ref()).unwrap();
-    assert_eq!(reloaded.to_pkcs8().as_ref(), pair.to_pkcs8().as_ref());
-}
-
-#[test]
 fn public_keys_round_trip_through_spki() {
     /// Parses an SPKI as one kind of key, returning its encoding.
     type Parse = fn(&[u8]) -> Result<Vec<u8>, Error>;
@@ -365,7 +352,6 @@ fn public_keys_round_trip_through_spki() {
     ))
     .unwrap();
     let ed25519 = ed25519::KeyPair::generate().unwrap();
-    let ed448 = ed448::KeyPair::generate().unwrap();
     // Each kind of key: its encoding, its SPKI, and its parser.
     let mut keys: Vec<(String, Vec<u8>, Vec<u8>, Parse)> = vec![
         (
@@ -379,12 +365,6 @@ fn public_keys_round_trip_through_spki() {
             ed25519.public_key().as_ref().to_vec(),
             ed25519.public_key().to_spki().as_ref().to_vec(),
             |der| ed25519::PublicKey::from_spki(der).map(|key| key.as_ref().to_vec()),
-        ),
-        (
-            "Ed448".into(),
-            ed448.public_key().as_ref().to_vec(),
-            ed448.public_key().to_spki().as_ref().to_vec(),
-            |der| ed448::PublicKey::from_spki(der).map(|key| key.as_ref().to_vec()),
         ),
     ];
     #[cfg(feature = "ml-dsa")]
@@ -462,16 +442,10 @@ fn post_quantum_clones_verify() {
     public_key.verify(&[], b"message", copy.as_ref()).unwrap();
 }
 
-/// Ed25519, Ed448 and RSA signatures show as their bytes.
+/// Ed25519 and RSA signatures show as their bytes.
 #[test]
 fn signatures_debug_as_bytes() {
     let key = ed25519::KeyPair::from_seed(&[7; 32]).unwrap();
-    let signature = key.sign(b"message");
-    assert_eq!(
-        format!("{signature:?}"),
-        format!("Signature({:?})", signature.as_ref())
-    );
-    let key = ed448::KeyPair::from_seed(&[7; 57]).unwrap();
     let signature = key.sign(b"message");
     assert_eq!(
         format!("{signature:?}"),

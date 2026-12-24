@@ -6,12 +6,9 @@ import VerifiedGarbage.Proof.Framework.AArch64.Exec
 public import VerifiedGarbage.Impl.Poly1305.AArch64
 import VerifiedGarbage.Proof.Poly1305.AArch64.Lit
 public import VerifiedGarbage.Proof.Poly1305.Spec
-public import VerifiedGarbage.Proof.Poly1305.Radix26
 import VerifiedGarbage.Proof.Framework.Offset
 public import VerifiedGarbage.Proof.Framework.AArch64.Inline
 public import VerifiedGarbage.Spec.Poly1305.Contract
-public import VerifiedGarbage.Proof.Poly1305.Contract
-meta import VerifiedGarbage.Proof.Poly1305.Contract
 
 -- Formerly the module `VerifiedGarbage.Proof.Poly1305.AArch64.Steps`.
 import VerifiedGarbage.Proof.Framework.AddrArith
@@ -33,29 +30,6 @@ meta import VerifiedGarbage.Proof.Framework.RegionsSub
 @[expose] public section
 
 section
-
-section
-
-/-!
-# Poly1305 on AArch64: the arithmetic in radix `2²⁶`
-
-The numbers the code computes, as natural numbers (`Proof/Poly1305/Radix26.lean`).
--/
-
-namespace VG.Proof.Poly1305.AArch64
-
-export VG.Proof.Poly1305.Radix26 (val5 lim lim0 lim1 lim2 lim3 lim4 val5_lim lim_lt lim4_lt split_arith product_identity mul_lt' dsum_arith val5_lt val5_le dm26 mod64 carry_arith reduce_arith pack_arith addCarry_arith)
-
-end VG.Proof.Poly1305.AArch64
-
-end
-
-/-!
-# Poly1305 on AArch64: the steps of the code
-
-Each lemma runs a few instructions symbolically and states their effect on the
-numbers in the registers, unconditionally (modulo `2⁶⁴` where the code wraps).
--/
 
 namespace VG.Proof.Poly1305.AArch64
 

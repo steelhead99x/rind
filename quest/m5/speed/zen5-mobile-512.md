@@ -6,7 +6,7 @@ On a mobile Zen 5 CPU, whose cores run 512-bit instructions on a 256-bit datapat
 
 ## Plan
 
-Decided 2026-12-05 (contributor steelhead99x, /quest-plan; no maintainer has confirmed these yet, so treat them as proposals until this plan merges): ✅ plan it in m2/speed (rejected: m2/bench, which owns the report's hosts and rows rather than dispatch; drop). The main output is a dispatch change or a measured refusal, and that is speed work. ✅ Measure ad hoc on the laptop and leave `admin/bench-report`'s `HOSTS` alone (rejected: joining the report as a shared host). The laptop's power limits and its agent and CI load make it a poor recurring report host. Joining would also give the release collector recurring SSH and passwordless-sudo access to a contributor's machine. If a maintainer wants the laptop in the report anyway, that is its own reviewed change, not part of this quest.
+Decided 2026-12-05 (contributor steelhead99x, /quest-plan; no maintainer has confirmed these yet, so treat them as proposals until this plan merges; lives in `m5/speed/`): ✅ plan it in speed (rejected: bench, which owns the report's hosts and rows rather than dispatch; drop). The main output is a dispatch change or a measured refusal, and that is speed work. ✅ Measure ad hoc on the laptop and leave `admin/bench-report`'s `HOSTS` alone (rejected: joining the report as a shared host). The laptop's power limits and its agent and CI load make it a poor recurring report host. Joining would also give the release collector recurring SSH and passwordless-sudo access to a contributor's machine. If a maintainer wants the laptop in the report anyway, that is its own reviewed change, not part of this quest.
 
 Why: the speed epic says of 512-bit kernels on cores where they may not pay, "No host here has such a core, so rind runs its 512-bit kernels there unmeasured" ([README](/quest/m5/speed/README.md), decided 2026-11-15). Intel's cores that lower their clock still have no host. A host now exists for the nearest case: AMD's mobile Zen 5. Every Zen 5 measurement behind rind's dispatch came from `fedora`, a desktop Ryzen 9 9950X with full 512-bit datapaths. docs/benchmarks.md's `fedora` note says "Zen 5 keeps its clock with 512-bit vectors". Even so, `HaveAvx512ForAesGcm::is_zen5` (`rind/src/low/x86_64/cpu.rs`) is true for all of AMD's family 1Ah, mobile parts included. Two consequences follow:
 
@@ -41,11 +41,15 @@ Decision rule, per row:
 - Change dispatch for a row only if another tier takes ≤ 0.95 of the shipped tier's time at a caller-visible size on both core types. For AES-GCM, apply the same rule, comparing each of the other two tiers against the shipped one. Gate it on a mobile Zen 5 check: AMD's CPUID Fn8000_001A performance-optimization bits if they tell the datapath width apart (check on this host and on `fedora`), otherwise family 1Ah model numbers. Keep `fedora`'s dispatch unchanged.
 - If the core types disagree, keep the shipped dispatch and record the numbers for both, as the Arrow Lake RSA note did for P- and E-cores. A thread can run on either core type.
 - Otherwise record the refusal.
-- Any dispatch change carries its proof obligations with it, like the threshold move in [kixel-ai/rind#1429](https://github.com/kixel-ai/rind/pull/1429). Keep the theorems stated over the table's choice, so the kernels' own proofs ([kixel-ai/rind#1525](https://github.com/kixel-ai/rind/pull/1525)) stand unchanged.
+- Any dispatch change carries its proof obligations with it, like the threshold move in [kixel-ai/rind#1429](https://github.com/kixel-ai/rind/pull/1429): never downgrade a `✓` path onto an unaudited VG `?` path, minimize any added untrusted Lean dispatch LOC, and refresh `HUMAN_REVIEWED_FOUNDATIONS` CODEOWNERS hash-pins if touching a `✓` dispatch closure. Keep the theorems stated over the table's choice, so the kernels' own proofs ([kixel-ai/rind#1525](https://github.com/kixel-ai/rind/pull/1525)) stand unchanged.
 
 Write the results to `benchmarks/zen5-mobile-512.md`, in the shape of the Arrow Lake note. Update docs/platforms.md's Zen 5 sentence and the `is_zen5` doc comment to say what holds on mobile parts.
 
 Considered and left out (contributor steelhead99x, /quest-plan, 2026-12-05, a proposal like those above): ✅ leave out the XDNA NPU (rejected: an NPU offload spike). Constant-time crypto on small inputs gains nothing from an int8/bf16 matrix accelerator. Moving data to and from the NPU costs more than the work itself. And rind's proofs cannot model the NPU's timing.
+
+## Waiting
+
+- steelhead99x: run the interleaved Zen 5 and Zen 5c 512-bit vs 256-bit benchmarks on their AMD Ryzen AI 9 HX 470 laptop with owner-reserved cores and post `benchmarks/zen5-mobile-512.md` (and any resulting dispatch PR).
 
 ## Related
 

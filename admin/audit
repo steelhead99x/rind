@@ -32,10 +32,17 @@ SHA = r"([0-9a-f]{40})"
 REV = rf'^REV = "{SHA}"$'
 
 # Each pin: the upstream, what rind takes from it at that pin, the file that
-# pins it, and the pattern whose group is the pin there.
+# pins it, and the pattern whose group is the pin there. A file's second pin
+# adds its name after a `#`.
 PINS = [
     ("aws-lc", "copied and ported code", "admin/import-aws-lc", REV),
     ("aws-lc-verification", "SAW and NSym SHA-512 proof excerpts", "admin/import-proof-quotes", REV),
+    (
+        "Rattle",
+        "Lean definitions of `vpmadd52` and the AES rounds, to compare rind's model with",
+        "admin/import-proof-quotes#RATTLE_REV",
+        rf'^RATTLE_REV = "{SHA}"$',
+    ),
     ("BoringSSL", "copied code", "admin/import-boringssl", REV),
     ("BAIF's curve25519-dalek fork", "Lean translation, specs and proofs", "admin/import-dalek", REV),
     ("OpenSSL", "copied code", "admin/import-openssl", REV),
@@ -82,6 +89,7 @@ CRATES = {
 
 
 def pin(path, pattern):
+    path = path.partition("#")[0]
     found = re.findall(pattern, (ROOT / path).read_text(encoding="utf-8"), re.M)
     if len(found) != 1:
         sys.exit(f"error: {path} has {len(found)} lines matching {pattern}, not one")
@@ -149,7 +157,7 @@ def render_pins():
         "|---|---|---|---|",
     ]
     for name, what, path, pattern in PINS:
-        lines.append(f"| {name} | `{pin(path, pattern)[:12]}` | `{path}` | {what} |")
+        lines.append(f"| {name} | `{pin(path, pattern)[:12]}` | `{path.partition('#')[0]}` | {what} |")
     for name, version in crates():
         if name not in CRATES:
             sys.exit(f"error: admin/audit's CRATES does not say what rind takes from {name}")
@@ -172,7 +180,7 @@ def render_sources():
         lines.extend(["", f"### {source['name']}", ""])
         if "pin" in source:
             path = source["pin"]
-            lines.append(f"- **Pin** [`{pins[path][:12]}`]({path})")
+            lines.append(f"- **Pin** [`{pins[path][:12]}`]({path.partition('#')[0]})")
         if "license_from" in source:
             license = licenses[source["license_from"]] + source.get("license_note", "")
         else:
@@ -249,8 +257,8 @@ UNSAFE = [
     ("rind/src/low/arm/", "`global_asm!` and the calls into it", "the same"),
     (
         "rind/src/low/generic/",
-        "SSE2 intrinsics in `aes_nohw`, Argon2's memory of blocks set one at a time, `ReuseCache`'s and "
-        "`WaitOnce`'s one-time initialization, the volatile wipe, and MD5's empty `asm!` barrier",
+        "Argon2's memory of blocks set one at a time, `ReuseCache`'s and `WaitOnce`'s one-time "
+        "initialization, the volatile wipe, and MD5's empty `asm!` barrier",
         "each block's `SAFETY:` comment; Miri checks `ReuseCache`, `WaitOnce`, and the wipe",
     ),
     (

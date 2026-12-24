@@ -58,3 +58,42 @@ fn sysv_seventh_argument() {
     );
     assert_eq!(call["stack_offsets"], json!([8]));
 }
+
+#[test]
+fn functions_macros_write() {
+    let rule = r#"macro_rules! kernel {
+        ($asm:ident, $name:ident, $n:literal, [$($k:literal)*]) => {
+            #[unsafe(naked)]
+            unsafe extern "C" fn $asm(x: &[u8; $n]) { naked_asm!($("ldr", $k,)* $n) }
+            fn $name(x: &[u8; $n]) { unsafe { asm_call!(unsafe extern "C" $asm(x)) } }
+        };
+    }"#;
+    let functions = |source: &str| manifest("aarch64", source).unwrap()["functions"].clone();
+    let all = functions(&format!(
+        "{rule} kernel!(a_asm, a, 11, [1 2]); kernel!(b_asm, b, 13, [1]);"
+    ));
+    assert_eq!(all.as_object().unwrap().len(), 4);
+    assert_eq!(all["b"]["params"][0]["ty"], "&[u8;13]");
+    assert_eq!(all["b"]["calls"][0]["symbol"], "b_asm");
+    assert_eq!(all["b_asm"]["attrs"], json!(["unsafe(naked)"]));
+
+    // An expansion that repeats a function's name stays an error.
+    let twice = functions(&format!("{rule} kernel!(a_asm, a, 11, []); fn a() {{}}"));
+    assert_eq!(twice["a"], json!({"error": "ambiguous function"}));
+
+    // A macro this cannot read whole writes nothing.
+    for source in [
+        "kernel!(a_asm, a, 11, []);".to_string(),
+        format!("{rule} {rule} kernel!(a_asm, a, 11, []);"),
+        format!("{rule} kernel!(a_asm, a, 11);"),
+        format!("{rule} kernel!(a_asm, a, 11, [], 12);"),
+        format!("{rule} kernel!(a_asm, a, N, []);"),
+        format!("{rule} kernel!(a_asm; a, 11, []);"),
+        format!("{rule} kernel!(a_asm, a, 11, ());"),
+        rule.replace("};\n    }", "}; () => {}; }") + "kernel!(a_asm, a, 11, []);",
+        rule.replace("$asm:ident", "$asm:tt") + "kernel!(a_asm, a, 11, []);",
+        rule.replace("fn $name(", "fn $other(") + "kernel!(a_asm, a, 11, []);",
+    ] {
+        assert_eq!(functions(&source), json!({}), "{source}");
+    }
+}

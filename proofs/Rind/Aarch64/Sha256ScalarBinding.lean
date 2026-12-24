@@ -54,7 +54,7 @@ def binding (stateReg blocksReg countReg : Reg) (blockBytes : Nat)
       ⟨List (BitVec 32), sha256hw.words8 s'.vg.mem (output s), stateAt s'.vg.mem, r.val.map (·.bv)⟩,
       ⟨Nat → List (BitVec 32), sha256hw.inputBlocks s, blockAt, fun i => if i < blocks.length / blockBytes then
         rind.spec.words (((blocks.val.map (·.bv)).drop (blockBytes * i)).take blockBytes) else []⟩]
-    premises := [blocks.length % blockBytes = 0]
+    premises := [blocks.length % blockBytes = 0, blocks.length < 2 ^ 63]
     pub := [⟨_, p⟩, ⟨_, inp⟩, ⟨_, s.vg.gpr countReg⟩, ⟨_, s.vg.sp⟩, ⟨_, k⟩] }
 
 /-- The scalar object check covers the terminating word too. -/

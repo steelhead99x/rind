@@ -6,10 +6,6 @@ public import VerifiedGarbage.Proof.Framework.InstancePriority
 public meta import VerifiedGarbage.Proof.Framework.InstancePriority
 public import VerifiedGarbage.Proof.Framework.Omega
 public meta import VerifiedGarbage.Proof.Framework.Omega
-public import VerifiedGarbage.Proof.Framework.FastNames
-public meta import VerifiedGarbage.Proof.Framework.FastNames
-public import VerifiedGarbage.Proof.Framework.FastOps
-public meta import VerifiedGarbage.Proof.Framework.FastOps
 
 /-!
 # Index bounds without rewriting every hypothesis

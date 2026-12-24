@@ -1,9 +1,12 @@
 module
 
-public import VerifiedGarbage.Proof.Aes.AArch64.ExpandKey
+public import VerifiedGarbage.Proof.Framework.AArch64.Tbl
+public import VerifiedGarbage.Proof.Framework.AArch64.Exec
+public import VerifiedGarbage.Proof.Framework.PostMono
+public import VerifiedGarbage.Impl.Scrub.AArch64
+public import VerifiedGarbage.Proof.Aes.KeyExp
 public import VerifiedGarbage.Impl.Scrub.AArch64.Scrub
 public import VerifiedGarbage.Proof.Aes.AArch64.Aese.ExpandKey
-public import VerifiedGarbage.Proof.Aes.AArch64.OneBlock
 public import VerifiedGarbage.Impl.Aes.AArch64.Callee
 public import VerifiedGarbage.Proof.Framework.AArch64.VecPreserved
 public import VerifiedGarbage.Proof.Framework.AArch64.ScrubSide
@@ -103,38 +106,6 @@ namespace Ctr32Impl
 /-- At most `ctr32AArch64`'s 2048 bytes. -/
 theorem scratch_le (c : Ctr32Impl) : c.scratch ≤ 2048 := by
   rcases c.scratch_ok with h | h <;> omega
-
-/-- The implementation in the baseline ISA, `vg_aes_ctr32`: each
-block encrypted by vector permutations (`OneBlock.lean`). -/
-def scalar : Ctr32Impl where
-  callee := .scalar
-  noFrames := by lit_decide
-  ok := OneBlock.ctr32N_correct
-  ct := OneBlock.ctr32N_ct
-  scratch := 2048
-  scratch_ok := .inr rfl
-  scratch_eq := rfl
-  okW := by rw [Proof.Aes.ctr32AArch64With_2048]; exact OneBlock.ctr32N_correct
-  ctW := by rw [Proof.Aes.ctr32AArch64With_2048]; exact OneBlock.ctr32N_ct
-  keepsV := by lit_decide
-  to := .scalarTo
-  toNoFrames := by lit_decide
-  toOk := OneBlock.ctr32ToN_correct
-  toCt := OneBlock.ctr32ToN_ct
-  toOkW := by rw [Proof.Aes.ctr32ToAArch64With_2048]; exact OneBlock.ctr32ToN_correct
-  toCtW := by rw [Proof.Aes.ctr32ToAArch64With_2048]; exact OneBlock.ctr32ToN_ct
-  toKeepsV := by lit_decide
-  suffix := ""
-  features := []
-  scrub := by lit_decide
-  toScrub := by lit_decide
-  toScratch_eq := rfl
-  expand := .scalar
-  expandNoFrames := by lit_decide
-  expandOk := expandKey_correct
-  expandCt := expandKey_ct
-  expandKeepsV := by lit_decide
-  expandScrub := by lit_decide
 
 /-- The implementation with the Cryptographic Extension, `vg_aes_ctr32_aes`. -/
 def aese : Ctr32Impl where

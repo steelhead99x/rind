@@ -1,10 +1,9 @@
 name: ctgrind
 
-# Weekly, at its own hour: see TESTING.md, "Scheduled workflows".
+# weekly.yml calls it: see TESTING.md, "Scheduled workflows".
 on:
-  schedule:
-    - cron: "23 7 * * 6"
-  # A dispatch runs every job the schedule runs, unless `jobs` names some,
+  workflow_call:
+  # A dispatch runs every job the weekly run does, unless `jobs` names some,
   # such as `-f jobs='x86_64-sde:aes256_gcm armv7:no-neon'`: see
   # sh/select-jobs.sh.
   workflow_dispatch:
@@ -28,7 +27,7 @@ permissions:
 # side by side instead of cancelling.
 concurrency:
   group: >-
-    ctgrind-${{ github.ref }}-${{ contains(inputs.jobs, ':') && inputs.jobs || format('{0}{1}{2}{3}{4}{5}{6}{7}{8}{9}{10}{11}{12}',
+    ctgrind-${{ github.workflow }}-${{ github.ref }}-${{ contains(inputs.jobs, ':') && inputs.jobs || format('{0}{1}{2}{3}{4}{5}{6}{7}{8}{9}{10}{11}{12}',
     contains(format(' {0} ', inputs.jobs), ' build ') && 'build ' || '',
     contains(format(' {0} ', inputs.jobs), ' x86_64-portable ') && 'x86_64-portable ' || '',
     contains(format(' {0} ', inputs.jobs), ' portable ') && 'portable ' || '',
@@ -122,7 +121,7 @@ jobs:
   # without VEX encoding, and aws-lc's AES-NI CTR. The `no-aes` row also
   # denies AES-NI, PCLMULQDQ, and SSE4.1, for aws-lc's vpaes and SSSE3 GHASH,
   # and ChaCha20 and Poly1305 in separate passes, as the first Core 2s run,
-  # and the `no-ssse3` row SSSE3, for aws-lc's SSE2 AES, integer GHASH,
+  # and the `no-ssse3` row SSSE3, for rind's bitsliced AES, integer GHASH,
   # SHA-1, and SHA-256, and HACL*'s ChaCha20 rounds, as `qemu64` runs. Valgrind already hides
   # VAES and the SHA extensions, so their denials only keep each row the CPU
   # it names. The denial takes `--cfg rind_cpu_disable`, so the release build
@@ -197,16 +196,12 @@ jobs:
 
       - uses: ./.github/actions/nix
 
-      # The portable backend's flags, from the one file that defines them.
-      - name: Read the portable flags
-        run: |
-          portable=$(grep -v '^#' sh/portable-rustflags)
-          echo "PORTABLE_RUSTFLAGS=$portable" >>"$GITHUB_ENV"
-
       - name: ctgrind tests
-        run: nix develop .#ctgrind --command admin/ctgrind ${{ matrix.build == 'release' && '--release' || '' }}
+        run: |
+          RUSTFLAGS="$(<sh/portable.rustflags) $RUSTFLAGS"
+          nix develop .#ctgrind --command admin/ctgrind ${{ matrix.build == 'release' && '--release' || '' }}
         env:
-          RUSTFLAGS: ${{ env.PORTABLE_RUSTFLAGS }} --cfg rind_limb="${{ matrix.limb }}"
+          RUSTFLAGS: --cfg rind_limb="${{ matrix.limb }}"
 
   # The portable backend built for each target that runs nothing else and
   # valgrind runs, since a compiler can turn a mask select into a branch
@@ -258,7 +253,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [crt_ifma_, crt_ifma512, public_ifma, aes128_gcm, aes192_gcm, aes256_gcm, aes_gcm_vaes_avx2, _vg, aes_ctr_vaes_avx2, aes_cbc_vaes_avx2, hmac, ct_sde_chacha20, ct_sde_poly1305, expand_mask, x25519, ed25519, curve448, argon2_avx512, keccak4x_vl, keccak8x]
+        test: [crt_ifma_, crt_ifma512, public_ifma, aes128_gcm, aes192_gcm, aes256_gcm, aes_gcm_vaes_avx2, _vg, aes_ctr_vaes_avx2, aes_cbc_vaes_avx2, hmac, ct_sde_chacha20, ct_sde_poly1305, expand_mask, x25519, ed25519, argon2_avx512, keccak4x_vl, keccak8x]
         exclude: ${{ fromJSON(needs.select.outputs.exclude || '{}')['x86_64-sde'] || fromJSON('[]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 100
@@ -269,9 +264,7 @@ jobs:
 
       - uses: ./.github/actions/nix
 
-      # As in x86-cpu.yml, for the dev shell's SDE sandbox.
-      - name: Allow user namespaces
-        uses: ./.github/actions/sde-apparmor
+      - uses: ./.github/actions/userns
 
       - name: ct-sde
         run: nix develop .#sde --command admin/ct-sde ${{ matrix.test }}
@@ -355,6 +348,7 @@ jobs:
         uses: ./.github/actions/armhf-apt
         with:
           packages: gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libc6:armhf valgrind:armhf
+
       # The dev shell's version, as a checksum-verified prebuilt.
       - uses: ./.github/actions/nextest
 
@@ -498,16 +492,13 @@ jobs:
 
       - uses: ./.github/actions/nix
 
-      # The portable backend's flags, from the one file that defines them.
-      - name: Read the portable flags
-        run: |
-          portable=$(grep -v '^#' sh/portable-rustflags)
-          echo "PORTABLE_RUSTFLAGS=$portable" >>"$GITHUB_ENV"
-
       - name: ct-binsec
-        run: nix develop .#binsec --command admin/ct-binsec --timeout 480
+        run: |
+          [[ "${{ matrix.backend }}" != portable ]] || RUSTFLAGS=$(<sh/portable.rustflags)
+          export RUSTFLAGS
+          nix develop .#binsec --command admin/ct-binsec --timeout 480
         env:
-          RUSTFLAGS: ${{ matrix.backend == 'portable' && env.PORTABLE_RUSTFLAGS || '' }}
+          RUSTFLAGS: ''
 
   # Consumers often build rind with LTO, which inlines it into their code and
   # reoptimizes it, or for size, where LLVM may pick a branch over a select

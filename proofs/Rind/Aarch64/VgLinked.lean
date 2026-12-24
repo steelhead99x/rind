@@ -84,13 +84,25 @@ theorem Valid.push {i : Instr} (v : Valid im tables s (n + i.frameUnits))
 def Total (code : Prog isa) (s : State) (n : Nat) : Prop :=
   ∀ u, ∃ t b, Exec isa code { s with unknowns := u } t b ∧ t.length ≤ n
 
+/-- A run logs `data` and leaves the two registers VG's states omit, x18 and the frame pointer. -/
+structure Logs (a z : Machine) (data : List Addr) : Prop where
+  trace : z.trace = a.trace ++ data
+  x18 : z.x 18 = a.x 18
+  x29 : z.x 29 = a.x 29
+
+theorem Logs.trans {a m z : Machine} {x y : List Addr} (l : Logs a m x) (r : Logs m z y) : Logs a z (x ++ y) :=
+  ⟨by rw [r.trace, l.trace, List.append_assoc], r.x18.trans l.x18, r.x29.trans l.x29⟩
+
+theorem _root_.ArmPilot.VGEffects.logs {s : State} {a z : Machine} {x : List Addr} {pc : Addr}
+    (h : VGEffects s a z x pc) : Logs a z x := ⟨h.trace, h.x18, h.x29⟩
+
 /-- Every possible continuation can use the remaining input stream.
 Only the constructed prefix depends on the concrete machine. -/
 def Lifts (im : Image) (tables : Tables) (code : Prog isa) (start stop : Addr) : Prop :=
   ∃ D, UniqueTrace D ∧ ∀ s a n, Related s a → Valid im tables s code.aarch64Depth →
     a.pc = start → Total code s n →
     ∃ t b xs pcs z, Consumes code s t b xs ∧ SailExec im a pcs z ∧ Related b z ∧ z.pc = stop ∧
-      ∃ data, D t pcs data ∧ z.trace = a.trace ++ data
+      ∃ data, D t pcs data ∧ Logs a z data
 
 theorem Lifts.seq (left : Lifts im tables c p q) (right : Lifts im tables d q r) :
     Lifts im tables (.seq c d) p r := by
@@ -116,8 +128,7 @@ theorem Lifts.seq (left : Lifts im tables c p q) (right : Lifts im tables d q r)
       exact ⟨_, _, y, by omega⟩
   have vb := (valid.after run (Nat.le_max_left ..)).limit (Nat.le_max_right ..)
   obtain ⟨v, f, ys, k, z, run', steps', rf, pz, y, dy, ty⟩ := right b m n rb vb pm second
-  exact ⟨_, _, _, _, _, run.seq run', .seq steps steps', rf, pz, _, .join dx dy,
-    by rw [ty, tx, List.append_assoc]⟩
+  exact ⟨_, _, _, _, _, run.seq run', .seq steps steps', rf, pz, _, .join dx dy, tx.trans ty⟩
 
 /-- A branch at the loop latch takes the back edge exactly on true. -/
 theorem Lifts.loop {cond : Cond} {w : BitVec 32} {off : Int}
@@ -153,7 +164,7 @@ theorem Lifts.loop {cond : Cond} {w : BitVec 32} {off : Int}
     have path := SailExec.seq steps (.word (pm ▸ fetch : im.fetch m.pc = some w) take)
     cases flag with
     | false =>
-      refine ⟨t ++ [.branch false], b, xs, _, _, ?_, path, ?_, ?_, x, by rw [pm]; exact .done dx, tx⟩
+      refine ⟨t ++ [.branch false], b, xs, _, _, ?_, path, ?_, ?_, x, by rw [pm]; exact .done dx, ⟨tx.trace, tx.x18, tx.x29⟩⟩
       · intro tail
         exact .loopExit (run tail) ((stable tail).trans eval)
       · exact ⟨rb.gpr, rb.sp, rb.nzcv, rb.dit, rb.low, rb.mem⟩
@@ -171,7 +182,7 @@ theorem Lifts.loop {cond : Cond} {w : BitVec 32} {off : Int}
         ih (n - 1) (by have := rest.2; omega) b (target m off true)
           ⟨rb.gpr, rb.sp, rb.nzcv, rb.dit, rb.low, rb.mem⟩ (valid.after run (Nat.le_refl _)) (by simp [target, pm, back]) rest.1
       refine ⟨t ++ .branch true :: v, f, xs ++ ys, _, _, ?_, .seq path path', rf, pz,
-        x ++ y, by rw [pm]; exact .more dx dy, by rw [ty]; simp [target, tx]⟩
+        x ++ y, by rw [pm]; exact .more dx dy, .trans (m := target m off true) ⟨tx.trace, tx.x18, tx.x29⟩ ty⟩
       intro tail
       rw [supply_append]
       exact .loopNext (run _) ((stable _).trans eval) (next _)
@@ -202,7 +213,7 @@ theorem Lifts.branch {cond : Cond} {w : BitVec 32} {off : Int}
       | iteF _ run => exact ⟨_, _, run, by simp at h; omega⟩
     obtain ⟨t, b, xs, pcs, z, e, path, rb, pz, data, obs, trace⟩ := no _ _ n ra (valid.limit (Nat.le_max_right ..)) (by simp [target, pc]) sub
     exact ⟨.branch false :: t, b, xs, _, z, fun u => .iteF ((stable _).trans hx) (e u),
-      .seq (.word (pc ▸ fetch) stepOk) path, rb, pz, data, by rw [pc]; exact .no obs, trace⟩
+      .seq (.word (pc ▸ fetch) stepOk) path, rb, pz, data, by rw [pc]; exact .no obs, ⟨trace.trace, trace.x18, trace.x29⟩⟩
   · have sub : Total c s n := by
       intro u
       obtain ⟨_, _, run, h⟩ := total u
@@ -211,7 +222,7 @@ theorem Lifts.branch {cond : Cond} {w : BitVec 32} {off : Int}
       | iteT _ run => exact ⟨_, _, run, by simp at h; omega⟩
     obtain ⟨t, b, xs, pcs, z, e, path, rb, pz, data, obs, trace⟩ := yes _ _ n ra (valid.limit (Nat.le_max_left ..)) (by simp [target, pc]) sub
     exact ⟨.branch true :: t, b, xs, _, z, fun u => .iteT ((stable _).trans hx) (e u),
-      .seq (.word (pc ▸ fetch) stepOk) path, rb, pz, data, by rw [pc]; exact .yes obs, trace⟩
+      .seq (.word (pc ▸ fetch) stepOk) path, rb, pz, data, by rw [pc]; exact .yes obs, ⟨trace.trace, trace.x18, trace.x29⟩⟩
 
 theorem Lifts.jump {w : BitVec 32} {off : Int}
     (fetch : im.fetch p = some w) (edge : JumpAt off w)
@@ -222,7 +233,7 @@ theorem Lifts.jump {w : BitVec 32} {off : Int}
   have ra : Related s (target a off true) := ⟨rel.gpr, rel.sp, rel.nzcv, rel.dit, rel.low, rel.mem⟩
   obtain ⟨t, b, xs, pcs, z, e, path, rb, pz, data, obs, trace⟩ := body _ _ n ra valid (by simp [target, pc]) total
   exact ⟨t, b, xs, _, z, e, .seq (.word (pc ▸ fetch) (edge a)) path, rb, pz,
-    data, by rw [pc]; exact .join (t := []) (l := [p]) (x := []) ⟨rfl,rfl,rfl⟩ obs, trace⟩
+    data, by rw [pc]; exact .join (t := []) (l := [p]) (x := []) ⟨rfl,rfl,rfl⟩ obs, ⟨trace.trace, trace.x18, trace.x29⟩⟩
 
 
 /-- A single linked instruction, in VG's encoder notation. -/
@@ -294,7 +305,7 @@ theorem Lifts.frame {i j : Instr} {bytes : Nat}
   rw [show last.unknowns = (fun _ => 0) from rfl, unchanged] at rf
   obtain ⟨ys, full⟩ := Consumes.frame first (b := last) (body := c) (t := t) (xs := xs) run close
   refine ⟨_, _, _, _, _, full, .seq (.seq (.word (pc ▸ start.fetch enc) step1) path)
-    (.word (pz ▸ stop.fetch code) step2), rf.toRelated, by rw [rf.pc, pz], addrs i s ++ data ++ addrs j last, ?_, ?_⟩
-  · exact .join (.join ⟨_, ci s, rfl, by rw [pc], rfl⟩ obs) ⟨_, cj last, rfl, by rw [pz], rfl⟩
-  · rw [rf.trace, trace, rm.trace, List.append_assoc, List.append_assoc, List.append_assoc]
+    (.word (pz ▸ stop.fetch code) step2), rf.toRelated, by rw [rf.pc, pz], addrs i s ++ data ++ addrs j last, ?_,
+    (rm.logs.trans trace).trans rf.logs⟩
+  exact .join (.join ⟨_, ci s, rfl, by rw [pc], rfl⟩ obs) ⟨_, cj last, rfl, by rw [pz], rfl⟩
 end ArmPilot.Routine.Linked

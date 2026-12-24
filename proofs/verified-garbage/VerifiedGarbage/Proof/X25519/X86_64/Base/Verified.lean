@@ -3,7 +3,6 @@ module
 public import VerifiedGarbage.Proof.Ed25519.X86_64.ScalarBasePrecomputedVerified
 import VerifiedGarbage.Proof.Weierstrass.X86_64.CallVerified
 import VerifiedGarbage.Proof.Ed25519.X86_64.RecoverCTBlocks
-import VerifiedGarbage.Proof.X25519.X86_64.Base.Lit
 import VerifiedGarbage.Proof.Ed25519.X86_64.Point64.Lit
 import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.X86_64.Syms
@@ -13,7 +12,6 @@ meta import VerifiedGarbage.Proof.Ed25519.X86_64.RecoverCTBlocks
 meta import VerifiedGarbage.Proof.Ed25519.X86_64.ScalarMemory
 meta import VerifiedGarbage.Proof.Framework.Offset
 meta import VerifiedGarbage.Proof.Ed25519.X86_64.Point64.Lit
-meta import VerifiedGarbage.Proof.X25519.X86_64.Base.Lit
 public import VerifiedGarbage.Spec.X25519.Contract
 import VerifiedGarbage.Proof.X25519.X86_64.Finish
 import VerifiedGarbage.Proof.Framework.RegionsSub
@@ -187,14 +185,6 @@ theorem engineOf_ok [DivstepInv] {comb comb' : Prog isa} (hcomb : CombOk comb') 
   -- stated first: as an argument, `u_rep dp` is compared with the expected type before its point is known
   have ur := u_rep dp
   exact VG.Proof.X25519.Edwards.x25519_basePoint hk _ ur
-
-theorem engine_ok [DivstepInv] : UEngineOk (engine fld).inline := engineOf_ok combOk combMultiply_inline
-
-/-! ## Constant time
-
-The comb's constant time is its own (`CombOk.ct`), as Ed25519's fixed-base
-engine uses it (`scalarBaseEngineOf_ct`): only the preparation, the clamping
-and the encoding are analysed here. -/
 
 /-- A run after the preparation, from the scalar at `k` in `m`. -/
 private def Prepped (base T k : Addr) (m : Mem) (u : State) : Prop :=
@@ -383,11 +373,6 @@ theorem x25519BaseWith_correct (eng : Prog isa) (heng : UEngineOk eng)
       kd.1 .r8 (by decide), kd.1 .r9 (by decide), kd.1 .r10 (by decide), kd.1 .r11 (by decide)]
     exact vc
 
-theorem x25519Base_correct [DivstepInv] {s : State} (hs : baseLocal.pre s) :
-    WP isa (x25519Base fld).inline s fun t => gprPreserved s t ∧ baseLocal.post s t := by
-  rw [x25519Base, scalarBaseWith_inline]
-  exact x25519BaseWith_correct _ engine_ok hs
-
 end VG.Proof.X25519.X86_64.Base
 
 end
@@ -514,13 +499,6 @@ theorem x25519BaseWith_ct (eng : Prog isa) (heng : UEngineOk eng)
       (finish_ct (x.gpr .rdx) (x.gpr .rdi)))
   exact hc _ _ _ _ _ _ ⟨⟨hx, rfl, rfl, rfl, rfl⟩, ⟨hy, ho.symm, hk.symm, hb.symm, hT.symm⟩⟩ ex ey
 
-theorem x25519Base_ct [DivstepInv]
-    (engineCT : ∀ base k T, RelCT isa (fun x y => BaseEnginePre base k T x ∧ BaseEnginePre base k T y)
-      (engine fld).inline (fun _ _ => True)) :
-    ConstantTime isa baseLocal.pre baseLocal.pub (x25519Base fld).inline := by
-  rw [x25519Base, scalarBaseWith_inline]
-  exact x25519BaseWith_ct _ engine_ok engineCT
-
 end VG.Proof.X25519.X86_64.Base
 
 end
@@ -537,17 +515,6 @@ namespace VG.Proof.X25519.X86_64.Base
 open VG VG.X86_64 VG.Impl.Ed25519.X86_64 VG.Impl.X25519.X86_64.Base
 open VG.Proof.Ed25519.X86_64
 variable {fld : Arith} [EdArith fld]
-
-theorem engine_public (base k T : Addr) :
-    RelCT isa (fun x y => BaseEnginePre base k T x ∧ BaseEnginePre base k T y)
-      (engine fld).inline (fun _ _ => True) :=
-  engineOf_ct combOk combMultiply_inline base k T
-
-
-theorem x25519Base_ok [DivstepInv] (s : State) (hs : baseLocal.pre s) :
-    ∃ tr t, Exec isa (x25519Base fld).inline s tr t ∧ abiPreserved s t ∧ baseLocal.post s t := by
-  obtain ⟨tr, t, he, h⟩ := x25519Base_correct (fld := fld) hs
-  exact ⟨tr, t, he, abiPreserved_of_exec (by rw [Code.allInstrs_inline]; fld_lit_decide) he h.1, h.2⟩
 
 /-- The shared contract's precondition, from its facts. -/
 theorem base_spec_pre {s : State}
@@ -664,9 +631,5 @@ theorem base_verified_of {c : Prog isa} (hc : c.InlineOk = true)
   Verified.of_inline hc hcor hct base_implies8 (fun _ h => Sig.clear_of_pre_consts h)
     (fun s b hv u hs hp => base_patch s b hv u (base_implies8.pre s hs) (Sig.clear_of_pre_consts hs) hp)
     (fun s₁ s₂ h₁ h₂ hp => (base_implies8.pub s₁ s₂ h₁ h₂ hp).1)
-
-theorem x25519Base_verified [DivstepInv] : Verified X86_64.target (x25519Base fld)
-    (Spec.X25519.x25519BaseContract (X86_64.abi.withConsts combConsts) 8) :=
-  base_verified_of (by fld_lit_decide) x25519Base_ok (x25519Base_ct engine_public)
 
 end VG.Proof.X25519.X86_64.Base

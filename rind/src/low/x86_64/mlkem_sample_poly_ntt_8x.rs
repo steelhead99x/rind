@@ -4,9 +4,9 @@
 //! ML-KEM's matrix sampling, eight polynomials at a time, over the eight-way
 //! Keccak-f.
 //
-// The loops count indices, and only `load`, `store`, and `store_low` touch a
-// pointer, since `proofs/` proves Aeneas's translation, which takes no
-// iterator adapter, closure, or raw pointer.
+// The loops count indices, and only `load` and `store_low` touch a pointer,
+// since `proofs/` proves Aeneas's translation, which takes no iterator adapter,
+// closure, or raw pointer.
 #![allow(
     clippy::needless_range_loop,
     clippy::manual_map,
@@ -16,7 +16,8 @@
 use core::arch::x86_64::*;
 
 use super::cpu::HaveAvx512ForMlKem;
-use super::sha3_keccak8_f1600::{RC, keccak8_f1600};
+use super::sha3_keccak_lanes::{CONSTANTS, permute8};
+use super::sha3_keccak8_f1600::Lanes;
 use crate::low::generic::mlkem::MlkemPoly;
 
 /// What the eight-way sampler leaves its caller: how many coefficients of
@@ -56,9 +57,9 @@ fn sample_poly_ntt_8x_avx512(
 ) -> Tails {
     // Each input is one block of SHAKE128 once padded: its five words, then
     // the padding's last bit, the top of the rate's last word.
-    let mut states = [_mm512_setzero_si512(); 25];
+    let mut states = Lanes([[0; 8]; 25]);
     for lane in 0..5 {
-        states[lane] = _mm512_setr_epi64(
+        states.0[lane] = [
             word(&inputs[0], lane),
             word(&inputs[1], lane),
             word(&inputs[2], lane),
@@ -67,20 +68,20 @@ fn sample_poly_ntt_8x_avx512(
             word(&inputs[5], lane),
             word(&inputs[6], lane),
             word(&inputs[7], lane),
-        );
+        ];
     }
-    states[RATE_WORDS - 1] = _mm512_set1_epi64(i64::MIN);
+    states.0[RATE_WORDS - 1] = [1 << 63; 8];
 
     // Like the generic version, we generate three squeezes of data to
     // sample coefficients from.  This gives up to 336 candidates for 256 output
     // coefficients.
     let mut used = [0; 8];
-    keccak8_f1600(&mut states, &RC);
-    squeeze_rate_and_reject(&states, outputs, &mut used);
-    keccak8_f1600(&mut states, &RC);
-    squeeze_rate_and_reject(&states, outputs, &mut used);
-    keccak8_f1600(&mut states, &RC);
-    squeeze_rate_and_reject(&states, outputs, &mut used);
+    permute8(&mut states.0, &CONSTANTS);
+    squeeze_rate_and_reject(&states.0, outputs, &mut used);
+    permute8(&mut states.0, &CONSTANTS);
+    squeeze_rate_and_reject(&states.0, outputs, &mut used);
+    permute8(&mut states.0, &CONSTANTS);
+    squeeze_rate_and_reject(&states.0, outputs, &mut used);
 
     let mut tails = Tails {
         used,
@@ -88,7 +89,7 @@ fn sample_poly_ntt_8x_avx512(
     };
     for i in 0..8 {
         if used[i] < 256 {
-            tails.states[i] = extract_state(&states, i);
+            tails.states[i] = extract_state(&states.0, i);
         }
     }
     tails
@@ -101,8 +102,8 @@ fn sample_poly_ntt_8x_avx512(
     clippy::unwrap_used,
     reason = "lane < 5, so the requested eight bytes fit the 40-byte input"
 )]
-fn word(input: &[u8; 40], lane: usize) -> i64 {
-    u64::from_le_bytes(input[lane * 8..lane * 8 + 8].try_into().unwrap()) as i64
+fn word(input: &[u8; 40], lane: usize) -> u64 {
+    u64::from_le_bytes(input[lane * 8..lane * 8 + 8].try_into().unwrap())
 }
 
 /// Extract a single keccak state from the 8-way `states`, where `index` is in `0..8`.
@@ -113,11 +114,10 @@ fn word(input: &[u8; 40], lane: usize) -> i64 {
     clippy::indexing_slicing,
     reason = "lane < 25 = states.len(), and callers pass index < 8 = words.len()"
 )]
-#[target_feature(enable = "avx512f")]
-fn extract_state(states: &[__m512i; 25], index: usize) -> [u64; 25] {
+fn extract_state(states: &[[u64; 8]; 25], index: usize) -> [u64; 25] {
     let mut r = [0u64; 25];
     for lane in 0..25 {
-        r[lane] = store(states[lane])[index];
+        r[lane] = states[lane][index];
     }
     r
 }
@@ -134,15 +134,10 @@ fn extract_state(states: &[__m512i; 25], index: usize) -> [u64; 25] {
 )]
 #[target_feature(enable = "avx512f,avx512bw,avx512vbmi,avx512vbmi2,popcnt")]
 fn squeeze_rate_and_reject(
-    state: &[__m512i; 25],
+    state: &[[u64; 8]; 25],
     output: &mut [MlkemPoly; 8],
     used: &mut [usize; 8],
 ) {
-    let mut rate = [[0u64; 8]; RATE_WORDS];
-    for lane in 0..RATE_WORDS {
-        rate[lane] = store(state[lane]);
-    }
-
     let spread = load(&SPREAD);
 
     let q = _mm512_set1_epi16(Q as i16);
@@ -159,7 +154,7 @@ fn squeeze_rate_and_reject(
         // so it is simplest to linearise them first.  The trailing padding means a
         // 64-byte load from anywhere within the rate stays in bounds.
         for lane in 0..RATE_WORDS {
-            bytes[lane * 8..lane * 8 + 8].copy_from_slice(&rate[lane][i].to_le_bytes());
+            bytes[lane * 8..lane * 8 + 8].copy_from_slice(&state[lane][i].to_le_bytes());
         }
 
         for group in 0..GROUPS {
@@ -197,22 +192,12 @@ fn squeeze_rate_and_reject(
 /// The 64 bytes at `bytes`, byte 0 lowest.
 //
 // A load through a pointer, which `proofs/` models by hand, as it does
-// `store` and `store_low`.
+// `store_low`.
 #[inline]
 #[target_feature(enable = "avx512f")]
 fn load(bytes: &[u8; 64]) -> __m512i {
     // SAFETY: `bytes` is 64 bytes, exactly the width of one `__m512i`.
     unsafe { _mm512_loadu_si512(bytes.as_ptr().cast()) }
-}
-
-/// `v`'s eight 64-bit elements, element 0 first.
-#[inline]
-#[target_feature(enable = "avx512f")]
-fn store(v: __m512i) -> [u64; 8] {
-    let mut r = [0u64; 8];
-    // SAFETY: `r` is 8 * 8 = 64 bytes, exactly the width of one `__m512i`.
-    unsafe { _mm512_storeu_si512(r.as_mut_ptr().cast(), v) };
-    r
 }
 
 /// Sets `out` to `v`'s first 16-bit elements, as many as `out` holds, up to 32.

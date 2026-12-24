@@ -1,166 +1,69 @@
 module
-public import Rind.X86_64.Kraken.Routine
+public import Rind.X86_64.Kraken.Grounded
 public import Rind.X86_64.CompareAsm
 
-/-! Whole inline blocks, at offsets relative to the start of their text.
-The byte loop emits a shared CMP and JE rather than a separate JNE at its
-tail. The first branch is unchanged. Each subsequent decision is negated. -/
+/-! The two constant-time comparisons, in the linked text. The byte loop's
+text tests once, at its head, so its JE decides the complement of the JNE the
+source ends each pass with. -/
+
 @[expose] public section
-namespace Rind.X86_64.Ground.Comparison
-open rind.x86_64.compare
+namespace Rind.X86_64.Ground
+open rind.x86_64
 
-def fixed : Program :=
-  [.instr (alu .xor .W64 .rax (.reg .rdx)), .instr (alu .xor .W64 .rcx (.reg .r8)),
-    .instr (alu .or .W64 .rax (.reg .rcx))]
+private theorem kept {s t : State} {rs U} (h : compare.CompareFrame (fed s U) t rs) :
+    compare.CompareFrame s (fed t s.vg.unknowns) rs :=
+  { h with others := congrArg (fun (a, b, c, d, e, f, _, g) => (a, b, c, d, e, f, s.vg.unknowns, g)) h.others }
 
-instance : Kraken.WellFormedLayout fixed where
-  start := 0
-  instrSize _ := 3
-  instrSize_pos _ := by decide
-  no_overflow := by decide
-  unique_labels := by decide
+theorem ct_compare_16 :
+    Grounded {} Compare.fixed compare.FixedPre compare.FixedPost :=
+  grounded (by decide +kernel) rfl ⟨fun _ h => { h with }, fun _ h => { h with frame := kept h.frame }⟩
+    (start := compare.witness) ⟨⟨⟩, by decide +kernel⟩ (leaf rfl)
+    compare.ct_compare_16_correct.1
 
-theorem fixedPath {s t : State} {base : DataMem} (e : VG.Exec isa Compare.fixed s [] t) :
-    Path base fixed 0 s [] 9 t := by
-  cases e with
-  | block step =>
-    apply (Block.path (prog := fixed) (start := 0) (stop := 9) (base := base) _ step)
-    exact .cons (n := 0) rfl rfl (.cons (n := 1) rfl rfl (.cons (n := 2) rfl rfl .nil))
+theorem ct_compare_bytes : Grounded {} Compare.bytes compare.Pre compare.Post :=
+  grounded (by decide +kernel) rfl ⟨fun _ h => { h with }, fun _ h => { h with frame := kept h.frame }⟩
+    (start := compare.witness) ⟨⟨⟨rfl, rfl⟩, rfl⟩, by decide +kernel⟩ (leaf rfl) compare.ct_compare_bytes_correct.1
 
-theorem fixedCorrect {s : State} {k : MachineData} (h : Matches s.vg k) :
-    Eventually (step1 fixed.toExecutable)
-      (fun out => out.pc = 9 ∧ (out.data.regs.get64 .rax = 0 ↔
-        k.regs.get64 .rax = k.regs.get64 .rdx ∧ k.regs.get64 .rcx = k.regs.get64 .r8)) ⟨k, 0⟩ := by
-  obtain ⟨t, e, post⟩ := fixed_run s
-  apply eventually_weaken _ _ _ _ _ ((fixedPath (base := k.dmem) e).functional (fun _ => id) h)
-  rintro out ⟨pc, _, _, result⟩
+/-- RAX is zero exactly when the machine's two pairs of registers were equal. -/
+theorem ct_compare_16_rax (S : Site {} (library Compare.fixed) (text Compare.fixed)) {s : State} {k : MachineData}
+    (h : Enters S Compare.fixed s k) :
+    Eventually (step1 S.program.toExecutable)
+      (fun out => out.pc = S.stop ∧ (out.data.regs.get64 .rax = 0 ↔
+        k.regs.get64 .rax = k.regs.get64 .rdx ∧ k.regs.get64 .rcx = k.regs.get64 .r8)) ⟨k, S.start⟩ := by
+  apply eventually_weaken _ _ _ _ _ (ct_compare_16.correct S h ⟨⟩)
+  rintro out ⟨t, post, pc, _, _, result⟩
   refine ⟨pc, ?_⟩
   rw [show out.data.regs.get64 .rax = t.vg.gpr .rax from result.gpr .rax,
-    show k.regs.get64 .rax = s.vg.gpr .rax from h.gpr .rax,
-    show k.regs.get64 .rdx = s.vg.gpr .rdx from h.gpr .rdx,
-    show k.regs.get64 .rcx = s.vg.gpr .rcx from h.gpr .rcx,
-    show k.regs.get64 .r8 = s.vg.gpr .r8 from h.gpr .r8]
+    show k.regs.get64 .rax = s.vg.gpr .rax from h.same.gpr .rax,
+    show k.regs.get64 .rdx = s.vg.gpr .rdx from h.same.gpr .rdx,
+    show k.regs.get64 .rcx = s.vg.gpr .rcx from h.same.gpr .rcx,
+    show k.regs.get64 .r8 = s.vg.gpr .r8 from h.same.gpr .r8]
   rw [BitVec.toNat_eq, BitVec.toNat_eq (x := s.vg.gpr .rax), BitVec.toNat_eq (x := s.vg.gpr .rcx)]
   exact post.equal
 
-def bytes : Program :=
-  [.instr (alu .cmp .W64 .rdx (.imm 0)), .instr (.regular .W64 .W64 (.jcc .z "exit")),
-   .instr (.regular .W64 .W32 (.movzx (.reg (g .rcx .W32))
-      (.mem (w := .W8) (address {base := .rdi} .W8)))),
-   .instr (.regular .W64 .W32 (.movzx (.reg (g .r8 .W32))
-      (.mem (w := .W8) (address {base := .rsi} .W8)))),
-   .instr (alu .xor .W32 .rcx (.reg .r8)), .instr (alu .or .W32 .rax (.reg .rcx)),
-   .instr (alu .add .W64 .rdi (.imm 1)), .instr (alu .add .W64 .rsi (.imm 1)),
-   .instr (alu .sub .W64 .rdx (.imm 1)), .instr (.regular .W64 .W64 (.jmp (.rel (.int64 (-32))))),
-   .label "exit"]
-
-instance : Kraken.WellFormedLayout bytes where
-  start := 0
-  instrSize n := match n with
-    | 1 | 5 | 9 => 2
-    | 2 | 4 => 3
-    | _ => 4
-  instrSize_pos n := by split <;> decide
-  no_overflow := by decide
-  unique_labels := by decide
-
-theorem exitTest : Test bytes (.vg .e) 4 32 6 :=
-  ⟨1, .z, "exit", rfl, rfl, Kraken.label?_eq_some_addrOf (p := bytes) (k := 10) rfl, rfl, rfl⟩
-
-def cmp : VG.Prog isa := .block [.vg (.alu .cmp .rdx (.imm 0))]
-
-def invert : VG.Leak → VG.Leak
-  | .branch b => .branch (!b)
-  | .addr a => .addr a
-
-theorem blockTrace {items : List Instr} {s t : State} {l}
-    (e : VG.execBlock isa items s = some (t, l)) : l.map invert = l := by
-  induction items generalizing s l with
-  | nil => cases e; rfl
-  | cons i items ih =>
-    rw [VG.execBlock] at e
-    split at e <;> try contradiction
-    obtain ⟨⟨_, _⟩, rest, eq⟩ := Option.map_eq_some_iff.mp e
-    cases eq
-    simp [List.map_append, List.map_map, Function.comp_def, invert, ih rest]
-
-variable {s t : State} {base : DataMem} {l : List VG.Leak}
-
-theorem cmpPath (e : VG.Exec isa cmp s l t) : Path base bytes 0 s l 4 t ∧ l = [] := by
-  cases e with
-  | block step =>
-    refine ⟨(Block.path (prog := bytes) (start := 0) (stop := 4) (base := base)
-      (.cons (n := 0) rfl rfl .nil) step), ?_⟩
-    rw [VG.execBlock] at step
-    split at step <;> cases step
-    rfl
-
-theorem bodyPath (e : VG.Exec isa (.seq Compare.step cmp) s l t) :
-    Path base bytes 6 s (l.map invert) 4 t := by
-  let _ := bytes.toExecutable.labels
-  cases e with
-  | @seq _ _ _ middle _ _ _ body test =>
-    obtain ⟨last, rfl⟩ := cmpPath (base := base) test
-    cases body with
-    | block step =>
-      rw [List.append_nil, blockTrace step]
-      have first := (Block.path (prog := bytes) (start := 6) (stop := 30) (base := base)
-        (.cons (n := 2) rfl rfl (.cons (n := 3) rfl rfl (.cons (n := 4) rfl rfl
-          (.cons (n := 5) rfl rfl (.cons (n := 6) rfl rfl (.cons (n := 7) rfl rfl
-            (.cons (n := 8) rfl rfl .nil))))))) step)
-      have back : Path base bytes 30 middle [] 0 middle :=
-        .one (n := 9) rfl (.jump _ (-32))
-      simpa only [List.append_nil] using first.seq (back.seq last)
-
-theorem reverseTest {b} (test : isa.eval (.vg .ne) s = some b) :
-    eval (.vg .e) s.vg = some (!b) := by
-  change s.vg.zf.map (!·) = some b at test
-  obtain ⟨bit, h, rfl⟩ := Option.map_eq_some_iff.mp test
-  rw [Bool.not_not]; exact h
-
-theorem loopPath (e : VG.Exec isa (.loop (.seq Compare.step cmp) (.vg .ne)) s l t) :
-    Path base bytes 6 s (l.map invert) 32 t := by
-  generalize hn : l.length = n
-  induction n using Nat.strong_induction_on generalizing s l with
-  | ind n ih =>
-  cases e with
-  | loopExit body test =>
-    rw [List.map_append]
-    exact .seq (bodyPath body) (exitTest.path (reverseTest test))
-  | loopNext body test more =>
-    rw [List.map_append]
-    exact .seq (bodyPath body) (.seq (exitTest.path (reverseTest test)) (ih _ (by simp at hn; omega) more rfl))
-
-def emitted : List VG.Leak → List VG.Leak
-  | [] => []
-  | head :: tail => head :: tail.map invert
-
-theorem bytesPath (e : VG.Exec isa Compare.bytes s l t) :
-    Path base bytes 0 s (emitted l) 32 t := by
-  cases e with
-  | seq initial branch =>
-    obtain ⟨first, rfl⟩ := cmpPath (base := base) initial
-    cases branch with
-    | iteT test empty =>
-      cases empty with
-      | block step =>
-        cases step
-        exact first.seq (exitTest.path (bit := true) test)
-    | iteF test loop =>
-      exact first.seq ((exitTest.path (bit := false) test).seq (loopPath loop))
-
-theorem bytesCorrect {k : MachineData} (h : Matches s.vg k) (pre : Pre s) :
-    Eventually (step1 bytes.toExecutable)
-      (fun out => out.pc = 32 ∧ ((out.data.regs.get64 .rax).toNat % 256 = 0 ↔
-        prefixAt s .rdi (count s) = prefixAt s .rsi (count s))) ⟨k, 0⟩ := by
-  obtain ⟨_, _, e, post⟩ := ct_compare_bytes_correct.1 s pre
-  apply eventually_weaken _ _ _ _ _ ((bytesPath (base := k.dmem) e).functional (fun _ => id) h)
-  rintro out ⟨pc, _, _, result⟩
+/-- AL is zero exactly when the two buffers were equal. -/
+theorem ct_compare_bytes_rax (S : Site {} (library Compare.bytes) (text Compare.bytes)) {s : State} {k : MachineData}
+    (h : Enters S Compare.bytes s k) (pre : compare.Pre s) :
+    Eventually (step1 S.program.toExecutable)
+      (fun out => out.pc = S.stop ∧ ((out.data.regs.get64 .rax).toNat % 256 = 0 ↔
+        compare.prefixAt s .rdi (compare.count s) = compare.prefixAt s .rsi (compare.count s)))
+      ⟨k, S.start⟩ := by
+  apply eventually_weaken _ _ _ _ _ (ct_compare_bytes.correct S h pre)
+  rintro out ⟨t, post, pc, _, _, result⟩
   refine ⟨pc, ?_⟩
-  rw [← show reg .rax = Reg64.rax from rfl, result.gpr]
+  rw [show out.data.regs.get64 .rax = t.vg.gpr .rax from result.gpr .rax]
   exact post.equal
 
-example : (layout Compare.fixed 0).map Prod.fst =
-    some [0x48, 0x31, 0xd0, 0x4c, 0x31, 0xc1, 0x48, 0x09, 0xc8] := by decide +kernel
+/-- info: 'Rind.X86_64.Ground.ct_compare_16_rax' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms ct_compare_16_rax
 
-end Rind.X86_64.Ground.Comparison
+/-- info: 'Rind.X86_64.Ground.ct_compare_bytes_rax' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms ct_compare_bytes_rax
+
+/-- info: 'Rind.X86_64.Ground.ct_compare_bytes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms ct_compare_bytes
+
+end Rind.X86_64.Ground

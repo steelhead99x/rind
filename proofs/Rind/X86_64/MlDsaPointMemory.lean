@@ -15,11 +15,11 @@ def qwords (n : Nat) : List (BitVec 32) :=
 def Bounded (n : Nat) (bound : Int) (x : Nat → Int) := ∀ k < 256*n, |x k| ≤ bound
 
 structure Pre (n : Nat) (s : S) : Prop where
-  rd : s.vg.rd = [src s .rsi n, src s .rdx n, table s]
+  rd : s.vg.rd = [src s .rsi n, src s .rdx n, table s n]
   wr : s.vg.wr = [out s]
   sepA : (src s .rsi n).Disjoint (out s)
   sepB : (src s .rdx n).Disjoint (out s)
-  sepQ : (table s).Disjoint (out s)
+  sepQ : (table s n).Disjoint (out s)
   alignC : (s.vg.gpr .rdi).toNat % 32 = 0
   alignA : (s.vg.gpr .rsi).toNat % 32 = 0
   alignB : (s.vg.gpr .rdx).toNat % 32 = 0

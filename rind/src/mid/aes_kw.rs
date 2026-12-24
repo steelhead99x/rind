@@ -303,20 +303,19 @@ zeroable!(unsafe impl Zeroable for AesKek);
 /// RFC 3394's wrapping of `r` in place under the initial value `a`,
 /// returning the integrity value.
 ///
-/// A stays in a register and each block is built afresh: copying it through
+/// A is passed by value and each block is built afresh: copying it through
 /// one buffer the cipher returns into put store-to-load round trips on the
 /// serial chain, a few nanoseconds a block.
 #[expect(
     clippy::arithmetic_side_effects,
     reason = "r is under 2^61 blocks, so j * n < 6 * 2^61 fits in u64"
 )]
-fn wrap_blocks(aes: &AesKey, a: [u8; 8], r: &mut [[u8; 8]]) -> [u8; 8] {
+fn wrap_blocks(aes: &AesKey, mut a: [u8; 8], r: &mut [[u8; 8]]) -> [u8; 8] {
     let n = r.len() as u64;
-    let mut a = u64::from_ne_bytes(a);
     for j in 0..6 {
         a = wrap_pass(aes, a, j * n, r);
     }
-    a.to_ne_bytes()
+    a
 }
 
 /// One of wrapping's six passes over `r`, its steps counting from `t + 1`.
@@ -335,11 +334,11 @@ fn wrap_blocks(aes: &AesKey, a: [u8; 8], r: &mut [[u8; 8]]) -> [u8; 8] {
     clippy::unwrap_used,
     reason = "i < r.len(), t stays at most 6 * r.len() < 2^64, and a 16-byte block has 8-byte first and last chunks"
 )]
-fn wrap_pass(aes: &AesKey, mut a: u64, mut t: u64, r: &mut [[u8; 8]]) -> u64 {
+fn wrap_pass(aes: &AesKey, mut a: [u8; 8], mut t: u64, r: &mut [[u8; 8]]) -> [u8; 8] {
     for i in 0..r.len() {
         t += 1;
-        let out = aes.encrypt_block(&block(a, &r[i]));
-        a = u64::from_ne_bytes(*out.first_chunk().unwrap()) ^ t.to_be();
+        let out = aes.encrypt_block(&block(&a, &r[i]));
+        a = xor_step(out.first_chunk().unwrap(), t);
         r[i] = *out.last_chunk().unwrap();
     }
     a
@@ -351,13 +350,12 @@ fn wrap_pass(aes: &AesKey, mut a: u64, mut t: u64, r: &mut [[u8; 8]]) -> u64 {
     clippy::arithmetic_side_effects,
     reason = "j < 6 and r is under 2^61 blocks, so (6 - j) * n fits in u64"
 )]
-fn unwrap_blocks(aes: &AesDecKey, a: [u8; 8], r: &mut [[u8; 8]]) -> [u8; 8] {
+fn unwrap_blocks(aes: &AesDecKey, mut a: [u8; 8], r: &mut [[u8; 8]]) -> [u8; 8] {
     let n = r.len() as u64;
-    let mut a = u64::from_ne_bytes(a);
     for j in 0..6 {
         a = unwrap_pass(aes, a, (6 - j) * n, r);
     }
-    a.to_ne_bytes()
+    a
 }
 
 /// One of unwrapping's six passes over `r`, from its last block, its steps
@@ -369,23 +367,32 @@ fn unwrap_blocks(aes: &AesDecKey, a: [u8; 8], r: &mut [[u8; 8]]) -> [u8; 8] {
     clippy::unwrap_used,
     reason = "j < r.len(), so i = r.len() - 1 - j is a block index, t starts at (6 - j) * r.len() and falls by one per block, and a 16-byte block has 8-byte first and last chunks"
 )]
-fn unwrap_pass(aes: &AesDecKey, mut a: u64, mut t: u64, r: &mut [[u8; 8]]) -> u64 {
+fn unwrap_pass(aes: &AesDecKey, mut a: [u8; 8], mut t: u64, r: &mut [[u8; 8]]) -> [u8; 8] {
     for j in 0..r.len() {
         let i = r.len() - 1 - j;
-        let mut b = block(a ^ t.to_be(), &r[i]);
+        let mut b = block(&xor_step(&a, t), &r[i]);
         t -= 1;
         aes.decrypt_block(&mut b);
-        a = u64::from_ne_bytes(*b.first_chunk().unwrap());
+        a = *b.first_chunk().unwrap();
         r[i] = *b.last_chunk().unwrap();
     }
     a
 }
 
-/// A, in native byte order, followed by R[i].
+/// A XORed with step `t`, big-endian.
+///
+/// Explicitly big-endian, so one proof holds whichever byte order the target
+/// has. The compiler cancels A's two swaps, leaving only the step's.
 #[inline]
-fn block(a: u64, r_i: &[u8; 8]) -> [u8; 16] {
+fn xor_step(a: &[u8; 8], t: u64) -> [u8; 8] {
+    (u64::from_be_bytes(*a) ^ t).to_be_bytes()
+}
+
+/// A followed by R[i].
+#[inline]
+fn block(a: &[u8; 8], r_i: &[u8; 8]) -> [u8; 16] {
     let mut block = [0u8; 16];
-    block[..8].copy_from_slice(&a.to_ne_bytes());
+    block[..8].copy_from_slice(a);
     block[8..].copy_from_slice(r_i);
     block
 }

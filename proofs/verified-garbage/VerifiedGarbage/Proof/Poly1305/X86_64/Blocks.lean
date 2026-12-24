@@ -3,8 +3,6 @@ module
 public import VerifiedGarbage.Proof.Poly1305.X86_64.Setup
 import VerifiedGarbage.Proof.Framework.X86_64.Taint
 public import VerifiedGarbage.Spec.Poly1305.Contract
-public import VerifiedGarbage.Proof.Poly1305.Contract
-meta import VerifiedGarbage.Proof.Poly1305.Contract
 public import VerifiedGarbage.Proof.Framework.X86_64.Abi
 public import VerifiedGarbage.Proof.Poly1305.Spec
 import VerifiedGarbage.Proof.Poly1305.X86_64.Lit

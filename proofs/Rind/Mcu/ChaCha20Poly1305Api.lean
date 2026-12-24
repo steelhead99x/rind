@@ -13,6 +13,7 @@ ChaCha20 counter. AAD and message need no joint length premise.
 -/
 
 namespace rind.mcu.chacha20poly1305
+open rind.mcu.symmetric
 
 /-- An AEAD key holding ChaCha20-Poly1305 for the key bytes `key`. -/
 def ChaChaKeyHolds (key : List (BitVec 8)) (k : aead.Key) : Prop :=

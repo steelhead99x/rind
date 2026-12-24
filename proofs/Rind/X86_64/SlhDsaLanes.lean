@@ -111,6 +111,7 @@ private theorem sha512_loop_spec (h512 : RunsSha512) {X PK SK : Type} {CAP : Usi
     (hasher : mid.slhdsa.Hasher X PK SK) (B : List U8)
     (hs : Sha512Absorbed rind.spec.sha512Iv B hasher.sha512) (hB : B.length = 128)
     (n total : Usize) (hn : n.val ≤ 32) (htc : total.val ≤ CAP.val)
+    /- armv7: (ht32 : total.val < 2 ^ 32) -/
     (buffers : Std.Array (Std.Array U8 CAP) 8#usize) (lanes : Nat) (hl8 : lanes ≤ 8)
     (iter : core.ops.range.Range Usize) (out : Std.Array (Std.Array U8 32#usize) 8#usize)
     (he : iter.end.val = lanes) (hi : iter.start.val ≤ lanes)
@@ -137,7 +138,7 @@ private theorem sha512_loop_spec (h512 : RunsSha512) {X PK SK : Type} {CAP : Usi
         (by show n.val ≤ 32; omega) as ⟨s, back1, hs1, hsl, hback1⟩
       step as ⟨a1, ha1⟩
       step as ⟨s1, hs1', hsl1⟩
-      step with finish_with_spec h512 hasher.sha512 s1 as ⟨a2, ha2⟩
+      step with finish_with_spec h512 hasher.sha512 s1 /- armv7: (by rw [hsl1]; exact ht32) -/ as ⟨a2, ha2⟩
       step as ⟨s2, hs2, hsl2⟩
       step with core.slice.Slice.copy_from_slice.step_spec _ s s2 (by rw [hsl, hsl2]) as ⟨s3, hs3⟩
       subst s3
@@ -255,7 +256,7 @@ theorem sha2_lanes_spec (hg : Glue) (hb : Sha256Blocks) (h512 : RunsSha512) (h3 
     have hc : P.cat1 = false := by simp [Params.cat1]; omega
     have hlt' : P.n < len.val := by rw [← hn]; scalar_tac
     apply WP.spec_mono (sha512_loop_spec h512 hasher (seedBlock P.n 128 hasher.pk_seed)
-      (hk.sha512 hfam h24') (by simp [seedBlock]; omega) n total (by omega) htc buffers1 lanes.val h8
+      (hk.sha512 hfam h24') (by simp [seedBlock]; omega) n total (by omega) htc /- armv7: (by omega) -/ buffers1 lanes.val h8
       { start := 0#usize, «end» := lanes } out rfl (by scalar_tac) (fun j hj => by scalar_tac))
     intro r hr j hj
     rw [← hn, hr j hj, hn, hmsg _ 128 (bv_seedBlock P.n 128 hasher.pk_seed) j hj,
@@ -291,7 +292,8 @@ theorem sha2_lanes_spec (hg : Glue) (hb : Sha256Blocks) (h512 : RunsSha512) (h3 
       omega
     step with finish_x8_spec hg hb h3 (seedBlock P.n 64 hasher.pk_seed) hasher.sha256 s9 (hk.sha256 hfam)
       ⟨by omega, by omega⟩ (fun j hj => by rw [hml j (by omega), hml 0 (by omega)])
-      (by rw [hml 0 (by omega)]; simp [seedBlock]; scalar_tac) as ⟨digests, hd⟩
+      (by rw [hml 0 (by omega)]; simp [seedBlock]; scalar_tac)
+      /- armv7: (by rw [hml 0 (by omega)]; omega) -/ as ⟨digests, hd⟩
     apply WP.spec_mono (copy_loop_spec n (by omega) digests lanes.val h8
       { start := 0#usize, «end» := lanes } out rfl (by scalar_tac) (fun j hj => by scalar_tac))
     intro r hr j hj

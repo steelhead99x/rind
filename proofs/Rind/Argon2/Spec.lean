@@ -8,6 +8,11 @@ namespace Rind.Argon2
 abbrev wordBase : Nat := 2 ^ 32
 abbrev reciprocalBase : Nat := 2 ^ 64
 
+/-- RFC 9106 §3.1's lengths in bytes: a password and a salt of at most 2^32-1,
+and a tag from 4 to 2^32-1. -/
+abbrev RfcLengths (password salt tag : Nat) : Prop :=
+  password ≤ 2 ^ 32 - 1 ∧ salt ≤ 2 ^ 32 - 1 ∧ 4 ≤ tag ∧ tag ≤ 2 ^ 32 - 1
+
 /-- RFC 9106 §3.1 rounds the memory down to a multiple of four blocks per lane. -/
 def segmentLength (memory lanes : Nat) : Nat := memory / (4 * lanes)
 

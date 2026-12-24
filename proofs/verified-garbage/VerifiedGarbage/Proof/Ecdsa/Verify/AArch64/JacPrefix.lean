@@ -292,46 +292,6 @@ def CombReady (c : Cfg) (s₀ s : State) : Prop :=
     TCombFixed c.combCfg c.C (s₀.gpr .x3) size s (publicU c s₀) (s₀.syms c.tsym) c.combWords ∧
     AddReady (s₀.gpr .x3) c.combCfg.M s.mem c.combCfg.S c.padd
 
-/-- Build the bit table and recover the fixed-base comb's precondition. -/
-theorem bits_combReady (hc : CfgOk c) {s₀ s : State} {g : Reg → BitVec 64}
-    (hM : Mid c s₀ (s₀.gpr .x3) g s) (hTP : TblPre c s₀ (s₀.syms c.tsym) (s₀.gpr .x3)) :
-    WP isa (.seq (bits (c.sl U) (bitsAt c.n 0) (8 * c.n)) c.preparePadd) s (CombReady c s₀) := by
-  let base := s₀.gpr .x3
-  have h0 := hc.n0
-  have h7 := hc.n10
-  have hn := hM.scr.nowrap
-  have hp3 := hc.p_ge
-  have F := hM.fixed
-  have hmont : ∀ x, c.mont x < c.C.p := fun x => Nat.mod_lt _ (by omega_using [hp3])
-  refine WP.seq (WP.mono_syms (bits_ok hM.scr h0 (by omega_using [h7]) (sl_le c h7 (i := U) (by decide))
-    (tbl_le h7) (sl_lt4096 h0 h7 (i := U) (by decide)) (by have := bitsAt0_le c h7; omega_using [this])
-    (Or.inl (by have := sl_below_bits c (i := U) (by decide) 0 0; omega_using [this])))
-    fun s₁ ⟨b₁, k₁, O₁⟩ sy₁ => ?_)
-  have hs₁ := hM.scr.of_keepRegs k₁ (by decide)
-  have U₁ : Unch base [(bitsAt c.n 0, 64 * c.n)] s.mem s₁.mem := O₁.unch
-  have F₁ := F.unch h7 hn (fixedOk_tbl 0) U₁
-  obtain ⟨hTM, hout⟩ := tbl_of hTP hM.rd hM.unch
-  have hTM₁ : TblMem s₁ (s₀.syms c.tsym) c.combWords :=
-    TblMem.of_unch hTM (by rw [k₁.rd, k₁.wr]) U₁ (fun w hw => by
-      rw [List.mem_singleton.mp hw]; exact tbl_le h7) hout
-  refine WP.mono (preparePadd_comb_ok hc.toBaseCfgOk (k := publicU c s₀) (T := s₀.syms c.tsym) hs₁ (modP_of hc F₁.mp) ?_)
-    fun t ⟨ht, _, _, Mt, Ft, rt⟩ => ⟨ht, Mt, Ft, rt⟩
-  rw [← mid_publicU hM]
-  refine ⟨?_, ?_, ?_, F₁.zero, ?_, wordsVal_lt _ _ _ _, by rw [sy₁, hM.syms]; rfl, hTM₁, hout⟩
-  · show toM c.C.p (2 ^ (64 * c.n)) (wordsVal s₁.mem base (c.sl AP) c.n) = _
-    rw [F₁.ap]; exact toM_cmont hc _
-  · show toM c.C.p (2 ^ (64 * c.n)) (wordsVal s₁.mem base (c.sl BM) c.n) = _
-    rw [F₁.bm]; exact toM_cmont hc _
-  · intro x hx
-    simp only [combRo, List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl | rfl
-    · show wordsVal s₁.mem base (c.sl AP) c.n < _; rw [F₁.ap]; exact hmont _
-    · show wordsVal s₁.mem base (c.sl BM) c.n < _; rw [F₁.bm]; exact hmont _
-    · show wordsVal s₁.mem base (c.sl ZERO) c.n < _; rw [F₁.zero]; omega_using [hp3]
-  · intro t ht
-    show s₁.mem (off base (bitsAt c.n 0 + t)) = _
-    rw [b₁ t ht]
-
 /-- Everything up to the public comb, with an empty final block. -/
 def verifyPrefix (c : Cfg) : Prog isa :=
   .seq (.block (Impl.Ecdsa.Verify.AArch64.Cfg.args c)) <|
@@ -352,11 +312,6 @@ def verifySuffixWithWindow (c : Cfg) (window : Prog isa) : Prog isa :=
 
 def verifySuffix (c : Cfg) : Prog isa :=
   verifySuffixWithWindow c (WinCfg.window (winQ c) c.padd)
-
-theorem verifyPrefix_ok (hc : CfgOk c) {s₀ : State} (hp : VPre c s₀) :
-    WP isa (verifyPrefix c) s₀ (CombReady c s₀) := by
-  refine front_ok hc hp fun g s₁ _ hF => mid_ok hc hF fun s₂ hM => ?_
-  exact WP.seq (WP.mono (WP.seq_iff.mp (bits_combReady hc hM hp.tbl)) fun _ h => WP.seq (WP.mono h fun _ h => WP.block_nil h))
 
 /-- Splitting a full execution at the public lookup, preserving its trace. -/
 theorem verify_cutWithWindow {c : Cfg} {window : Prog isa} {s s' : State} {t : List Leak}
@@ -401,44 +356,6 @@ structure VerifyChecks (c : Cfg) (window : Prog isa := WinCfg.window (winQ c) c.
     (AArch64.Taint.Agree (Taint.ofRegs [.x0, .x1, .x2, .x3])) (verifyPrefix c)
   after : ConstantTime isa (fun _ => True)
     (AArch64.Taint.Agree (Taint.ofRegs [.x0])) (verifySuffixWithWindow c window)
-
-/-- Timing of the entire verifier, allowing exactly its public inputs to
-influence the selected addresses. -/
-theorem verify_public_ctWithWindow (window : Prog isa) (hc : CfgOk c) (hC : Law c.C)
-    (hT : CombOkW c.C Cfg.combW (Cfg.combJ c.n) c.tbl c.start)
-    (checks : VerifyChecks c window) :
-    ConstantTime isa (VPre c) (VerifyPublic c) (Impl.Ecdsa.Verify.AArch64.Cfg.verifyWithWindow c window) := by
-  intro s₁ s₂ t₁ t₂ s₁' s₂' pre₁ pre₂ ⟨pub, sym, scalar⟩ e₁ e₂
-  obtain ⟨a₁, b₁, tp₁, tc₁, ts₁, ep₁, ec₁, es₁, et₁⟩ := verify_cutWithWindow e₁
-  obtain ⟨a₂, b₂, tp₂, tc₂, ts₂, ep₂, ec₂, es₂, et₂⟩ := verify_cutWithWindow e₂
-  have ht := checks.before _ _ _ _ _ _ trivial trivial pub ep₁ ep₂
-  obtain ⟨_, _, wp₁, ready₁⟩ := verifyPrefix_ok hc pre₁
-  obtain ⟨_, _, wp₂, ready₂⟩ := verifyPrefix_ok hc pre₂
-  obtain ⟨_, rfl⟩ := Exec.det ep₁ wp₁
-  obtain ⟨_, rfl⟩ := Exec.det ep₂ wp₂
-  have base : s₁.gpr .x3 = s₂.gpr .x3 := pub.2 .x3 (by decide)
-  have sp : a₁.sp = a₂.sp := (Exec.rdwr ep₁).2.2.trans (pub.1.trans (Exec.rdwr ep₂).2.2.symm)
-  have second : Scr a₂ (s₁.gpr .x3) size ∧ ModOkA c.combCfg.M size c.C.p a₂.mem (s₁.gpr .x3) ∧
-      TCombFixed c.combCfg c.C (s₁.gpr .x3) size a₂ (publicU c s₁) (s₁.syms c.tsym) c.combWords ∧
-      AddReady (s₁.gpr .x3) c.combCfg.M a₂.mem c.combCfg.S c.padd := by
-    rw [base, scalar, sym]; exact ready₂
-  have hh := publicComb_ct (tcombLay hc.toBaseCfgOk) (combA hc.toBaseCfgOk) hC hc.am3 hc.onG (tcombVals hc.toBaseCfgOk hC hT)
-    hc.p_lt checks.comb (combAddOk hc.toBaseCfgOk) (combFar c) _ _ _ _ _ _
-    ⟨ready₁.1, second.1, sp, ready₁.2.1, second.2.1, ready₁.2.2.1, second.2.2.1, ready₁.2.2.2, second.2.2.2⟩ ec₁ ec₂
-  have wpComb := fun {s₀ a : State} (h : CombReady c s₀ a) =>
-    tcomb_ok (publicLookup := true) (tcombLay hc.toBaseCfgOk) (combA hc.toBaseCfgOk) hC hc.am3 hc.onG
-      (tcombVals hc.toBaseCfgOk hC hT) hc.p_lt h.1 h.2.1 h.2.2.1 (pa := c.padd) (combAddOk hc.toBaseCfgOk) h.2.2.2 (combFar c)
-  obtain ⟨_, _, wc₁, keep₁, _⟩ := wpComb ready₁
-  obtain ⟨_, _, wc₂, keep₂, _⟩ := wpComb ready₂
-  obtain ⟨_, rfl⟩ := Exec.det ec₁ wc₁
-  obtain ⟨_, rfl⟩ := Exec.det ec₂ wc₂
-  have ht' := checks.after _ _ _ _ _ _ trivial trivial
-    ⟨keep₁.sp.trans (sp.trans keep₂.sp.symm), fun r hr => by
-      simp only [Taint.mem_ofRegs, List.mem_singleton] at hr
-      subst hr
-      rw [keep₁.gpr _ (x0_not_tcombClob hc.n10), keep₂.gpr _ (x0_not_tcombClob hc.n10),
-        ready₁.1.x0, ready₂.1.x0, base]⟩ es₁ es₂
-  rw [et₁, et₂, ht, hh.1, ht']
 
 end VG.Proof.Ecdsa.Verify.AArch64
 

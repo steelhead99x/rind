@@ -305,9 +305,7 @@ CONTRACTS = {
         },
         "ct_binsec_mlkem768_vg_aarch64": {
             "vg_mlkem768_check_ek": CHECK_EK,
-            "vg_mlkem768_encaps_x2_sha3": ENCAPS,
             "vg_mlkem768_encaps_x2_sha3_keccak_sha3": ENCAPS,
-            "vg_mlkem768_encaps_h_x2_sha3": ENCAPS_H,
             "vg_mlkem768_encaps_h_x2_sha3_keccak_sha3": ENCAPS_H,
         },
         "ct_binsec_vg_ec": {

@@ -3,34 +3,14 @@ public import Rind.Aarch64.Sha1HwVector
 @[expose] public section
 
 /-!
-The words of aws-lc's crypto-extension SHA-1 release symbol and their Sail
-decoding, grouped as the proofs compose them. Words 2 and 3 are the ADRP and
-ADD of the round-constant table with the immediates the linker fills left
-zero, as the release object holds them. `Sha1HwCheck.lean` compares `words`
-with the symbol extracted from the AArch64 release library.
+The Sail decoding of the crypto-extension SHA-1 routine's `words`, grouped as
+the proofs compose them. Words 2 and 3 are the ADRP and ADD of the
+round-constant table with the immediates the linker fills left zero, as the
+release object holds them.
 -/
 
 namespace rind.aarch64.sha1Hw
 open ArmPilot
-
-/-- The 115 words of `sha1_block_data_order_hw`, in address order. -/
-def words : List (BitVec 32) := [
-  0xa9bf7bfd, 0x910003fd, 0x90000004, 0x91000084, 0x6e211c21, 0x4cdf7800, 0x0d408001, 0xd1004000,
-  0x4c402890, 0x4cdf2024, 0xd1000442, 0x6e200884, 0x6e2008a5, 0x4ea48614, 0x6e2008c6, 0x4ea01c16,
-  0x4ea58615, 0x6e2008e7, 0x5e280803, 0x5e140020, 0x4ea68614, 0x5e0630a4, 0x5e280802, 0x5e150060,
-  0x4ea78615, 0x5e2818e4, 0x5e0730c5, 0x5e280803, 0x5e140040, 0x4ea48614, 0x5e281885, 0x5e0430e6,
-  0x5e280802, 0x5e150060, 0x4ea58635, 0x5e2818a6, 0x5e053087, 0x5e280803, 0x5e140040, 0x4ea68634,
-  0x5e2818c7, 0x5e0630a4, 0x5e280802, 0x5e151060, 0x4ea78635, 0x5e2818e4, 0x5e0730c5, 0x5e280803,
-  0x5e141040, 0x4ea48634, 0x5e281885, 0x5e0430e6, 0x5e280802, 0x5e151060, 0x4ea58635, 0x5e2818a6,
-  0x5e053087, 0x5e280803, 0x5e141040, 0x4ea68654, 0x5e2818c7, 0x5e0630a4, 0x5e280802, 0x5e151060,
-  0x4ea78655, 0x5e2818e4, 0x5e0730c5, 0x5e280803, 0x5e142040, 0x4ea48654, 0x5e281885, 0x5e0430e6,
-  0x5e280802, 0x5e152060, 0x4ea58655, 0x5e2818a6, 0x5e053087, 0x5e280803, 0x5e142040, 0x4ea68654,
-  0x5e2818c7, 0x5e0630a4, 0x5e280802, 0x5e152060, 0x4ea78675, 0x5e2818e4, 0x5e0730c5, 0x5e280803,
-  0x5e142040, 0x4ea48674, 0x5e281885, 0x5e0430e6, 0x5e280802, 0x5e151060, 0x4ea58675, 0x5e2818a6,
-  0x5e053087, 0x5e280803, 0x5e141040, 0x4ea68674, 0x5e2818c7, 0x5e280802, 0x5e151060, 0x4ea78675,
-  0x5e280803, 0x5e141040, 0x5e280802, 0x5e151060, 0x4ea28421, 0x4eb68400, 0xb5fff362, 0x4c9f7800,
-  0x0d008001, 0xf84107fd, 0xd65f03c0
-]
 
 /-- Message words `4j` to `4j+3` cycle through v4–v7. -/
 def slot (j : Nat) : BitVec 5 := .ofNat 5 (4 + j % 4)

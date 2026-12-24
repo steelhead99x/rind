@@ -72,16 +72,18 @@ def lengths (a m : Nat) : Block :=
   core.num.U128.to_be_bytes ⟨(BitVec.ofNat 128 a <<< 67) ||| (BitVec.ofNat 128 m <<< 3)⟩
 
 /-- What the steps need of the key's two translated methods under the
-message's nonce. Every CTR call is at most one chunk. -/
-structure Correct (d : Spec) (ctr : U32 → Slice U8 → Result (Slice U8))
+message's nonce. Every CTR call is at most one chunk. Every GHASH call is under
+`cap` bytes, which leaves room for a chunk: only the AAD can be longer. -/
+structure Correct (d : Spec) (cap : Nat) (ctr : U32 → Slice U8 → Result (Slice U8))
     (ghash : Block → Slice Block → Result Block) : Prop where
+  chunk : 192 * 16 < cap
   ctr : ∀ m (c : U32) (input : Slice U8), c.val = (1 + m) % 2^32 → input.length ≤ 192 * 16 →
     ctr c input ⦃ out => Output d (16 * m) input.val out.val ⦄
   ghash : ∀ xi (blocks : Slice Block), (blocks.val.flatMap (·.val)).length ≤ Usize.max →
-    (blocks.val.flatMap (·.val)).length < 2^63 →
+    (blocks.val.flatMap (·.val)).length < cap →
     ghash xi blocks ⦃ out => poly out = hash d (poly xi) (blocks.val.flatMap (·.val)) ⦄
 
-variable {d : Spec} {s : Cursor} {c a b x y : Bytes} {off : Nat}
+variable {d : Spec} {cap : Nat} {s : Cursor} {c a b x y : Bytes} {off : Nat}
 
 theorem Output.append (hx : Output d off a x) (hy : Output d (off + a.length) b y) :
     Output d off (a ++ b) (x ++ y) := by
@@ -126,6 +128,15 @@ theorem hash_append (d : Spec) (z : P) (a b : Bytes) (ha : a.length % 16 = 0) :
 private theorem pad_one (h : a.length = 16) : padBlocks a = [blockBE a] := by
   have hr : chunksRest 16 a = [] := List.eq_nil_of_length_eq_zero (by rw [chunksRest_length, h])
   rw [padBlocks, chunksOf_16 _ h, ite_eq_left hr, List.append_nil, List.map_singleton]
+
+/-- Whole blocks hash as they are. -/
+theorem hash_blocks (d : Spec) (z : P) (blocks : List Block) :
+    hash d z (blocks.flatMap (·.val)) = ghashPoly d.H z (blocks.map fun b => toPoly (blockBE b.val)) := by
+  induction blocks generalizing z with
+  | nil => simp [hash_nil, ghashPoly_nil]
+  | cons b rest ih =>
+    rw [List.flatMap_cons, hash_append d z _ _ (by simp), ih, List.map_cons, ghashPoly_cons, hash,
+      pad_one b.property, List.map_singleton, ghashPoly_cons, ghashPoly_nil]
 
 private theorem pad_short (h : a.length < 16) (hne : a ≠ []) : padBlocks (pad a) = padBlocks a := by
   rw [pad_one (by simp [pad]; omega), padBlocks, chunksOf_of_lt h, chunksRest_of_lt h, ite_eq_right hne]
@@ -200,7 +211,7 @@ theorem Ready.boundary (hs : Ready d s c) (h : c.length % 16 = 0) : Boundary d s
   | part ha hp hshort => rw [List.length_append] at h; omega
 
 theorem Boundary.ctr {ctr : U32 → Slice U8 → Result (Slice U8)} {ghash}
-    (hs : Boundary d s c) (h : Correct d ctr ghash) (cu : U32) (hc : cu.val = s.counter)
+    (hs : Boundary d s c) (h : Correct d cap ctr ghash) (cu : U32) (hc : cu.val = s.counter)
     (input : Slice U8) (hl : input.length ≤ 192 * 16) :
     ctr cu input ⦃ out => Output d (16 + c.length) input.val out.val ⦄ := by
   have ha := hs.aligned

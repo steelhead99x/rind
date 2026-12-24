@@ -2,6 +2,36 @@ module
 -- SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 public import Rind.Aarch64.Argon2
 import Rind.BvAxioms
+-- `#bv_axioms` reads the Sail lift's `bv_decide` certificates in these modules.
+import all ArmPilot.Bignum
+import all ArmPilot.Branch
+import all ArmPilot.Carry
+import all ArmPilot.Copy
+import all ArmPilot.CopyWords
+import all ArmPilot.Data
+import all ArmPilot.DataWords
+import all ArmPilot.Encode
+import all ArmPilot.FallbackWords
+import all ArmPilot.Group
+import all ArmPilot.GroupWords
+import all ArmPilot.ImmediateWords
+import all ArmPilot.Lanes
+import all ArmPilot.Link
+import all ArmPilot.Masks
+import all ArmPilot.Mix
+import all ArmPilot.MixedWords
+import all ArmPilot.MontWords
+import all ArmPilot.PairWords
+import all ArmPilot.Permute
+import all ArmPilot.Rust
+import all ArmPilot.Sha
+import all ArmPilot.Shift
+import all ArmPilot.Simd
+import all ArmPilot.Symbol
+import all ArmPilot.Transfer
+import all ArmPilot.TransferWords
+import all ArmPilot.Vector
+import all ArmPilot.VectorWords
 import all Rind.Aarch64.Argon2Rounds
 import all Rind.Aarch64.Argon2Memory
 import all Rind.Aarch64.Argon2Stores
@@ -36,6 +66,11 @@ private theorem zero (a : VG.Addr) : bytes entry.vg.mem a block := by
   simp only [entry, VG.Mem.read]
   decide +kernel
 
+/-- `sail` is a conjunction, so this covers only the choice of program.
+`machine` satisfies the clauses' shared `Layout`. Nothing
+here exhibits a loaded image or a related pair of Sail machines. -/
+theorem sail : hypotheses_of% rind.aarch64.argon2.sail := ⟨false, trivial⟩
+
 theorem machine : hypotheses_of% rind.aarch64.argon2.correct := by
   refine ⟨false, block, block, none, entry, ?_, trivial⟩
   refine ⟨zero _, zero _, by simp, rfl, ?_, by decide +kernel, by decide +kernel, ?_, by decide +kernel⟩
@@ -57,6 +92,11 @@ end Rind.Argon2.Aarch64.witness
 #guard_msgs in
 #check_witness rind.aarch64.argon2.correct using Rind.Argon2.Aarch64.witness.machine
 #bv_axioms rind.aarch64.argon2.correct
+
+/-- info: Rind.Argon2.Aarch64.witness.sail witnesses rind.aarch64.argon2.sail; outside facts: [] -/
+#guard_msgs in
+#check_witness rind.aarch64.argon2.sail using Rind.Argon2.Aarch64.witness.sail
+#bv_axioms rind.aarch64.argon2.sail
 
 /-- info: Rind.Argon2.Aarch64.witness.compress witnesses Rind.Argon2.Aarch64.compress_spec; outside facts: [] -/
 #guard_msgs in

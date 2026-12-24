@@ -22,7 +22,7 @@ lengths `SealsNeon` and `OpensNeon` name, and rind's structured copy of
 aws-lc's NEON routines at the rest.
 
 The shared AAPCS64 rule binds each wrapper to the program checked against
-the emitted bytes. Lean uses `seal_correct` and `open_correct` to prove the
+the emitted bytes. Lean uses `seal_sail` and `open_sail` to prove the
 frame and read the result at the original X0 and X5. The Rust AAD bound
 and the message counter limit imply the machine length requirements.
 -/
@@ -30,7 +30,7 @@ and the message counter limit imply the machine length requirements.
 namespace rind.aarch64
 open rind.aarch64.chacha20
 
-/-- From `seal_correct`, with the wrapper ABI conditions discharged by the binding. -/
+/-- From `seal_sail`, with the wrapper ABI conditions discharged by the binding. -/
 theorem seal_aws_lc_spec (key : Std.Array U8 32#usize) (nonce : Std.Array U8 12#usize)
     (aad inout : Slice U8) (ha : aad.length < 2 ^ 63) (hl : inout.length < 2 ^ 62) :
     low.aarch64.chacha20poly1305.seal_aws_lc key nonce aad inout ⦃ r =>
@@ -39,7 +39,7 @@ theorem seal_aws_lc_spec (key : Std.Array U8 32#usize) (nonce : Std.Array U8 12#
         chacha20poly1305.seal (bvs key.val) (bvs nonce.val) (bvs aad.val) (bvs inout.val) ⦄ :=
   chacha20_poly1305_seal_spec_generated key nonce aad inout hl ha
 
-/-- From `open_correct`, with the wrapper ABI conditions discharged by the binding. -/
+/-- From `open_sail`, with the wrapper ABI conditions discharged by the binding. -/
 theorem open_aws_lc_spec (key : Std.Array U8 32#usize) (nonce : Std.Array U8 12#usize)
     (aad inout : Slice U8) (ha : aad.length < 2 ^ 63) (hl : inout.length < 2 ^ 62) :
     low.aarch64.chacha20poly1305.open_aws_lc key nonce aad inout ⦃ r =>
@@ -119,10 +119,10 @@ theorem opens_of_vg (key : Std.Array U8 32#usize) (nonce : Std.Array U8 12#usize
 
 /-- The one pass seals `len` bytes as RFC 8439 does, on every CPU. -/
 theorem seals_of_runs (runs : AeadRuns) {s : Option low.aarch64.cpu.HaveSve2} (h : RunsChaCha20Poly1305 s) (len : Nat)
-    (aad : Slice U8) (ha : aad.length < 2 ^ 63) :
+    (aad : Slice U8) :
     Seals aad len := by
   obtain ⟨he, -, hs⟩ := h
-  refine ⟨he, fun key nonce inout hlen hl => ?_⟩
+  refine ⟨he, fun ha key nonce inout hlen hl => ?_⟩
   subst hlen
   rcases s with _ | t
   · by_cases hv : SealsNeon inout.length
@@ -132,10 +132,10 @@ theorem seals_of_runs (runs : AeadRuns) {s : Option low.aarch64.cpu.HaveSve2} (h
 
 /-- The one pass opens `len` bytes as RFC 8439 does, on every CPU. -/
 theorem opens_of_runs (runs : AeadRuns) {s : Option low.aarch64.cpu.HaveSve2} (h : RunsChaCha20Poly1305 s) (len : Nat)
-    (aad : Slice U8) (ha : aad.length < 2 ^ 63) :
+    (aad : Slice U8) :
     Opens aad len := by
   obtain ⟨he, hh, hs⟩ := h
-  refine ⟨he, fun key nonce inout tag hlen hl => ?_⟩
+  refine ⟨he, fun ha key nonce inout tag hlen hl => ?_⟩
   subst hlen
   rcases s with _ | t
   · by_cases hv : OpensNeon inout.length

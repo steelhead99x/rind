@@ -45,28 +45,10 @@ theorem mem_scratchNo9 {q : Reg} (hq : q ≠ .x0) (h9 : q ≠ .x9) (hp : q ∉ p
     q ∈ scratchNo9 := by
   cases q <;> simp_all [scratchNo9, preserved]
 
-/-- The analysis ends at the depth it started from, with the registers the
-calling convention does not preserve public but `x9`, `v31` and what it
-preserves of `v8`–`v15` (their low halves), the flags public, and the result
-public above bit `r`. -/
-def doneF (r : Nat) (τ : T) : Bool :=
-  τ.2 == some 0 &&
-    scratchNo9.all (fun q => τ.1.1.1.1.1.mem q) &&
-    RTaintL.vregs.all (fun v => v == .v31 || (if preservedV.contains v then
-      τ.1.1.1.1.2.mem v || τ.1.1.2.2.mem v else RTaintL.vpub τ.1.1 v)) &&
-    τ.1.1.1.2.1 &&
-    (Nat.ble τ.1.1.1.2.2 r || Nat.ble (RTaintB.wget τ.1.2 .x0) r)
-
 theorem outside0_ghost {s₁ s₂ : State} (h : Outside 0 s₁ s₂) : Outside 0 s₁ (ghost s₁ s₂) := by
   obtain ⟨hrd, hwr, hg, hx0, hsp, hc, hn, hz, hv, hd, hvr, hm⟩ := h
   refine ⟨hrd, hwr, hg, hx0, hsp, hc, hn, hz, hv, hd, hvr, fun x hx => ?_⟩
   exact ghost_off hrd hwr x hx
-
-theorem agree_init {W : Nat} (hW : W < 2 ^ 64) {s₁ s₂ : State} (h : Outside 0 s₁ s₂)
-    (hu : s₁.unknowns = s₂.unknowns) : Agree W (RTaintB.init, some 0) s₁ s₂ :=
-  ⟨0, Or.inl rfl, ⟨RTaintL.agree_init (outside0_ghost h) hu, (fun _ h => nomatch h),
-    (fun _ h => nomatch h)⟩, Nat.zero_le _, hW,
-    fun x hx _ => h.2.2.2.2.2.2.2.2.2.2.2 x (by rw [h.1, h.2.1]; exact hx)⟩
 
 section
 variable {sig : Sig} {pre : Curry (sig.words abi.ptrBits) (Mem → Prop)} {post : sig.Post abi.ptrBits}

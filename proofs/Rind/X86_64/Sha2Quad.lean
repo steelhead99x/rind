@@ -41,10 +41,6 @@ def nextQuad (p : Path) (s : S) (j : Nat) :=
 def MaskRegs (p : Path) (s : S) : Prop :=
   p = .avx → s.vg.xmm .xmm8 = loMask ∧ s.vg.xmm .xmm9 = hiMask
 
-theorem runs_of_eq {l : List Ins} {s u : S} {t : List Leak} {P : S → Prop}
-    (h : execBlock I l s = some (u, t)) (hp : P u) : ∃ u, Runs l s u ∧ P u :=
-  ⟨u, ⟨t, h⟩, hp⟩
-
 set_option linter.unusedSimpArgs false
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000 in

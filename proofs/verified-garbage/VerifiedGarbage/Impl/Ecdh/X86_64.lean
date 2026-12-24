@@ -4,7 +4,6 @@ public import VerifiedGarbage.Impl.Ecdsa.X86_64
 public import VerifiedGarbage.Impl.Weierstrass.X86_64.WinJacA
 public import VerifiedGarbage.Impl.Weierstrass.X86_64.WinJacOdd
 public import VerifiedGarbage.Impl.Weierstrass.X86_64.WinJacOddP
-public import VerifiedGarbage.Impl.Weierstrass.X86_64.WindowJ
 
 /-!
 # ECDH on x86-64
@@ -321,12 +320,6 @@ of its own; else written out (`invWin`). -/
 def invWinProg : Prog isa :=
   if c.n = 9 ∧ c.inverse.isSome then invCallTo c (c.sl TX) else InvCfg.inv (invWin c)
 
-/-- `[d]P` into `R` by 4-bit windows with a Jacobian accumulator and an
-affine table (`d` reduced below `2^nbits` first). -/
-def mulQJ4 : Prog isa :=
-  .seq (.block (maskK c))
-    (.seq (c.winPrep (c.sl K)) (WinCfg.windowJ (c.winCfg PX PY BP) (invWinProg c)))
-
 /-- `vg_ecdh_<curve>`, with `mq` computing `[d]P` into `R` (`flat`: `check`'s). -/
 def exchangeWith (mq : Prog isa) (flat : Bool := false) : Prog isa :=
   .seq (.block (args)) <| .seq (prefixC c none) <| .seq (peerC c) <| .seq (check c flat) <|
@@ -339,10 +332,6 @@ def exchangeJO (dbl : Pt → Prog isa) : Prog isa := exchangeWith c (mulQJO c db
 /-- `vg_ecdh_<curve>` by the Jacobian window method with an affine table, for
 a curve of prime order. -/
 def exchangeJA (dbl : Pt → Prog isa) : Prog isa := exchangeWith c (mulQJA c dbl)
-
-/-- `vg_ecdh_<curve>` by 4-bit windows with a Jacobian accumulator
-(`mulQJ4`). -/
-def exchangeJ4 : Prog isa := exchangeWith c (mulQJ4 c)
 
 /-- `vg_ecdh_<curve>`. -/
 def exchange : Prog isa := exchangeWith c (mulQ c)

@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Workflow failure alerts to T3 with Discord fallback.
 # Usage:
-#   sh/alert.sh discord    Post the current workflow_run failure.
-#   sh/alert.sh timed-out  Print yes when a cancelled job of the run hit its
-#                          time limit, no when none did.
+#   sh/alert.sh discord    Post the current workflow_run failure, one alert per
+#                          failed suite of a nightly or weekly run.
+#   sh/alert.sh timed-out [JOB...]
+#                          Print yes when a cancelled job of the run, or one of
+#                          the job IDs given, hit its time limit, no when none
+#                          did.
 #   sh/alert.sh check      Check job time limits and alert.yml coverage.
 #
 # Environment (discord):
@@ -13,34 +16,76 @@
 #   RUN_REPO          Repository, since the channel is shared.
 #   RUN_NAME          Workflow name (github.event.workflow_run.name).
 #   RUN_URL           Run html_url.
-#   RUN_CONCLUSION    failure, timed_out, or cancelled.
+#   RUN_CONCLUSION    failure, timed_out, startup_failure, or cancelled.
 #   RUN_EVENT         What triggered the failed run (schedule, push, ...).
 #   RUN_REF           head_branch.
 #   RUN_TITLE         display_title, usually the commit subject.
 #   RUN_ACTOR         Triggering actor login.
-#   RUN_ID            Run id, to classify a cancellation.
-#   RUN_ATTEMPT       Run attempt, to classify a cancellation.
+#   RUN_ID            Run id, to classify a cancellation and find the suites.
+#   RUN_ATTEMPT       Run attempt, for the same.
 #   GH_TOKEN          Token with actions: read and checks: read, for the same.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 workflows=.github/workflows
 
-# jq builds the body so a commit subject with quotes or newlines can't produce
-# malformed JSON.
 discord() {
+    case ${RUN_NAME:-} in
+        nightly | weekly) suites ;;
+        *) alert "${RUN_NAME:-workflow}" "${RUN_CONCLUSION:-failed}" "${RUN_URL:-}" 120 ;;
+    esac
+}
+
+# nightly.yml and weekly.yml call a workflow per suite, whose jobs GitHub names
+# `<suite> / <job>`. Each suite that failed gets its own alert, which links the
+# job that failed first.
+suites() {
+    local failed suite conclusion url ids posted=0 status=0
+    # A deadline leaves the 5-minute job time to post.
+    if ! failed=$(timeout 60 gh api --paginate \
+        "repos/$RUN_REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+        --jq '.jobs[] | {id, conclusion, html_url, completed_at, suite: (.name | split(" / ")[0])}' | jq -rs '
+            map(select(IN(.conclusion; "failure", "timed_out", "cancelled"))) | group_by(.suite)[]
+            | map(select(.conclusion != "cancelled")) as $failed
+            | (if $failed == [] then . else $failed end | sort_by(.completed_at)) as $jobs
+            | [$jobs[0].suite, $jobs[0].conclusion, $jobs[0].html_url, ($jobs | map(.id) | join(" "))] | @tsv'); then
+        alert "$RUN_NAME (could not list its suites)" "${RUN_CONCLUSION:-failed}" "${RUN_URL:-}" 60
+        return
+    fi
+    # One suite's failed delivery must not drop the next one's.
+    while IFS=$'\t' read -r suite conclusion url ids; do
+        [[ -n $suite ]] || continue
+        posted=1
+        # shellcheck disable=SC2086 # Job IDs, one argument each.
+        (alert "$RUN_NAME / $suite" "$conclusion" "$url" 15 $ids) || status=1
+    done <<<"$failed"
+    # A run that failed before any job started, such as one whose caller grants
+    # a suite too little, names no suite.
+    if ((posted == 0)) && [[ ${RUN_CONCLUSION:-} != cancelled ]]; then
+        alert "$RUN_NAME" "${RUN_CONCLUSION:-failed}" "${RUN_URL:-}" 60
+    fi
+    return "$status"
+}
+
+# Post one alert: alert WORKFLOW CONCLUSION URL SECONDS [JOB...]. SECONDS bounds
+# telling whether the cancelled JOBs, or the run's, hit their time limit. jq
+# builds the body so a commit subject with quotes or newlines can't produce
+# malformed JSON.
+alert() {
+    local workflow=$1 conclusion=$2 link=$3 seconds=$4 verdict
+    shift 4
+    local title="${RUN_REPO:-rind} $workflow $conclusion"
     # A job past its time limit ends cancelled, not timed_out, and so does a
-    # run that a hand cancel, a newer run in its concurrency group, or a
-    # pending Release behind another stops. Only the first is an alert. A
-    # cancellation that can't be classified still posts: nothing watches
-    # Alert, so dropping it would hide the hang it may be.
-    local title="${RUN_REPO:-rind} ${RUN_NAME:-workflow} ${RUN_CONCLUSION:-failed}" verdict
-    if [[ ${RUN_CONCLUSION:-} == cancelled ]]; then
-        # A deadline leaves the 5-minute job time to post.
-        if ! verdict=$(timeout 120 sh/alert.sh timed-out); then
+    # run that a hand cancel, a newer run in its concurrency group, a pending
+    # Release behind another, or a nightly batch with nothing to do stops. Only
+    # the first is an alert. A cancellation that can't be classified still
+    # posts: nothing watches Alert, so dropping it would hide the hang it may
+    # be.
+    if [[ $conclusion == cancelled ]]; then
+        if ! verdict=$(timeout "$seconds" sh/alert.sh timed-out "$@"); then
             title+=", could not tell whether it hit a time limit"
         elif [[ $verdict == no ]]; then
-            echo "not posting: no cancelled job of the run hit its time limit"
+            echo "not posting: no cancelled job of $workflow hit its time limit"
             return 0
         else
             title+=" at its time limit"
@@ -52,10 +97,10 @@ discord() {
         local t3_payload response body status reason
         t3_payload=$(jq -cn \
             --arg repo "${RUN_REPO:-kixel-ai/rind}" \
-            --arg workflow "${RUN_NAME:-workflow}" \
-            --arg conclusion "${RUN_CONCLUSION:-failed}" \
+            --arg workflow "$workflow" \
+            --arg conclusion "$conclusion" \
             --arg title "$title" \
-            --arg url "${RUN_URL:-}" \
+            --arg url "$link" \
             --arg body "${RUN_TITLE:-}" \
             --arg ref "${RUN_REF:-unknown}" \
             --arg event "${RUN_EVENT:-unknown}" \
@@ -113,7 +158,7 @@ discord() {
     local payload
     payload=$(jq -n \
         --arg title "$title" \
-        --arg url "${RUN_URL:-}" \
+        --arg url "$link" \
         --arg desc "${RUN_TITLE:-}" \
         --arg ref "${RUN_REF:-unknown}" \
         --arg event "${RUN_EVENT:-unknown}" \
@@ -146,9 +191,9 @@ discord() {
 # exceeded the maximum execution time of 360 minutes." for the hosted limit.
 timed_out() {
     : "${RUN_REPO:?}" "${RUN_ID:?}" "${RUN_ATTEMPT:?}" "${GH_TOKEN:?}"
-    local jobs id hits
+    local jobs=$* id hits
     # Assignments, not pipes or conditions, so errexit fails on a bad request.
-    jobs=$(gh api --paginate "repos/$RUN_REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+    [[ -n $jobs ]] || jobs=$(gh api --paginate "repos/$RUN_REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
         --jq '.jobs[] | select(.conclusion == "cancelled") | .id')
     for id in $jobs; do
         hits=$(gh api --paginate "repos/$RUN_REPO/check-runs/$id/annotations?per_page=100" \
@@ -220,7 +265,7 @@ check() {
 
 case "${1:-}" in
     discord) discord ;;
-    timed-out) timed_out ;;
+    timed-out) timed_out "${@:2}" ;;
     check) check ;;
     *)
         echo "usage: sh/alert.sh discord|timed-out|check" >&2

@@ -124,41 +124,17 @@ private theorem Cursor.key (c : Cursor p d s i t) (h : CbcPre p count s)
 
 /-! Each loop checks its count before entering and ends with ADD, SUBS, B.NE. -/
 
-private theorem advance (t : S) (r : Reg) (hr : r ≠ .x2) (stride : Nat) (hs : stride ≤ 8) :
-    ∃ u, Runs [.vg (.addImm .x .x2 .x2 (16 * stride)), .subsImm r r 1] t u ∧
-      u.vg.gpr .x2 = t.vg.gpr .x2 + BitVec.ofNat 64 (16 * stride) ∧
-      u.vg.gpr r = t.vg.gpr r - 1 ∧
-      I.eval (.flags .ne) u = some (!decide (u.vg.gpr r = 0)) ∧ Keeps t u [] [.x2, r] := by
-  have sub (a : Addr) : adcV a (~~~1#64) true = a - 1 := by
-    change a + 18446744073709551614#64 + 1#64 = _
-    bv_omega
-  apply runOf
-  · rw [execBlock_acc]
-    a64_run [show 16 * stride < 4096 by omega, hr]
-    rfl
-  · refine ⟨by simp [Ne.symm hr], by simp only [gpr_addWithCarry, ↓reduceIte, sub], ?_, ⟨⟨?_, fun _ _ => rfl, rfl, rfl, rfl⟩, rfl⟩⟩
-    · simp only [gpr_addWithCarry, ↓reduceIte]; rfl
-    · intro x hx; simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hx; simp [hx]
-
 private theorem loop (r : Reg) (body : List Ins) (Q : Nat → S → Prop) (m : Nat)
     (init : Q 0 t) (x : (t.vg.gpr r).toNat = m)
     (step : ∀ j v, Q j v → j < m → ∃ w, Runs body v w ∧ Q (j+1) w ∧
       w.vg.gpr r = v.vg.gpr r - 1 ∧ I.eval (.flags .ne) w = some (!decide (w.vg.gpr r = 0))) :
     ∃ u tr, Exec I (.ite (.vg (.zero .x r)) (.block []) (.loop (.block body) (.flags .ne)))
       t tr u ∧ Q m u := by
-  have test : I.eval (.vg (.zero .x r)) t = some (t.vg.gpr r == 0) := rfl
   by_cases hm : m = 0
   · rw [hm]
-    exact ⟨t, _, Exec.iteT (by rw [test]; simp; bv_omega) (Exec.block rfl), init⟩
-  obtain ⟨u, _, e, q, _⟩ := loop_run (body := .block body) (cnd := .flags .ne)
-    (fun j v => Q j v ∧ (v.vg.gpr r).toNat = m - j) m (by
-      intro j v ⟨q, cnt⟩ hj
-      obtain ⟨w, ⟨_, run⟩, q', sub, flag⟩ := step j v q hj
-      refine ⟨w, _, Exec.block run, ?_, q', by rw [sub]; bv_omega⟩
-      rw [flag, sub]; congr 1
-      by_cases h : j + 1 < m <;> simp [h] <;> bv_omega)
-    (m-1) 0 t ⟨init, by simpa using x⟩ (by omega)
-  exact ⟨u, _, Exec.iteF (by rw [test]; simp; bv_omega) e, q⟩
+    exact ⟨t, _, Exec.iteT (by rw [eval_cbz x, decide_eq_true hm]) (Exec.block rfl), init⟩
+  obtain ⟨u, _, e, q⟩ := count_down r body Q (by omega) init x step
+  exact ⟨u, _, Exec.iteF (by rw [eval_cbz x, decide_eq_false hm]) e, q⟩
 
 
 private theorem finish {stride : Nat} {r : Reg} {body : List Ins}
@@ -170,7 +146,7 @@ private theorem finish {stride : Nat} {r : Reg} {body : List Ins}
       Cursor p d s (i+stride) w ∧ w.vg.gpr r = t.vg.gpr r - 1 ∧
       I.eval (.flags .ne) w = some (!decide (w.vg.gpr r = 0)) ∧
       ∀ x, x ≠ .x2 → x ≠ r → w.vg.gpr x = t.vg.gpr x := by
-  obtain ⟨w, a, ptr, cnt, flag, k⟩ := advance u r (by rintro rfl; contradiction) stride hs
+  obtain ⟨w, a, ptr, cnt, flag, k⟩ := advance u r (by rintro rfl; contradiction) (16 * stride) (by omega)
   have v : w.vg.v = u.vg.v := funext fun x => k.frame.v x (by simp)
   refine ⟨w, run.append a, ⟨⟨k.2.trans mem, c.frame.trans ((f.mono (by simp) (by simp)).trans
     (k.frame.mono (by simp) (by simp at hr ⊢; exact Or.inr hr)))⟩, ?_, ?_⟩, ?_, flag, fun x hx hx' => ?_⟩

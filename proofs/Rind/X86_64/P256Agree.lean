@@ -37,7 +37,7 @@ def P256Checks : Prop :=
 
 /-- rind's calls into VG's P-256 routines compute rind's spec, as
 `vg_diffie_hellman_spec`, `vg_public_key_spec` and `vg_verify_spec` state.
-`Rind.Aarch64.VgCurveAudit` proves this from VG's checked executions. -/
+`Rind.Aarch64.VgCurveAudit` proves this from VG's proofs, carried to Arm's Sail model. -/
 structure RunsP256Vg : Prop where
   ecdh (h : Runs) (vg : low.x86_64.p256_vg.P256) (k : mid.p256.PrivateKey) (peer : mid.p256.PublicKey)
       (P : P256Point) (hk : wordsNat k.scalar.val < n256) (hP : p256OnCurve P)

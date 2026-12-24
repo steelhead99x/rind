@@ -48,12 +48,12 @@ struct Ops {
 struct DhKem {
     agreement: &'static agreement::Algorithm,
     kdf: &'static hkdf::Algorithm,
-    /// Npk and Nenc: an uncompressed point, or X25519's 32 bytes or X448's 56.
+    /// Npk and Nenc: an uncompressed point, or X25519's 32 bytes.
     public_len: usize,
     /// Nsk: a serialized private key.
     scalar_len: usize,
     /// How `DeriveKeyPair` makes a key from its pseudorandom key: X25519
-    /// and X448 take any bytes, and a NIST curve rejection-samples candidates with
+    /// takes any bytes, and a NIST curve rejection-samples candidates with
     /// their first byte masked by this.
     candidate_mask: Option<u8>,
 }
@@ -182,19 +182,6 @@ pub static DHKEM_X25519_HKDF_SHA256: Kem = dhkem!(
         kdf: &hkdf::HKDF_SHA256,
         public_len: 32,
         scalar_len: 32,
-        candidate_mask: None,
-    }
-);
-
-/// DHKEM(X448, HKDF-SHA512).
-pub static DHKEM_X448_HKDF_SHA512: Kem = dhkem!(
-    0x0021,
-    "DHKEM(X448, HKDF-SHA512)",
-    DhKem {
-        agreement: &agreement::X448,
-        kdf: &hkdf::HKDF_SHA512,
-        public_len: 56,
-        scalar_len: 56,
         candidate_mask: None,
     }
 );
@@ -596,7 +583,7 @@ impl PrivateKey {
     }
 
     /// Loads a key for `kem` from its serialization (RFC 9180 section
-    /// 7.1.2, and draft-ietf-hpke-pq's): X25519's 32 bytes or X448's 56, any value; a
+    /// 7.1.2, and draft-ietf-hpke-pq's): X25519's 32 bytes, any value; a
     /// NIST curve's big-endian scalar, exactly the curve's length and refused
     /// unless it is from 1 to n - 1; ML-KEM's 64-byte seed, `d || z`; or
     /// MLKEM768-X25519's 32-byte seed.
@@ -607,7 +594,7 @@ impl PrivateKey {
 
     /// Serializes the key as [`Self::from_bytes`] loads it.
     ///
-    /// An X25519 or X448 key's bytes are those it was loaded or derived from,
+    /// An X25519 key's bytes are those it was loaded or derived from,
     /// unclamped, as RFC 9180's test vectors, its erratum 7121, and its
     /// revision serialize them.
     pub fn to_bytes(&self) -> PrivateKeyBytes {
@@ -769,7 +756,7 @@ impl Encap {
 
 impl PublicKey {
     /// Parses a public key for `kem` from its serialization (RFC 9180
-    /// section 7.1.1, and draft-ietf-hpke-pq's): X25519's 32 bytes or X448's 56, any
+    /// section 7.1.1, and draft-ietf-hpke-pq's): X25519's 32 bytes, any
     /// value; a NIST curve's uncompressed point, refused off the curve; or a
     /// post-quantum encapsulation key, refused unless its ML-KEM key passes
     /// FIPS 203's modulus check.
@@ -900,7 +887,7 @@ impl Sender {
     /// from it for `suite` and `info`, as RFC 9180's `SetupBaseS` does.
     ///
     /// Returns the encapsulated key the recipient needs. Fails with
-    /// [`Error::KeyRejected`] when X25519 or X448 agreement with `public_key` gives
+    /// [`Error::KeyRejected`] when X25519 agreement with `public_key` gives
     /// all zeroes, as it does for a small-order point.
     pub fn new(
         suite: Suite,
@@ -983,7 +970,7 @@ impl Recipient {
     /// from it for `suite` and `info`, as RFC 9180's `SetupBaseR` does.
     ///
     /// For a DHKEM, fails with [`Error::KeyRejected`] when `enc` is not a
-    /// public key of the key's KEM, or X25519 or X448 agreement with it gives all
+    /// public key of the key's KEM, or X25519 agreement with it gives all
     /// zeroes. Beside what [`PublicKey::new`] parses, `enc` may be a
     /// compressed or hybrid NIST point, as aws-lc-rs takes one, which the key
     /// schedule hashes as sent. For a post-quantum KEM, `enc` is a ciphertext,
@@ -1451,9 +1438,8 @@ mod tests {
     use super::*;
     use crate::test::Expected;
 
-    const KEMS: [&Kem; 9] = [
+    const KEMS: [&Kem; 8] = [
         &DHKEM_X25519_HKDF_SHA256,
-        &DHKEM_X448_HKDF_SHA512,
         &DHKEM_P256_HKDF_SHA256,
         &DHKEM_P384_HKDF_SHA384,
         &DHKEM_P521_HKDF_SHA512,
@@ -1673,9 +1659,9 @@ mod tests {
             exports(&|c, out| sender.export(c, out));
             exports(&|c, out| recipient.export(c, out));
         }
-        // X25519, X448, P-256, and P-521, each with SHA-256 and SHA-512 and four
+        // X25519, P-256, and P-521, each with SHA-256 and SHA-512 and four
         // AEADs.
-        assert_eq!(count, 4 * 2 * 4);
+        assert_eq!(count, 3 * 2 * 4);
     }
 
     #[derive(Deserialize)]

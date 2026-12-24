@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { routes } from "./routes";
 
@@ -15,13 +15,17 @@ export const origin = "https://rind.kixel.me";
 // Where the repository's files are on GitHub, as the README links them.
 export const repoUrl = "https://github.com/kixel-ai/rind";
 
-// The repository files the build reads, each through `read`, which the dev
-// server watches so an edit to one reloads the page.
+// The repository files whose content the build shows, which the dev server
+// watches so an edit to one reloads the page.
 export const sources = [
 	"README.md",
 	"docs/benchmarks.md",
 	"docs/migrating/guide.md",
-	"benchmarks/report.json",
+	// What benchmarks.ts's report is rendered from.
+	"admin/bench-report",
+	"benchmarks/gaps.toml",
+	"benchmarks/verified.toml",
+	...readdirSync(path.join(root, "benchmarks/data")).map((f) => `benchmarks/data/${f}`),
 	"admin/wordmark.svg",
 	"admin/wordmark-light.svg",
 	"admin/logo.png",

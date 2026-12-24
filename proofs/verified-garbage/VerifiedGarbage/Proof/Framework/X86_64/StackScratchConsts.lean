@@ -1,7 +1,6 @@
 module
 public import VerifiedGarbage.Proof.Framework.X86_64.StackScratch
 
-import VerifiedGarbage.Proof.Framework.X86_64.StackScratchWipe
 import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.X86_64.Frame
 
@@ -249,131 +248,6 @@ theorem withStackScratchK_run {c : Prog isa} (hk : (sig.words abi.ptrBits).lengt
   · -- MXCSR.
     exact ha.2.2
   · simp [popState, State.setReg]
-
-/-- Code verified for a function whose last argument, in a register, is a
-scratch buffer, and which reads the tables `c₀ :: cs`, is verified for the
-function without it (`Verified.stackScratchWiped`, under
-`abi.withConsts (c₀ :: cs)`). -/
-theorem Verified.stackScratchWipedC {c : Prog isa}
-    (h : Verified target c (Sig.scratchContract (abi.withConsts (c₀ :: cs)) sig nm e n pre post wa stack))
-    (hk : (sig.words abi.ptrBits).length < 6)
-    (hb : 0 < bytes ∧ bytes < 4096 ∧ bytes % 8 = 0 ∧ 8 + n * e.size ≤ bytes)
-    (hst : stack + bytes + 8 ≤ 2 ^ 64)
-    (hsp : c.all (fun i => !isa.writesSp i) = true) (hd : c.x86_64Depth ≤ stack)
-    (hw : 8 * words ≤ n * e.size)
-    (hpost : ∀ vs m m₁ m₂ r, vs.length = (sig.words abi.ptrBits).length →
-      (∀ b ∈ Sig.bufs sig.params vs, ∀ a, b.1.Contains a 1 → m₁ a = m₂ a) →
-      Curry.apply (sig.words abi.ptrBits) post vs m m₁ r →
-        Curry.apply (sig.words abi.ptrBits) post vs m m₂ r)
-    (hsat : ∃ s, (sig.contract (abi.withConsts (c₀ :: cs)) pre post wa (stack + bytes)).pre s)
-    (hl : Sig.noLists sig.params = true := by decide) :
-    Verified target
-      (withStackScratchWiped bytes (argRegs.getD (sig.words abi.ptrBits).length .rax) words c)
-      (sig.contract (abi.withConsts (c₀ :: cs)) pre post wa (stack + bytes)) := by
-  obtain ⟨hcor, hct, -⟩ := h
-  have hsafe : SpSafe (.seq c (.block (wipe words)) : Prog isa) :=
-    SpSafe.of_all (by simp only [Code.all, hsp, wipe_spSafe, Bool.and_self])
-  have hdep : (Code.seq c (.block (wipe words)) : Prog isa).x86_64Depth ≤ stack := by
-    simp only [Code.x86_64Depth]; omega_arith
-  have hlen := regArgs_length sig
-  -- What the precondition says of the entry state, without the tables.
-  have hfacts : ∀ s, (sig.contract (abi.withConsts (c₀ :: cs)) pre post wa (stack + bytes)).pre s →
-      stack + bytes ≤ (s.gpr .rsp).toNat ∧ (∀ r ∈ s.wr, Region.Disjoint ⟨s.gpr .rsp, 8⟩ r) ∧
-      (∀ b ∈ Sig.bufs sig.params (regArgs sig s),
-        b.1.Disjoint ⟨s.gpr .rsp - BitVec.ofNat 64 bytes + 8, n * e.size⟩) ∧
-      ∀ b ∈ Sig.bufs sig.params (regArgs sig s),
-        b.1.Disjoint ⟨s.gpr .rsp - BitVec.ofNat 64 bytes, bytes⟩ := by
-    intro s hs
-    have hs' := (pre_regs (by omega_arith) hl).mp (pre_consts.mp hs).1
-    obtain ⟨hwf, -, hwr, -, hres, -, -⟩ := hs'
-    simp only [stripConsts_gpr, stripConsts_wr] at hwf hwr hres
-    have hsb : stack + bytes ≤ (s.gpr .rsp).toNat := by rcases hwf with h | h <;> omega_arith
-    have hbelow : below (s.gpr .rsp) (stack + bytes) ∈
-        (⟨s.gpr .rsp, 8⟩ :: stackBelow (s.gpr .rsp) (stack + bytes) : List Region) := by
-      rw [stackBelow_pos _ (by omega_arith)]; simp
-    have hscrSub : Region.Sub ⟨s.gpr .rsp - BitVec.ofNat 64 bytes + 8, n * e.size⟩
-        (below (s.gpr .rsp) (stack + bytes)) := by
-      rw [sub_add_eight _ (by omega_arith)]; exact Offset.sub_below _ (by omega_arith) (by omega_arith)
-    refine ⟨hsb, fun r hr => ?_, fun b hb' => (Region.Disjoint.symm (hres _ hbelow b hb')).sub_right hscrSub,
-      fun b hb' => (Region.Disjoint.symm (hres _ hbelow b hb')).sub_right
-        (Offset.sub_below _ (by omega_arith) (by omega_arith))⟩
-    rw [hwr] at hr
-    obtain ⟨a, ha', rfl⟩ := List.mem_map.mp hr
-    exact hres _ (List.mem_cons_self ..) a (List.mem_filter.mp ha').1
-  -- Every run is the code's run from `narrow`, then the wipe.
-  have hrun : ∀ s, (sig.contract (abi.withConsts (c₀ :: cs)) pre post wa (stack + bytes)).pre s → ∃ t s₃ m',
-      Exec isa c (narrow sig e n bytes s) t s₃ ∧
-      (Sig.scratchContract (abi.withConsts (c₀ :: cs)) sig nm e n pre post wa stack).post
-        (narrow sig e n bytes s) s₃ ∧
-      Frame [⟨s.gpr .rsp - BitVec.ofNat 64 bytes + 8, n * e.size⟩] s₃.mem m' ∧
-      Exec isa (withStackScratchWiped bytes (argRegs.getD (sig.words abi.ptrBits).length .rax) words c) s
-        (t ++ wipeTrace (s.gpr .rsp - BitVec.ofNat 64 bytes) words)
-        (popState bytes s { wipedRegs s₃ with mem := m' }) ∧
-      abiPreserved s (popState bytes s { wipedRegs s₃ with mem := m' }) ∧
-      Frame [⟨s.gpr .rsp - BitVec.ofNat 64 bytes, bytes⟩] m'
-        (popState bytes s { wipedRegs s₃ with mem := m' }).mem ∧
-      (popState bytes s { wipedRegs s₃ with mem := m' }).gpr .rax = s₃.gpr .rax := by
-    intro s hs
-    obtain ⟨hsb, hretW, -⟩ := hfacts s hs
-    obtain ⟨t, s₃, he, ha, hq⟩ := hcor _ (narrowK_pre hk hb hst hs hl)
-    have hrsp₃ : s₃.gpr .rsp = s.gpr .rsp - BitVec.ofNat 64 bytes :=
-      (ha.1 .rsp (by simp [calleeSaved])).trans (narrow_rsp hk s)
-    have hwr₃ : s₃.wr = (narrow sig e n bytes s).wr := (Exec.rdwr he).2
-    have hb0 := hb.1
-    have hb3 := hb.2.2.2
-    obtain ⟨m', hblk, hfr⟩ := wipe_run ⟨s.gpr .rsp - BitVec.ofNat 64 bytes + 8, n * e.size⟩ s₃ words
-      (by rw [hwr₃, narrow_wr]; simp)
-      (fun d m hdm => by
-        have h8 := Offset.contains_base (s.gpr .rsp - BitVec.ofNat 64 bytes + 8) (d := d) (n := m)
-          (k := n * e.size) (by omega_arith) (by omega_arith)
-        rwa [hrsp₃, show s.gpr .rsp - BitVec.ofNat 64 bytes + BitVec.ofNat 64 (8 + d) =
-            s.gpr .rsp - BitVec.ofNat 64 bytes + 8 + BitVec.ofNat 64 d by
-          rw [BitVec.add_assoc]; congr 1; exact (BitVec.ofNat_add_ofNat ..).symm])
-    have he' := Exec.seq he (Exec.block hblk)
-    rw [hrsp₃] at he'
-    have ha' : abiPreserved (narrow sig e n bytes s) { wipedRegs s₃ with mem := m' } := by
-      refine ⟨fun q hq => ?_, ?_, ha.2.2⟩
-      · have hq' : q ≠ .r11 := by rintro rfl; simp [calleeSaved] at hq
-        exact (wipedRegs_gpr s₃ hq').trans (ha.1 q hq)
-      · rw [narrow_rsp hk]
-        show m'.readW _ 64 = _
-        rw [hfr.readW (r := ⟨s.gpr .rsp - BitVec.ofNat 64 bytes, 8⟩) (Region.contains_self _ _)
-          (fun r' hr' => by
-            simp only [List.mem_singleton] at hr'; subst hr'
-            exact Offset.base_disjoint _ (e := 8) (k := 8) (Nat.le_refl _) (by omega_arith))
-          (by decide)]
-        have h2 := ha.2.1
-        rwa [narrow_rsp hk] at h2
-    obtain ⟨hex, habi, hm, hrax⟩ := withStackScratchK_run hk hb hst hsafe hdep hsb hretW he' ha'
-    exact ⟨t, s₃, m', he, hq, hfr, hex, habi, hm, by rw [hrax]; exact wipedRegs_gpr s₃ (r := .rax) (by decide)⟩
-  refine ⟨fun s hs => ?_, fun s₁ s₂ t₁ t₂ s₁' s₂' h₁ h₂ hp e₁ e₂ => ?_, hsat⟩
-  · obtain ⟨t, s₃, m', -, hq, hfr, hex, ha, hm, hrax⟩ := hrun s hs
-    obtain ⟨-, -, hdisj, hdisjF⟩ := hfacts s hs
-    refine ⟨_, _, hex, ha, ?_⟩
-    refine post_consts.mpr ((post_regs (by omega_arith)).mpr ?_)
-    have hq' := (post_regs (sig := sig.withScratch nm e n)
-      (pre := Curry.withScratch abi.ptrBits nm e n sig.params pre)
-      (post := Curry.withScratch abi.ptrBits nm e n sig.params post)
-      (by rw [Sig.words_withScratch, List.length_append, List.length_singleton]; omega_arith)).mp (post_consts.mp hq)
-    rw [narrow_regArgs hk] at hq'
-    rw [hrax]
-    have h₃ := Eq.mp (congrFun (congrFun (congrFun (Curry.apply_withScratch abi.ptrBits nm e n sig.params
-      post _ _ (hlen s (by omega_arith))) s.mem) s₃.mem) _) hq'
-    refine hpost _ _ _ _ _ (hlen s (by omega_arith)) (fun b hb' a ha' => ?_) h₃
-    -- The memory on return: after the wipe, which writes only the buffer,
-    -- and the `free`, which loses only the frame.
-    exact ((hm a fun r hr => by
-      simp only [List.mem_singleton] at hr; subst hr
-      exact hdisjF b hb' a ha').trans (hfr a fun r hr => by
-      simp only [List.mem_singleton] at hr; subst hr
-      exact hdisj b hb' a ha')).symm
-  · obtain ⟨u₁, _, _, f₁, _, _, x₁, _⟩ := hrun s₁ h₁
-    obtain ⟨u₂, _, _, f₂, _, _, x₂, _⟩ := hrun s₂ h₂
-    rw [(Exec.det e₁ x₁).1, (Exec.det e₂ x₂).1]
-    obtain ⟨hp', hsy⟩ := pub_consts.mp hp
-    have hsp₁₂ : s₁.gpr .rsp = s₂.gpr .rsp := ((pub_regs (by omega_arith) hl).mp hp').1.1
-    rw [hct _ _ _ _ _ _ (narrowK_pre hk hb hst h₁ hl) (narrowK_pre hk hb hst h₂ hl)
-      (pub_consts.mpr ⟨narrow_pub hk hp' hl, fun c hc => hsy c hc⟩) f₁ f₂, hsp₁₂]
 
 end
 

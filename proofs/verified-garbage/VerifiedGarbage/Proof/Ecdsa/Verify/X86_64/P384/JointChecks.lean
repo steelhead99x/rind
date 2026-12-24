@@ -4,7 +4,6 @@ public import VerifiedGarbage.Proof.Ecdsa.Verify.X86_64.JointTiming
 import VerifiedGarbage.Proof.P384.X86_64.JointLayout
 public import VerifiedGarbage.Proof.Framework.X86_64.TaintErase
 public import VerifiedGarbage.Impl.P384.X86_64.Joint
-import VerifiedGarbage.Proof.Ecdsa.Verify.X86_64.P384.JointLit
 import VerifiedGarbage.Proof.Ecdsa.Verify.X86_64.P384.JointLitAdx
 import VerifiedGarbage.Proof.Framework.LitShare
 import VerifiedGarbage.Proof.Weierstrass.X86_64.FieldErase
@@ -12,7 +11,6 @@ meta import VerifiedGarbage.Proof.Ecdsa.Verify.X86_64.JointTiming
 meta import VerifiedGarbage.Proof.P384.X86_64.JointLayout
 meta import VerifiedGarbage.Proof.Framework.X86_64.TaintErase
 meta import VerifiedGarbage.Impl.P384.X86_64.Joint
-meta import VerifiedGarbage.Proof.Ecdsa.Verify.X86_64.P384.JointLit
 meta import VerifiedGarbage.Proof.Ecdsa.Verify.X86_64.P384.JointLitAdx
 meta import VerifiedGarbage.Proof.Framework.LitShare
 meta import VerifiedGarbage.Proof.Weierstrass.X86_64.FieldErase
@@ -249,18 +247,6 @@ theorem joint_doubler (hc : CfgOk p384v) (hC : Weierstrass.Law p384v.C) :
     JointDoubler publicJointF p384v.C size (jointDouble publicJointF.K) :=
   doubleIn_doubler joint_add_layout (Weierstrass.unitMod_pow_two hc.p_odd _) hC hc.am3
     (by decide) jointDouble_ct
-
-/-- `jointPrefix p384v` without its displacements, as a literal of shared blocks
-(`materialize_shared`): what its constant-time check analyses
-(`Proof/Framework/X86_64/TaintErase.lean`). -/
-def jointPrefixErased : Prog isa := Code.erase (jointPrefix p384v true)
-
-materialize_shared jointPrefixErased
-
-theorem joint_before_ct : ConstantTime isa (fun _ => True)
-    (X86_64.Taint.Agree (Taint.ofRegs [.rdi,.rsi,.rdx,.rcx])) (jointPrefix p384v true) :=
-  VG.Taint.constantTime_mapBlocks (c' := jointPrefixErased) taint_eraseInv (Taint.ofRegs [.rdi,.rsi,.rdx,.rcx])
-    rfl (fun _ _ _ _ h => h) rfl (by taint_decide)
 
 /-- `(Cfg.jointTail p384v).inline` without its displacements, as a literal of shared blocks
 (`materialize_shared`): what its constant-time check analyses

@@ -8,8 +8,6 @@
 //
 // cf. the x86_64 version, on which this one is based.
 
-use core::arch::aarch64::*;
-
 /// An AES round key in the representation shared with verified assembly.
 pub(super) type RoundKey = [u8; 16];
 
@@ -269,44 +267,61 @@ impl AesKey256 {
 // Load each key independently and keep the round and its MixColumns adjacent
 // so cores that fuse the pair can issue it as one operation. The equivalent
 // inverse schedule uses the same order, including the final XOR (FIPS 197).
-macro_rules! aes_block_kernel {
-    ($name:ident, $keys:literal, encrypt) => {
-        aes_block_kernel!($name, $keys, "aese", "aesmc", "x2", &[u8; 16], out);
+macro_rules! aes_block {
+    ($round:literal, $mix:literal, $dest:literal) => {
+        concat!(
+            ".arch_extension aes\n",
+            "ldr q0, [x0]\n",
+            ".set .Laes_key_offset, 0\n",
+            ".rept {middle}\n",
+            "ldr q1, [x1, #.Laes_key_offset]\n",
+            $round,
+            " v0.16b, v1.16b\n",
+            $mix,
+            " v0.16b, v0.16b\n",
+            ".set .Laes_key_offset, .Laes_key_offset + 16\n",
+            ".endr\n",
+            "ldr q1, [x1, #.Laes_key_offset]\n",
+            $round,
+            " v0.16b, v1.16b\n",
+            "ldr q1, [x1, #.Laes_key_offset + 16]\n",
+            "eor v0.16b, v0.16b, v1.16b\n",
+            "str q0, [",
+            $dest,
+            "]\n",
+            "ret",
+        )
     };
-    ($name:ident, $keys:literal, decrypt) => {
-        aes_block_kernel!($name, $keys, "aesd", "aesimc", "x0", &mut [u8; 16]);
-    };
-    ($name:ident, $keys:literal, $round:literal, $mix:literal, $dest:literal, $ty:ty $(, $out:ident)?) => {
+}
+
+macro_rules! aes_encrypt_kernel {
+    ($name:ident, $keys:literal) => {
         #[unsafe(naked)]
-        unsafe extern "C" fn $name(block: $ty, round_keys: &[RoundKey; $keys] $(, $out: &mut [u8; 16])?) {
-            core::arch::naked_asm!(
-                ".arch_extension aes",
-                "ldr q0, [x0]",
-                ".set .Laes_key_offset, 0",
-                ".rept {middle}",
-                "ldr q1, [x1, #.Laes_key_offset]",
-                concat!($round, " v0.16b, v1.16b"),
-                concat!($mix, " v0.16b, v0.16b"),
-                ".set .Laes_key_offset, .Laes_key_offset + 16",
-                ".endr",
-                "ldr q1, [x1, #.Laes_key_offset]",
-                concat!($round, " v0.16b, v1.16b"),
-                "ldr q1, [x1, #.Laes_key_offset + 16]",
-                "eor v0.16b, v0.16b, v1.16b",
-                concat!("str q0, [", $dest, "]"),
-                "ret",
-                middle = const $keys - 2,
-            );
+        unsafe extern "C" fn $name(
+            block: &[u8; 16],
+            round_keys: &[RoundKey; $keys],
+            out: &mut [u8; 16],
+        ) {
+            core::arch::naked_asm!(aes_block!("aese", "aesmc", "x2"), middle = const $keys - 2)
         }
     };
 }
 
-aes_block_kernel!(aes128_block_asm, 11, encrypt);
-aes_block_kernel!(aes192_block_asm, 13, encrypt);
-aes_block_kernel!(aes256_block_asm, 15, encrypt);
-aes_block_kernel!(aes128_block_dec_asm, 11, decrypt);
-aes_block_kernel!(aes192_block_dec_asm, 13, decrypt);
-aes_block_kernel!(aes256_block_dec_asm, 15, decrypt);
+macro_rules! aes_decrypt_kernel {
+    ($name:ident, $keys:literal) => {
+        #[unsafe(naked)]
+        unsafe extern "C" fn $name(block: &mut [u8; 16], round_keys: &[RoundKey; $keys]) {
+            core::arch::naked_asm!(aes_block!("aesd", "aesimc", "x0"), middle = const $keys - 2)
+        }
+    };
+}
+
+aes_encrypt_kernel!(aes128_block_asm, 11);
+aes_encrypt_kernel!(aes192_block_asm, 13);
+aes_encrypt_kernel!(aes256_block_asm, 15);
+aes_decrypt_kernel!(aes128_block_dec_asm, 11);
+aes_decrypt_kernel!(aes192_block_dec_asm, 13);
+aes_decrypt_kernel!(aes256_block_dec_asm, 15);
 
 // Return directly into the caller's schedule. Inlining leaves a 176-byte
 // copy on the path to the equivalent inverse cipher.
@@ -495,14 +510,6 @@ unsafe extern "C" fn aes192_expand_asm(
     );
 }
 
-/// `block` as a vector, its first byte in lane 0, as `vld1q_u8` loads it.
-/// A value rather than a pointer, which Aeneas cannot translate.
-#[inline]
-#[target_feature(enable = "aes")]
-pub(super) fn load(block: &[u8; 16]) -> uint8x16_t {
-    vreinterpretq_u8_p128(u128::from_le_bytes(*block))
-}
-
 // FIPS 197 KeyExpansionEIC. Read the schedule backwards into caller-saved
 // registers before overwriting it. Only the interior keys need InvMixColumns.
 macro_rules! aes_invert_kernel {
@@ -549,15 +556,6 @@ mod tests {
         }
     }
 
-    fn to_u128(v: uint8x16_t) -> u128 {
-        let mut buf = [0u8; 16];
-        // SAFETY: This crate requires the `neon` cpu feature.
-        unsafe {
-            vst1q_u8(buf.as_mut_ptr(), v);
-        }
-        u128::from_be_bytes(buf)
-    }
-
     // these test vectors from FIPS-197 appendices A.1 - A.3.
 
     #[test]
@@ -588,8 +586,7 @@ mod tests {
         ];
 
         for (i, expect) in expected.into_iter().enumerate() {
-            // SAFETY: the test runs only after the AES feature check above.
-            assert_eq!(to_u128(unsafe { load(&context.round_keys[i]) }), expect);
+            assert_eq!(u128::from_be_bytes(context.round_keys[i]), expect);
         }
     }
 
@@ -626,8 +623,7 @@ mod tests {
         ];
 
         for (i, expect) in expected.into_iter().enumerate() {
-            // SAFETY: the test runs only after the AES feature check above.
-            assert_eq!(to_u128(unsafe { load(&context.round_keys[i]) }), expect);
+            assert_eq!(u128::from_be_bytes(context.round_keys[i]), expect);
         }
     }
 
@@ -662,8 +658,7 @@ mod tests {
         ];
 
         for (i, expect) in expected.into_iter().enumerate() {
-            // SAFETY: the test runs only after the AES feature check above.
-            assert_eq!(to_u128(unsafe { load(&context.round_keys[i]) }), expect);
+            assert_eq!(u128::from_be_bytes(context.round_keys[i]), expect);
         }
     }
 

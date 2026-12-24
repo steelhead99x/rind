@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Check that admin/lean_kem_params.py rejects each way its assumption can break."""
+
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+CHECK = Path(__file__).resolve().with_name("lean_kem_params.py")
+PARAMS = "(ParamsInst : mid.mlkem.Params P\n  Clause0_Vector)"
+NAMES = ("DecapKey.keygen", "DecapKey.decaps", "DecapKey.parse", "EncapKey.parse", "EncapKey.encaps")
+GOOD = (
+    f"def mid.mlkem.DecapKey.keygen_internal\n  {{P : Type _}} {PARAMS} :\n  Result Unit\n  := do\n"
+    "  ParamsInst.keygen () seed\n\n"
+    f"def mid.mlkem.DecapKey.from_seed {PARAMS} := do\n  mid.mlkem.DecapKey.keygen_internal ParamsInst seed\n\n"
+    + "".join(
+        f"/-- Not a call: ParamsInst.keygen -/\n@[reducible]\ndef mid.mlkem.{name}_mitigated {PARAMS} := do\n"
+        f"  let k ← ParamsInst.K\n\n  ok k -- {name}\n\n"
+        for name in NAMES
+    )
+    # ML-DSA's `Params` has a `keygen` of its own.
+    + "def mid.mldsa.KeyPair.generate (ParamsInst : mid.mldsa.Params P) := do\n  ParamsInst.keygen seed\n"
+)
+BODY = "ok k -- DecapKey.decaps"
+
+
+def check(source, name="MlKem/Funs.lean"):
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+        result = subprocess.run([sys.executable, CHECK, path], capture_output=True, text=True)
+    return result.returncode, result.stderr
+
+
+assert BODY in GOOD
+assert check(GOOD) == (0, ""), check(GOOD)
+# The target's own translation holds none of the family.
+assert check("def f := ok ()\n", "Funs.lean") == (0, "")
+
+for label, source, message in (
+    ("a direct call", GOOD.replace(BODY, "ParamsInst.encaps () key m"), "DecapKey.decaps_mitigated reaches"),
+    (
+        "a call through wrappers",
+        GOOD.replace(BODY, "mid.mlkem.DecapKey.from_seed ParamsInst seed"),
+        "DecapKey.decaps_mitigated reaches",
+    ),
+    (
+        "a call through the API's instance",
+        GOOD.replace(BODY, "MlKemInst.midmlkemParamsInst.decaps () key"),
+        "DecapKey.decaps_mitigated reaches",
+    ),
+    ("a renamed instance", GOOD.replace("(ParamsInst : mid.mlkem", "(PInst : mid.mlkem"), "under another name"),
+    ("a moved function", GOOD.replace("EncapKey.parse_mitigated", "EncapKey.parse_vg"), "EncapKey.parse_mitigated is missing"),
+    ("no reader", GOOD.replace("ParamsInst.keygen () seed", "ok ()"), "no function calls"),
+):
+    status, stderr = check(source)
+    assert status == 1 and message in stderr, (label, status, stderr)

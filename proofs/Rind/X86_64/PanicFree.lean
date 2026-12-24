@@ -17,7 +17,6 @@ public import Rind.X86_64.X25519Agreement
 public import Rind.X86_64.P256Agreement
 public import Rind.X86_64.P384Agreement
 public import Rind.X86_64.P521Agreement
-public import Rind.X86_64.AesKw
 public import Rind.X86_64.AesGcmApi
 public import Rind.X86_64.GcmKey
 public import Rind.X86_64.ChaCha20Poly1305Api
@@ -42,7 +41,8 @@ message hashed in one call `maxInput` (`mid::sha2` refuses past `2^61 - 1`
 bytes by `expect`). A verification reached only through its key's
 constructor is stated within that constructor's post: every key it returns
 verifies any message and signature without panicking. `EcdsaPanicFree.lean`
-states the NIST key loaders, agreements and ECDSA verifiers.
+states the NIST key loaders, agreements and ECDSA verifiers, and `AesKw.lean`
+key unwrap.
 -/
 
 namespace rind.x86_64
@@ -270,30 +270,21 @@ theorem gcm_key_open_separate_tag_panic_free (he : ∃ e, low.entry.Entry.new_se
 
 theorem chacha20_poly1305_open_panic_free (key : List (BitVec 8)) (k : aead.Key)
     (hk : ChaChaKeyHolds key k) (nonce : aead.Nonce) (aad in_out : Slice U8)
-    (h : Opens aad (in_out.length - 16)) :
+    (h : Opens aad (in_out.length - 16)) (had : aad.length < 2 ^ 63) :
     PanicFree (k.open_in_place nonce aad in_out) :=
-  .of_spec (chacha20_poly1305_open key k hk nonce aad in_out h)
+  .of_spec (chacha20_poly1305_open key k hk nonce aad in_out h had)
 
 theorem chacha20_poly1305_open_separate_tag_panic_free (key : List (BitVec 8))
     (k : aead.Key) (hk : ChaChaKeyHolds key k) (nonce : aead.Nonce) (aad : Slice U8) (tag : aead.Tag)
-    (in_out : Slice U8) (h : Opens aad in_out.length) :
+    (in_out : Slice U8) (h : Opens aad in_out.length) (had : aad.length < 2 ^ 63) :
     PanicFree (k.open_in_place_separate_tag nonce aad tag in_out) :=
-  .of_spec (chacha20_poly1305_open_separate_tag key k hk nonce aad tag in_out h)
+  .of_spec (chacha20_poly1305_open_separate_tag key k hk nonce aad tag in_out h had)
 
 theorem randomized_nonce_key_open_panic_free (k : aead.RandomizedNonceKey)
-    (nonce : aead.RandomNonce) (aad in_out : Slice U8) (h : Opens aad (in_out.length - 16)) :
+    (nonce : aead.RandomNonce) (aad in_out : Slice U8) (h : Opens aad (in_out.length - 16))
+    (had : aad.length < 2 ^ 63) :
     PanicFree (k.open_in_place nonce aad in_out) :=
-  .of_spec (randomized_nonce_key_open k nonce aad in_out h)
-
-theorem kek_unwrap_panic_free (h : RunsAes) (hheld : low.entry.Entry.assert_held = ok ())
-    {alg : Algorithm} {kek : List (BitVec 8)} {self : mid.aes_kw.AesKek} (hk : KekIs alg kek self)
-    (mode : mid.aes_kw.Mode) (wrapped key : Slice U8) :
-    PanicFree (mid.aes_kw.AesKek.unwrap self wrapped key) ∧
-    PanicFree (mid.aes_kw.AesKek.unwrap_padded self wrapped key) ∧
-    PanicFree (mid.aes_kw.AesKek.unwrap_key self mode wrapped key) :=
-  ⟨.of_spec (kek_unwrap_spec h hheld hk wrapped key),
-    .of_spec (kek_unwrap_padded_spec h hheld hk wrapped key),
-    .of_spec (kek_unwrap_key_spec h hheld hk mode wrapped key)⟩
+  .of_spec (randomized_nonce_key_open k nonce aad in_out h had)
 
 end
 
@@ -305,14 +296,14 @@ open MlKemApi MlKemCoding MlKemLayout MlKemPoly MlKemPke MlKemSample MlKemKeygen
 open scoped Spec.Notations
 
 theorem mlkem_ciphertext_new_panic_free (ps : ParameterSet) (bytes : Slice U8) :
-    PanicFree (high.kem.Ciphertext.new (alg ps) bytes) :=
+    PanicFree (high.kem.Ciphertext.new (alg ps).inst bytes) :=
   .of_spec (ciphertext_new_spec ps bytes)
 
 /-- `EncapsulationKey::new` never panics: it returns, or diverges only where
 FIPS 203's `SampleNTT` would. -/
 theorem mlkem_encapsulation_key_new_panic_free (h : Runs) (hs : Simd) (h3 : RunsSha3) (ps : ParameterSet)
     (h8x : Probes8x (k ps)) (hv : VgEncapsChecks ps) (bytes : Slice U8) :
-    PanicFree (high.kem.EncapsulationKey.new (alg ps) bytes) := by
+    PanicFree (high.kem.EncapsulationKey.new (alg ps).inst bytes) := by
   obtain ⟨h1, h2⟩ := encapsulation_key_new_fips h hs h3 ps h8x hv bytes
   refine Classical.byContradiction fun hpf => hpf (.of_spec (h1 ?_))
   intro hvg hl hkc
@@ -324,12 +315,9 @@ FIPS 203's `SampleNTT` would. A key it returns meets `KeyHolds` and has a
 decoded public key, so `mlkem_decapsulate_panic_free` needs nothing more of it. -/
 theorem mlkem_decapsulation_key_new_panic_free (h : Runs) (hs : Simd) (h3 : RunsSha3) (ps : ParameterSet)
     (h8x : Probes8x (k ps)) (hv : VgEncapsChecks ps) (bytes : Slice U8) :
-    PanicFree (high.kem.DecapsulationKey.new (params ps) bytes) := by
+    PanicFree (high.kem.DecapsulationKey.new (high.kem.mlkemSet (params ps)) bytes) := by
   obtain ⟨h1, h2⟩ := new_fips h hs h3 ps h8x hv bytes
-  refine Classical.byContradiction fun hpf => hpf (.of_spec (h1 ?_))
-  intro hl hacc
-  by_contra hH
-  exact hpf (.of_dspec (h2 hl hacc hH))
+  exact Classical.byContradiction fun hpf => hpf (.of_dspec (h2 fun hH => hpf (.of_spec (h1 hH))))
 
 /-- Decapsulating any ciphertext never panics, with a key that holds `D`. A
 key `DecapsulationKey::new` returns has its public key decoded, so needs
@@ -337,15 +325,15 @@ nothing else. One that caches neither decoded public key, as VG's AVX-512
 key generation leaves it, takes the CPU checks decapsulation runs: past
 them it returns, or diverges only where FIPS 203's `SampleNTT` would. -/
 theorem mlkem_decapsulate_panic_free (h : Runs) (hs : Simd) (h3 : RunsSha3) (ps : ParameterSet)
-    (sk : high.kem.DecapsulationKey (alg ps)) (D : 𝔹 (768 * k ps + 96)) (hk : KeyHolds ps sk D)
+    (sk : high.kem.Impl.DecapsulationKey (alg ps)) (D : 𝔹 (768 * k ps + 96)) (hk : KeyHolds ps sk D)
     (hund : sk.key.ek_pke.decoded = none → sk.public.key.decoded = none →
       VgKeyPairChecks ps
       -- BEGIN x86_64
       ∧ Probes8x (k ps)
       -- END x86_64
       )
-    (c : high.kem.Ciphertext (alg ps)) :
-    PanicFree (high.kem.DecapsulationKey.decapsulate (alg ps) sk c) := by
+    (c : (alg ps).Ciphertext) :
+    PanicFree (high.kem.DecapsulationKey.decapsulate (alg ps).inst sk c) := by
   by_cases hn : sk.key.ek_pke.decoded = none ∧ sk.public.key.decoded = none
   · obtain ⟨hn1, hn2⟩ := hn
     -- BEGIN x86_64
@@ -379,7 +367,7 @@ open Spec Spec.MLKEM rind.spec.xwing rind.x86_64.mlkem XWing
 open scoped Spec.Notations
 
 theorem xwing_ciphertext_new_panic_free (M : mid.xwing.MlKem768) (s : Slice U8) :
-    PanicFree (high.kem.Ciphertext.new (high.kem.xwing M) s) :=
+    PanicFree (high.kem.Ciphertext.new (high.kem.xwing M).inst s) :=
   .of_spec (ciphertext_new M s)
 
 /-- `EncapsulationKey::new` never panics, given the ML-KEM-768 model's
@@ -388,7 +376,7 @@ theorem xwing_encapsulation_key_new_panic_free (M : mid.xwing.MlKem768) (h : Run
     (EkHolds : M.EncapKey → 𝔹 1184 → Prop) (input : Slice U8)
     (hfb : ∀ (_ : input.length = 1216) (b : Std.Array U8 1184#usize),
       b.val = input.val.take 1184 → FromBytesHolds M EkHolds b) :
-    PanicFree (high.kem.EncapsulationKey.new (high.kem.xwing M) input) :=
+    PanicFree (high.kem.EncapsulationKey.new (high.kem.xwing M).inst input) :=
   .of_spec (encapsulation_key_new (M := M) (EkHolds := EkHolds) (h := h) (input := input) (hfb := hfb))
 
 /-- Decapsulating any ciphertext never panics, with a key its seed expands to. -/

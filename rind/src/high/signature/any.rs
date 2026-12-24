@@ -10,7 +10,7 @@ use core::ops::Deref;
 use super::ml_dsa;
 #[cfg(feature = "slh-dsa")]
 use super::slh_dsa;
-use super::{ecdsa, ed448, ed25519, rsa};
+use super::{ecdsa, ed25519, rsa};
 use crate::error::{Error, KeyFormatError};
 use crate::high::asn1::{self, oid, pkix};
 use crate::low;
@@ -63,8 +63,6 @@ macro_rules! key_pair {
             EcdsaP521(ecdsa::KeyPair),
             /// An Ed25519 key.
             Ed25519(ed25519::KeyPair),
-            /// An Ed448 key.
-            Ed448(ed448::KeyPair),
             /// An RSA key.
             Rsa(Boxed<rsa::KeyPair>),
             $(
@@ -101,7 +99,6 @@ macro_rules! key_pair {
                     Self::EcdsaP384(key) => ("EcdsaP384", key),
                     Self::EcdsaP521(key) => ("EcdsaP521", key),
                     Self::Ed25519(key) => ("Ed25519", key),
-                    Self::Ed448(key) => ("Ed448", key),
                     Self::Rsa(key) => ("Rsa", key),
                     $(
                         #[cfg(feature = $feature)]
@@ -215,9 +212,6 @@ impl KeyPair {
         if *id == oid::id_ed25519 {
             return ed25519::KeyPair::from_pkcs8(der).map(Self::Ed25519);
         }
-        if *id == oid::id_ed448 {
-            return ed448::KeyPair::from_pkcs8(der).map(Self::Ed448);
-        }
         if id.is_one_of(&crate::high::rsa::key_algorithms!()) {
             return Ok(Self::Rsa(Boxed::new(rsa::KeyPair::from_pkcs8(der)?)));
         }
@@ -230,9 +224,6 @@ impl KeyPair {
         }
         if *id == oid::id_X25519 {
             return Err(KeyFormatError::X25519CannotSign.into());
-        }
-        if *id == oid::id_X448 {
-            return Err(KeyFormatError::X448CannotSign.into());
         }
         Err(KeyFormatError::UnknownPkcs8Algorithm.into())
     }
@@ -255,7 +246,6 @@ mod tests {
             KeyPair::EcdsaP384(key) => ("EcdsaP384", key.public_key().as_ref().to_vec()),
             KeyPair::EcdsaP521(key) => ("EcdsaP521", key.public_key().as_ref().to_vec()),
             KeyPair::Ed25519(key) => ("Ed25519", key.public_key().as_ref().to_vec()),
-            KeyPair::Ed448(key) => ("Ed448", key.public_key().as_ref().to_vec()),
             KeyPair::Rsa(key) => ("Rsa", key.public_key().as_ref().to_vec()),
             KeyPair::MlDsa44(key) => ("MlDsa44", key.public_key().as_ref().to_vec()),
             KeyPair::MlDsa65(key) => ("MlDsa65", key.public_key().as_ref().to_vec()),
@@ -314,15 +304,6 @@ mod tests {
                 include_bytes!("../asn1/testdata/ed25519-p8v2.bin").to_vec(),
                 "Ed25519",
                 |der| ed25519::KeyPair::from_pkcs8(der).map(|k| k.public_key().as_ref().to_vec()),
-            ),
-            (
-                ed448::KeyPair::generate()
-                    .unwrap()
-                    .to_pkcs8()
-                    .as_ref()
-                    .to_vec(),
-                "Ed448",
-                |der| ed448::KeyPair::from_pkcs8(der).map(|k| k.public_key().as_ref().to_vec()),
             ),
             (
                 include_bytes!("../rsa/rsa2048.pkcs8.der").to_vec(),
@@ -406,13 +387,8 @@ mod tests {
     #[test]
     fn refuses_other_algorithms_saying_why() {
         let x25519 = agreement::PrivateKey::generate(&agreement::X25519).unwrap();
-        let x448 = agreement::PrivateKey::generate(&agreement::X448).unwrap();
         let p256 = asn1::Any::ObjectId(oid::id_prime256v1.clone());
         for (der, error) in [
-            (
-                x448.to_pkcs8().as_ref().to_vec(),
-                KeyFormatError::X448CannotSign,
-            ),
             (
                 x25519.to_pkcs8().as_ref().to_vec(),
                 KeyFormatError::X25519CannotSign,
@@ -456,9 +432,6 @@ mod tests {
         let ml_dsa = ml_dsa::KeyPair::<MlDsa44>::generate().unwrap();
         let ml_dsa_pkcs8 = ml_dsa.to_pkcs8();
         let ml_dsa_seed = ml_dsa.to_seed().unwrap();
-        let ed448 = ed448::KeyPair::generate().unwrap();
-        let ed448_pkcs8 = ed448.to_pkcs8();
-        let ed448_seed = ed448.to_seed();
         for (der, mut secret) in [
             (
                 &include_bytes!("../ecdsa/secp256r1.pkcs8.der")[..],
@@ -469,7 +442,6 @@ mod tests {
                 &include_bytes!("../asn1/testdata/ed25519-p8v1.bin")[..],
                 include_bytes!("../asn1/testdata/ed25519-p8v1.bin")[16..].to_vec(),
             ),
-            (ed448_pkcs8.as_ref(), ed448_seed.as_ref().to_vec()),
             (ml_dsa_pkcs8.as_ref(), ml_dsa_seed.as_ref().to_vec()),
         ] {
             // ML-DSA's encodings come out secret, so this finds the seed in

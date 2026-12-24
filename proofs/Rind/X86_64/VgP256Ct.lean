@@ -11,8 +11,8 @@ public import VerifiedGarbage.TCB.X86_64.Target
 import all Rind.VgAudit.Artifacts.EcdhP256.X86_64
 import all Rind.VgAudit.Artifacts.EcP256.X86_64
 import all Rind.VgAudit.Artifacts.EcdsaP256.X86_64
-import all VerifiedGarbage.Artifacts.EcP256.X86_64
-import all VerifiedGarbage.Artifacts.EcdsaP256.X86_64
+import all VgOwned.Artifacts.EcP256.X86_64
+import all VgOwned.Artifacts.EcdsaP256.X86_64
 public section
 
 /-!

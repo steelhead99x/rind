@@ -1,6 +1,6 @@
 ## Release Rust
 
-Run `sh/subshell.sh prove -- admin/prove lean RindIsa.Rust` for the release
+Run `just prove lean RindIsa.Rust` for the release
 ELF checks, including assembly and drop glue. Use `admin/prove lean Rind.Rust`
 for the [SymCrypt bridge](../Rind/Rust.lean). The full Lean run includes both. On Linux x86_64 and
 aarch64 the same release rlibs as [drop glue](#release-drop-glue) supply
@@ -86,7 +86,7 @@ For Linux x86_64 and aarch64, `admin/prove lean` builds
 [one downstream instantiation](../../admin/drop-glue.rs) of
 `core::ptr::drop_in_place::<T>` per type with optimizations, aborting panics
 and no LTO. The helper exports each target's `size_of::<T>()`. The checked-in
-[certificates](../verified-garbage/RindIsa/Drop.lean) cover 70 entries and
+[certificates](../verified-garbage/RindIsa/Drop.lean) cover 68 entries and
 the enum `rind::KeyPair`. The table gives each value's size in bytes, excluding
 heap allocations. For the `boxed_*` entries the proof covers the freed block,
 leaving the pointer itself outside the wipe requirement, and for the rest the
@@ -114,8 +114,6 @@ deallocation, except ML-DSA's public expansion (below).
 | `ecdsa::Scalar` | `ecdsa_scalar` | 80 | 80 |
 | `ed25519::KeyPair` | `ed25519` | 304 | 304 |
 | `ed25519::Seed` | `ed25519_seed` | 32 | 32 |
-| `ed448::KeyPair` | `ed448_key_pair` | 816 | 816 |
-| `ed448::Seed` | `ed448_seed` | 57 | 57 |
 | `aead::gcm::Key` | `gcm_key` | 960 | 528 |
 | `hkdf::Prk` | `hkdf_prk` | 160 | 160 |
 | `hkdf::Salt` | `hkdf_salt` | 160 | 160 |
@@ -288,6 +286,98 @@ allocated, and a box free as some path of some box entry. It requires every
 entry, variant and box to run, and reports how many lifted paths ran. It
 validates the lifter's semantics on the paths values reach; the paths no
 value reaches rest on review.
+
+### Drops proven on audited ISAs
+
+[Rind.Drop](../Rind/Drop/) proves 66 of the 68 entries, the 8 `box_*` frees and
+`rind::KeyPair`'s 20 accessors on both architectures with none of the lifter's
+instruction semantics, on Arm's Sail model (`sail-arm`) and on Kraken. 29 wipe
+their value once and return. 16 more (`ed25519`, `hpke_exporter`, `slh_dsa_*f`, `aes`,
+`aes_ctr`, `aes_cbc_*`, `pbkdf2_secret`, `quic_header_protection_key` and the two
+`rsa_*`) keep a stack frame across that wipe, and all but
+`aes` then wipe again, RSA's 15 times in all on aarch64 and 16 on x86_64. The other
+21 entries and the boxes free heap blocks. [Moving the last
+two](/quest/m4/drop-glue-sail-kraken.md), `hpke_private_key` and `key_pair`, is a quest.
+
+`drops` says that an entry called at its symbol returns to its caller with every
+byte of its value zero, or for a `box_*` the pointer it holds, none of the blocks the
+value owned still live, the callee-saved registers and stack pointer kept, and
+all other memory unchanged but the allocator's own, the stack below the caller's
+(up to 80 bytes on aarch64, none of it for 29 entries) and, on x86_64, the cache
+`detect_once` writes. It holds on Sail in any image that links the
+functions, and on Kraken in any program and layout that holds them, even where
+LLVM merged two into one.
+
+The four `boxed_*` entries take a pointer to a box and leave it as it was,
+since their value is the block, which they wipe and free.
+
+`finds` says the same of an accessor, but that it returns the address of its
+variant's payload if the value's tag is one of the variant's, or null if not, and
+leaves the value as it was. The tag's offset and width, the variant's tags and the
+payload's offset are the certificate's.
+
+- **Code**. `{Aarch64,X86_64}Code.lean` hold every accessor and every function an entry reaches: on aarch64
+  its words, which Sail's own decoder reads, and on x86_64 instructions that
+  `Op.directive` gives Kraken's syntax and `Fun.encode` bytes.
+  `admin/drop-glue <arch> ... code` prints every function the entries, boxes and accessors reach
+  from the ELF, its bytes and relocations, decoding nothing.
+  [DropCheck.lean](../DropCheck.lean) requires each proven function to be there
+  once and the same, and `FEATURES`'s AVX and AVX2 bits to be the ones proven.
+  It then has LLVM disassemble `Fun.encode`'s bytes and Kraken's parser read the
+  text back to the same syntax. Kraken's parser takes an indirect jump or call
+  without AT&T's `*`, so the check drops LLVM's, and fails unless exactly the
+  indirect ones have it. The full Lean run does this,
+  and `--changed` when the code or the proofs change; `RindIsa.Rust` alone does not.
+- **Paths**. `step` runs one instruction on symbolic registers, flags and stack
+  slots, follows a call into the glue's own functions and back, forks on a
+  branch or a conditional select, and refuses anything else. `sound` proves
+  that Sail's or Kraken's step does what it says, and `explore` follows every
+  path within a bound on their steps. `agrees` evaluates it in the
+  kernel and finds the effects the lifter found, those of the certificate.
+  On x86_64 the paths wait for each other where the code loads `FEATURES`, and
+  equal ones go on as one: RSA's glue tests that word before each of its 16
+  wipes, which would make 4¹⁶ paths.
+  The AES, QUIC and PBKDF2 glue reads its enum's tag after a wipe has reached it, so the tag is
+  zero and the path takes that branch alone. An AEAD key's is read as it was on
+  entry, so the path forks and each side records what it found of that byte.
+  `variants_agree` does so for every variant the certificate lists, on all 256
+  values of its one-byte tag.
+- **Blocks**. [Blocks.lean](../Rind/Drop/Blocks.lean) lists the blocks each value may
+  own: where its pointer is, its size, which ML-DSA's and the byte boxes read from
+  the value, its alignment, and the tags of an enum that has it. The table is
+  read by hand from the Rust types and is part of the statement. A block at another
+  place, size or alignment than the code frees proves nothing, but one that the table
+  omits and the drop never touches would go unnoticed.
+  A path may free a block only once it has found it there, not null and not
+  empty, with its own size and alignment and wiped whole, and must end with
+  every block freed or found missing. ML-DSA's public matrix alone is
+  marked public, and is freed unwiped.
+- **Wipes**. `zero_bytes`, `zero_bytes_sse2` and `zero_bytes_avx2` are not
+  contracts but proven on Sail and Kraken, from the same programs as below. A
+  path may call the AVX2 one only after finding both feature bits.
+- **Premises**. Of the callees only two have contracts. `detect_once` reads CPUID,
+  which Kraken lacks: it returns AVX and AVX2, and leaves them in `FEATURES`,
+  only on a CPU with AVX2, keeps the ABI, and writes only its stack and cache.
+  `__rust_dealloc` (`Frees`) is called with the start, size and alignment of a live
+  block, whose bytes are all zero unless it is public. It keeps the ABI, leaves
+  that block no longer live and every other one as it was, and writes only
+  its stack, the block and the allocator's own memory, all of which must be
+  mapped on x86_64. No function an entry or
+  box reaches calls `memset`, so it has no contract, and `step` refuses such a call.
+  The value's blocks must be live, and they, the value and the stack a drop uses
+  apart from each other, and the stack aligned.
+  On x86_64 all of them must also be mapped and apart from
+  that cache, and each GOT entry resolved and apart from all a drop writes. The
+  stack is 128 bytes and what `detect_once` and `__rust_dealloc` need.
+  `{Aarch64,X86_64}Witness.lean` meet every premise, for each entry and box, with a
+  linked image or program and a machine that has just called into it with a value
+  that owns every block in its table.
+
+What stays trusted for these entries is Sail or Kraken, the ELF reader, LLVM's
+disassembler on x86_64, the linker and loader, `detect_once`, `__rust_dealloc`
+and the tables of blocks.
+
+### Wipes and inline masks
 
 [Zero.lean](../verified-garbage/RindIsa/Zero.lean) proves the loop invariant
 for the AVX2, SSE2 and AArch64 programs. For any pointer and 64-bit length,

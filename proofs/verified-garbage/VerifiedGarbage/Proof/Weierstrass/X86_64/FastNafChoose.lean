@@ -8,7 +8,6 @@ import VerifiedGarbage.Proof.Framework.X86_64.RegUpd
 import VerifiedGarbage.Proof.Framework.X86_64.Exec
 import VerifiedGarbage.Proof.Framework.Mem
 import VerifiedGarbage.Proof.Framework.PlainSimp
-public import VerifiedGarbage.Proof.Weierstrass.MontContract
 public import VerifiedGarbage.Proof.Weierstrass.X86_64.NafSubtract
 
 /-! ### `Weierstrass.X86_64.FastNafShift`, which the modules that import this one used -/

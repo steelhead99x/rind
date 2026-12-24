@@ -6,11 +6,11 @@ public import ArmPilot.Symbol
 
 /-!
 The crypto-extension SHA-1 routine end to end: the prologue saves x29 and x30,
-resolves the table's page with ADRP and ADD, and loads the chaining value and
+loads the table's address with the linker's pair, and loads the chaining value and
 constants; each loop iteration runs `body_ok` and the CBNZ; the epilogue stores
 the digest and reloads x29 before RET. The routine's only relocations are the
 table's ADRP and ADD, so `Placed` states the linked words and `placed_release`
-derives it, at address 0, from the release bytes and the linker's resolution.
+derives it, at address 0, from the release bytes and an unrelaxed link.
 -/
 
 namespace rind.aarch64.sha1Hw
@@ -26,13 +26,14 @@ def Fits (entry table : Addr) : Prop :=
 
 instance (entry table : Addr) : Decidable (Fits entry table) := inferInstanceAs (Decidable (_ = _))
 
-/-- `words` with the table's ADRP and ADD resolved as `ArmPilot.Symbol` assumes the linker does. -/
-def linked (entry table : Addr) : List (BitVec 32) :=
-  (words.set 2 (adrpWord .x4 ((delta (entry + 8) table).setWidth 21))).set 3 (loWord .x4 (table.setWidth 12))
+/-- `words` with the pair the linker leaves for the table's ADRP and ADD. -/
+def linked (hi lo : BitVec 32) : List (BitVec 32) := (words.set 2 hi).set 3 lo
 
-/-- The linked words at `entry`, which `Sha1HwCheck.lean` compares with the library's symbol. -/
+/-- The linked words at `entry`, which `Sha1HwCheck.lean` compares with the library's symbol.
+The table's pair is either one `AddressWords` allows. -/
 def Placed (im : Image) (entry table : Addr) : Prop :=
-  Fits entry table ∧ ∀ i < words.length, im.fetch (entry + BitVec.ofNat 64 (4 * i)) = (linked entry table)[i]?
+  ∃ hi lo, AddressWords .x4 (entry + 8) table hi lo ∧
+    ∀ i < words.length, im.fetch (entry + BitVec.ofNat 64 (4 * i)) = (linked hi lo)[i]?
 
 theorem code_length : code.length = words.length := by
   simpa using (congrArg List.length decodes).symm
@@ -40,6 +41,7 @@ theorem code_length : code.length = words.length := by
 theorem segment {im : Image} {entry table : Addr} (pl : Placed im entry table) {pre fs post : List Fields}
     (h : code = pre ++ fs ++ post) (away : pre.length + fs.length ≤ 2 ∨ 4 ≤ pre.length) :
     Loaded im (entry + BitVec.ofNat 64 (4 * pre.length)) fs := by
+  obtain ⟨hi', lo', -, pl⟩ := pl
   unfold Loaded
   apply List.ext_getElem?
   intro i
@@ -53,27 +55,27 @@ theorem segment {im : Image} {entry table : Addr} (pl : Placed im entry table) {
     have c : code[pre.length + i]? = fs[i]? := by
       rw [h, List.append_assoc, List.getElem?_append_right (by omega), Nat.add_sub_cancel_left,
         List.getElem?_append_left hi]
-    have lk : (linked entry table)[pre.length + i]? = words[pre.length + i]? := by
+    have lk : (linked hi' lo')[pre.length + i]? = words[pre.length + i]? := by
       unfold linked
       rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
     simp only [List.getElem?_map, c] at d
     simp only [elements, List.getElem?_map, List.getElem?_range (show i < fs.length from hi), Option.map_some,
-      addr, pl.2 _ hk, lk]
+      addr, pl _ hk, lk]
     rw [List.getElem?_eq_getElem hk] at d ⊢
     simpa [List.getElem?_eq_getElem hi] using d
   · simp [elements, hi]
 
-theorem fetch_adrp {im : Image} {entry table : Addr} (pl : Placed im entry table) :
-    im.fetch (entry + 8) = some (adrpWord .x4 ((delta (entry + 8) table).setWidth 21)) := by
-  have := pl.2 2 (by decide)
-  rw [show entry + BitVec.ofNat 64 (4 * 2) = entry + 8 from rfl] at this
-  rw [this, linked, List.getElem?_set_ne (by decide), List.getElem?_set_self (by decide)]
-
-theorem fetch_add {im : Image} {entry table : Addr} (pl : Placed im entry table) :
-    im.fetch (entry + 12) = some (loWord .x4 (table.setWidth 12)) := by
-  have := pl.2 3 (by decide)
-  rw [show entry + BitVec.ofNat 64 (4 * 3) = entry + 12 from rfl] at this
-  rw [this, linked, List.getElem?_set_self (by rw [List.length_set]; decide)]
+theorem fetch_pair {im : Image} {entry table : Addr} (pl : Placed im entry table) :
+    ∃ hi lo, AddressWords .x4 (entry + 8) table hi lo ∧
+      im.fetch (entry + 8) = some hi ∧ im.fetch (entry + 12) = some lo := by
+  obtain ⟨hi, lo, pair, pl⟩ := pl
+  refine ⟨hi, lo, pair, ?_, ?_⟩
+  · have := pl 2 (by decide)
+    rwa [show entry + BitVec.ofNat 64 (4 * 2) = entry + 8 from rfl, linked,
+      List.getElem?_set_ne (by decide), List.getElem?_set_self (by decide)] at this
+  · have := pl 3 (by decide)
+    rwa [show entry + BitVec.ofNat 64 (4 * 3) = entry + 12 from rfl, linked,
+      List.getElem?_set_self (by rw [List.length_set]; decide)] at this
 
 /-! ## Prologue -/
 
@@ -162,26 +164,22 @@ theorem save_ok (a : Machine) (al : a.sp.toNat % 16 = 0) :
     rw [BitVec.add_assoc]; rfl
   · simp [Machine.writeX, elements, List.range_succ]
 
-/-- ADRP and ADD of the table, with the immediates the linker fills. -/
+/-- The pair that loads the table's address. -/
 theorem address_ok {im : Image} {entry table : Addr} (pl : Placed im entry table) (s : Machine)
     (pc : s.pc = entry + 8) :
     ∃ t, SailExec im s [s.pc, s.pc + 4] t ∧ t.pc = entry + 16 ∧ t.x 4 = table ∧
       (∀ i, i ≠ 4 → t.x i = s.x i) ∧ t.sp = s.sp ∧ t.mem = s.mem ∧ t.trace = s.trace ∧ t.z = s.z ∧
       t.vl = s.vl ∧ t.dit = s.dit := by
-  have fits : ((delta s.pc table).setWidth 21).signExtend 64 = delta s.pc table := by rw [pc]; exact pl.1
-  have f2 : im.fetch s.pc = some (adrpWord .x4 ((delta s.pc table).setWidth 21)) := by
-    rw [pc]; exact fetch_adrp pl
-  have e1 := SailExec.word f2 (adrp_page .x4 s table fits)
-  have f3 : im.fetch ({ s.writeX (AArch64.Reg.x4).index (page table) with pc := s.pc + 4 } : Machine).pc =
-      some (loWord .x4 (table.setWidth 12)) := by
-    change im.fetch (s.pc + 4) = _
-    rw [pc, BitVec.add_assoc]; exact fetch_add pl
-  have e2 := SailExec.word f3 (add_low .x4 _ (table.setWidth 12))
+  obtain ⟨hi, lo, pair, fetchHi, fetchLo⟩ := fetch_pair pl
+  rw [← pc] at pair fetchHi
+  obtain ⟨b, first, mid, second⟩ := pair.run s
+  have e1 := SailExec.word fetchHi first
+  have e2 := SailExec.word (im := im) (by rw [mid, pc, BitVec.add_assoc]; exact fetchLo) second
+  rw [mid] at e2
   refine ⟨_, e1.seq e2, ?_, ?_, fun i hi => ?_, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · change s.pc + 4 + 4 = _
-    rw [pc, BitVec.add_assoc, BitVec.add_assoc]; rfl
-  · simp only [Machine.writeX, AArch64.Reg.index, ite_true, page]
-    bv_decide
+  · change s.pc + 8 = _
+    rw [pc, BitVec.add_assoc]; rfl
+  · simp [Machine.writeX, AArch64.Reg.index]
   · simp [Machine.writeX, AArch64.Reg.index, hi]
 
 /-- Load the chaining value and the constants. -/
@@ -369,14 +367,16 @@ theorem body_length : body.length = 101 := rfl
 
 theorem fetch_cbnz {im : Image} {entry table : Addr} (pl : Placed im entry table) :
     im.fetch (entry + 440) = some 0xb5fff362 := by
-  have := pl.2 110 (by decide)
+  obtain ⟨hi, lo, -, pl⟩ := pl
+  have := pl 110 (by decide)
   rw [show entry + BitVec.ofNat 64 (4 * 110) = entry + 440 from rfl] at this
   rw [this, linked, List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
   rfl
 
 theorem fetch_ret {im : Image} {entry table : Addr} (pl : Placed im entry table) :
     im.fetch (entry + 456) = some 0xd65f03c0 := by
-  have := pl.2 114 (by decide)
+  obtain ⟨hi, lo, -, pl⟩ := pl
+  have := pl 114 (by decide)
   rw [show entry + BitVec.ofNat 64 (4 * 114) = entry + 456 from rfl] at this
   rw [this, linked, List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
   rfl
@@ -591,7 +591,7 @@ def released (code : ByteArray) : Bool :=
 /-- Bytes `released` accepts, linked at address 0, hold the linked words. -/
 theorem placed_release {code : ByteArray} {table : Addr} (h : released code = true) (fits : Fits 0 table) :
     Placed (link code table) 0 table := by
-  refine ⟨fits, fun i hi => ?_⟩
+  refine ⟨_, _, .relocated fits, fun i hi => ?_⟩
   simp only [released, List.all_eq_true, List.mem_range, beq_iff_eq] at h
   have hl : words.length = 115 := rfl
   have at4 (j : Nat) (hj : j < 115) : (BitVec.ofNat 64 (4 * j)).toNat = 4 * j := by

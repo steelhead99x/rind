@@ -8,7 +8,8 @@ open rind.armv7.aes
 open Aeneas Aeneas.Std Result rind.vale rind.simd rind.modes
 
 /-! The shared `generic::ctr::blocks` proof for both Arm translations.
-`admin/prove` writes the AArch64 copy with that target's key and trait. -/
+`admin/prove` writes the AArch64 copy with that target's key, trait, and
+longer length bound. -/
 
 namespace rind.armv7
 
@@ -17,7 +18,7 @@ block, as the translated code constructs it at the start and again at the
 tail. -/
 def Ctr32Is {K : Type} (inst : low.generic.ctr.Ctr32 K) (alg : Algorithm) (kw : List (BitVec 32)) (k : K) : Prop :=
   ∀ (ivec : Std.Array U8 16#usize) (blocks : Slice (Std.Array U8 16#usize))
-      (_hobj : 16 * blocks.length < 2 ^ 63),
+      (_hobj : 16 * blocks.length < 2 ^ 32),
     inst.ctr32 k ivec blocks ⦃ r => r.length = blocks.length ∧
       ∀ i < blocks.length, loadBytes r.val[i]!.val = loadBytes blocks.val[i]!.val ^^^
         aesEncrypt alg kw (reverseBytesQuad32 (inc32 (reverseBytesQuad32 (loadBytes ivec.val)) i)) ⦄
@@ -29,7 +30,7 @@ cipher of counter block `j / 16`: the nonce, then the count from `counter`,
 big-endian, modulo `2^32`. -/
 theorem ctr_blocks_spec {K : Type} (inst : low.generic.ctr.Ctr32 K) (alg : Algorithm) (key : List (BitVec 8)) (k : K)
     (hk : Ctr32Is inst alg (seqNat8ToSeqNat32LE key) k) (nonce : Std.Array U8 12#usize) (counter : U32) (inout : Slice U8)
-    (hobj : inout.length < 2 ^ 63) :
+    (hobj : inout.length < 2 ^ 32) :
     low.generic.ctr.blocks inst k nonce counter inout ⦃ r =>
       r.length = inout.length ∧ ∀ j < inout.length, (r.val[j]!).bv = (inout.val[j]!).bv ^^^
         (leQuad32ToBytes (aesEncrypt alg (seqNat8ToSeqNat32LE key)

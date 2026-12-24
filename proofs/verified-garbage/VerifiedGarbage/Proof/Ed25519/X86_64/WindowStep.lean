@@ -25,7 +25,6 @@ public import VerifiedGarbage.Proof.Ed25519.BaseTable
 import VerifiedGarbage.Proof.Ed25519.X86_64.MulAddMemory
 import VerifiedGarbage.Proof.Framework.Lit
 import VerifiedGarbage.Proof.Framework.Offset
-public import VerifiedGarbage.Proof.Ed25519.Point64Contract
 public import VerifiedGarbage.Proof.Framework.X86_64.KeepReg
 public import VerifiedGarbage.Impl.Ed25519.X86_64.Point64
 public import VerifiedGarbage.Proof.Ed25519.X86_64.FieldWide

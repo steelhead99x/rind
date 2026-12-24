@@ -15,7 +15,6 @@ use std::mem::transmute;
 
 type Unary = unsafe fn(__m128i) -> __m128i;
 type Binary = unsafe fn(__m128i, __m128i) -> __m128i;
-type Binary256 = unsafe fn(__m256i, __m256i) -> __m256i;
 
 macro_rules! imm8 {
     ($f:ident) => {
@@ -125,16 +124,6 @@ fn q(x: __m128i) -> String {
     format!("0x{:032x}#128", unsafe { transmute::<__m128i, u128>(x) })
 }
 
-/// A 256-bit vector of two 128-bit halves, `lo` lowest.
-fn v256(hi: u128, lo: u128) -> __m256i {
-    unsafe { transmute([lo, hi]) }
-}
-
-fn q256(x: __m256i) -> String {
-    let [lo, hi] = unsafe { transmute::<__m256i, [u128; 2]>(x) };
-    format!("0x{hi:032x}{lo:032x}#256")
-}
-
 const SSE2: &str = "core.core_arch.x86.sse2";
 const RANDOM: usize = 64;
 // Amortize Lean's elaboration and compilation of each evaluation command.
@@ -229,80 +218,6 @@ private def checkVectors (start : Nat) (results : Array Bool) : IO Unit := do
         }
     }
 
-    // Each 256-bit binary on pairs of 128-bit halves from `pairs`, and on a
-    // vector against itself.
-    let binary256: [(&str, Binary256); 3] = [
-        ("avx2._mm256_shuffle_epi8", |a, b| unsafe {
-            _mm256_shuffle_epi8(a, b)
-        }),
-        ("avx2._mm256_xor_si256", |a, b| unsafe {
-            _mm256_xor_si256(a, b)
-        }),
-        ("avx2._mm256_andnot_si256", |a, b| unsafe {
-            _mm256_andnot_si256(a, b)
-        }),
-    ];
-    for (name, f) in binary256 {
-        for w in pairs.windows(2) {
-            let (a, b) = (v256(w[0].0, w[1].0), v256(w[0].1, w[1].1));
-            for (a, b) in [(a, b), (a, a)] {
-                let r = unsafe { f(a, b) };
-                guard(
-                    format!("core.core_arch.x86.{name} {} {}", q256(a), q256(b)),
-                    q256(r),
-                );
-            }
-        }
-    }
-    guard(
-        "core.core_arch.x86.avx._mm256_setzero_si256".into(),
-        q256(unsafe { _mm256_setzero_si256() }),
-    );
-    for w in inputs.windows(2) {
-        let x = w[0] as i64;
-        guard(
-            format!(
-                "core.core_arch.x86.avx._mm256_set1_epi64x ⟨{}#64⟩",
-                x as u64
-            ),
-            q256(unsafe { _mm256_set1_epi64x(x) }),
-        );
-        let e = [
-            w[0] as i64,
-            (w[0] >> 64) as i64,
-            w[1] as i64,
-            (w[1] >> 64) as i64,
-        ];
-        guard(
-            format!(
-                "core.core_arch.x86.avx._mm256_set_epi64x ⟨{}#64⟩ ⟨{}#64⟩ ⟨{}#64⟩ ⟨{}#64⟩",
-                e[0] as u64, e[1] as u64, e[2] as u64, e[3] as u64
-            ),
-            q256(unsafe { _mm256_set_epi64x(e[0], e[1], e[2], e[3]) }),
-        );
-    }
-
-    for w in inputs.windows(2) {
-        let a = v256(w[0], w[1]);
-        let x = unsafe {
-            [
-                _mm256_extract_epi64::<0>(a),
-                _mm256_extract_epi64::<1>(a),
-                _mm256_extract_epi64::<2>(a),
-                _mm256_extract_epi64::<3>(a),
-            ]
-        };
-        for (i, x) in x.iter().enumerate() {
-            guard(
-                format!(
-                    "((·.bv) <$> core.core_arch.x86_64.avx._mm256_extract_epi64 ⟨{i}#32⟩ {})",
-                    q256(a)
-                ),
-                format!("{}#64", *x as u64),
-            );
-        }
-    }
-
     for &a in &inputs {
         let r = unsafe { _mm_aesimc_si128(v(a)) };
         guard(
@@ -311,13 +226,10 @@ private def checkVectors (start : Nat) (results : Array Bool) : IO Unit := do
         );
     }
 
-    let unary: [(&str, [Unary; 256]); 10] = [
+    let unary: [(&str, [Unary; 256]); 7] = [
         ("_mm_srai_epi32", imm8!(srai)),
         ("_mm_shuffle_epi32", imm8!(shuffle)),
         ("_mm_slli_si128", imm8!(slli)),
-        ("_mm_srli_si128", imm8!(_mm_srli_si128)),
-        ("_mm_slli_epi32", imm8!(_mm_slli_epi32)),
-        ("_mm_srli_epi32", imm8!(_mm_srli_epi32)),
         ("_mm_shufflelo_epi16", imm8!(shufflelo)),
         ("_mm_shufflehi_epi16", imm8!(shufflehi)),
         ("_mm_slli_epi16", imm8!(slli16)),

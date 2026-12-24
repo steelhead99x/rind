@@ -231,7 +231,7 @@ impl AesGcm {
     }
 }
 
-/// aws-lc's bitsliced AES and integer GHASH, for CPUs without the crypto
+/// Bitsliced AES and aws-lc's integer GHASH, for CPUs without the crypto
 /// extension. Both wipe themselves on drop.
 #[derive(Clone)]
 pub(crate) struct Portable {

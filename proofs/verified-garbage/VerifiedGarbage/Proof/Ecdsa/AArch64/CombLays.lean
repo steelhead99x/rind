@@ -4,7 +4,6 @@ import VerifiedGarbage.Proof.Ecdsa.AArch64.Lays
 import VerifiedGarbage.Proof.Ecdsa.AArch64.Stages
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.TComb
 public import VerifiedGarbage.Proof.Ecdsa.AArch64.Fixed
-import VerifiedGarbage.Proof.Ecdsa.AArch64.Padd
 import VerifiedGarbage.Proof.Ecdsa.AArch64.SlotOps
 import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.AddrArith
@@ -75,15 +74,6 @@ theorem combLayAt (hc : BaseCfgOk c) {i : Nat} (hi : i = PT ∨ i = EXPP) : Comb
     exact sl_bits0 c (hl x hx) (by rw [hJ]; unfold Cfg.combJ; omega_arith)
 
 theorem combLay (hc : BaseCfgOk c) : CombLay c.combCfg.toComb size := combLayAt hc (.inl rfl)
-
-/-- The comb's additions, inline or by calls. -/
-theorem combAddOk (hc : BaseCfgOk c) :
-    AddOk c.combCfg.M size (· ∈ combSlots c.combCfg.toComb) c.combCfg.S c.combCfg.A c.combCfg.E
-      c.combCfg.D c.padd :=
-  addOk_of hc (by
-    rw [combSlots_eq]
-    exact lay_map_em hc rfl rfl rfl (l := [AP, BM, ZERO, RX, RY, RZ, TX, TY, TZ, PT, T0, T1, T2, T3,
-      T4, T5, DX, DY, DZ]) (by decide))
 
 /-- The comb's entry is one area of `2 n` words. -/
 theorem combCfg_exy (c : Cfg) : c.combCfg.E.y = c.combCfg.E.x + 8 * c.combCfg.M.n := by

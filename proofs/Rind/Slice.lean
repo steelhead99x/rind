@@ -36,4 +36,19 @@ theorem try_from_copy_ok {T : Type} (N : Usize) (inst : core.marker.Copy T) (s :
   · exact ⟨a, rfl, hr.1⟩
   · exact absurd h hr
 
+/-- `<&[T; N]>::try_from(&[T])`, as Aeneas's library states the copying one. -/
+theorem try_from_shared_spec {T : Type} (N : Usize) (s : Slice T) :
+    core.array.TryFromSharedArraySlice.try_from N s
+      ⦃ (r : core.result.Result (Std.Array T N) core.array.TryFromSliceError) =>
+        match r with
+        | .Ok a => a.val = s.val ∧ a.length = N
+        | .Err () => s.length ≠ N ⦄ := by
+  unfold core.array.TryFromSharedArraySlice.try_from
+  split
+  · simp [WP.spec_ok]
+  · rename_i h
+    rw [WP.spec_ok]
+    intro e
+    exact h (UScalar.eq_of_val_eq (by rw [Slice.len_val, e]))
+
 end rind.spec

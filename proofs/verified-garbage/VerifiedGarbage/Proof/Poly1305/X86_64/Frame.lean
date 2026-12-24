@@ -270,13 +270,4 @@ theorem finalizeFrameSat_pre : ∃ s, (Spec.Poly1305.finalizeContract X86_64.abi
     Spec.Poly1305.finalizePost, X86_64.abi, X86_64.argRegs] [finalizeFrameSat, finalizeSat]
     using finalizeFrameSat
 
-theorem finalize_framed :
-    Verified X86_64.target
-      (Impl.StackScratch.X86_64.withStackScratch 136 .rcx Impl.Poly1305.X86_64.finalize)
-      (Spec.Poly1305.finalizeContract X86_64.abi 136) :=
-  X86_64.Verified.stackScratch (hpostOut := Proof.Poly1305.finalizePostOut_local _) (sig := Spec.Poly1305.finalizeSig) (nm := "scratch") (e := .u64)
-    (n := 16) (post := Spec.Poly1305.finalizePost X86_64.abi.ptrBits) (wa := false) (stack := 0)
-    (bytes := 136) finalize_verified (by decide) (by decide) (by decide)
-    (Code.all_of_spTest (by lit_decide)) (by lit_decide) finalizeFrameSat_pre
-
 end VG.Proof.Poly1305.X86_64

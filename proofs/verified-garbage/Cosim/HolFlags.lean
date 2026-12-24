@@ -25,8 +25,8 @@ private def forms : List (String × Nat × Nat × Insn) := Id.run do
     forms := forms ++ [
       ("SHL", 64, n, .vg (.shiftCl .shl d)), ("SHR", 64, n, .vg (.shiftCl .shr d)),
       ("SAR", 64, n, .vg (.shiftCl .sar d)), ("SAR", 64, n, .sar d n),
-      ("ROL", 64, n, .rol d n), ("SHLD", 64, n, .vg (.shld d r n)), ("SHRD", 64, n, .shrd d r n),
-      ("SHRD", 32, n, .shrd32Self d n)]
+      ("ROL", 64, n, .rol d n), ("ROL", 32, n, .rol32 d n), ("SHLD", 64, n, .vg (.shld d r n)),
+      ("SHRD", 64, n, .shrd d r n), ("SHRD", 32, n, .shrd32Self d n)]
   for cc in [Cond.e, .ne, .b, .ae] do
     forms := forms ++ [("CMOV", 64, 0, .vg (.cmov cc d src))]
   for cc in [Rind.X86_64.Cond.a, .be, .g, .ge, .l, .le] do

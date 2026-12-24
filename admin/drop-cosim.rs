@@ -253,8 +253,6 @@ entries! {
     drop_chacha20: rind::cipher::ChaCha20;
     drop_ecdsa_key_pair: rind::ecdsa::KeyPair;
     drop_ecdsa_scalar: rind::ecdsa::Scalar;
-    drop_ed448_key_pair: rind::ed448::KeyPair;
-    drop_ed448_seed: rind::ed448::Seed;
     drop_pkcs8: rind::encoding::Pkcs8;
     drop_sec1: rind::encoding::Sec1;
     drop_hkdf_prk: rind::hkdf::Prk;
@@ -358,7 +356,7 @@ fn slh_dsa<P: rind::slh_dsa::ParameterSet>() -> rind::slh_dsa::KeyPair<P> {
 
 fn agreement(r: &mut Runner) {
     use rind::agreement::*;
-    for algorithm in [&X25519, &X448, &ECDH_P256, &ECDH_P384, &ECDH_P521] {
+    for algorithm in [&X25519, &ECDH_P256, &ECDH_P384, &ECDH_P521] {
         let key = PrivateKey::generate(algorithm).unwrap();
         let peer = PrivateKey::generate(algorithm)
             .unwrap()
@@ -393,15 +391,6 @@ fn signatures(r: &mut Runner) {
         rind::ed25519::KeyPair::from_seed(ed25519.to_seed().as_ref()).unwrap(),
     );
     entry::drop_ed25519(r, "pkcs8", ed25519);
-    let ed448 = rind::ed448::KeyPair::generate().unwrap();
-    entry::drop_pkcs8(r, "ed448", ed448.to_pkcs8());
-    entry::drop_ed448_seed(r, "-", ed448.to_seed());
-    entry::drop_ed448_key_pair(
-        r,
-        "seed",
-        rind::ed448::KeyPair::from_seed(ed448.to_seed().as_ref()).unwrap(),
-    );
-    entry::drop_ed448_key_pair(r, "generated", ed448);
     entry::drop_rsa_key_pair(r, "-", rsa());
     entry::drop_boxed_rsa_key_pair(r, "-", rind::Boxed::new(rsa()));
     entry::drop_rsa_decrypting_key(
@@ -482,11 +471,6 @@ fn key_pair(r: &mut Runner) {
         r,
         "ed25519",
         KeyPair::Ed25519(rind::ed25519::KeyPair::from_pkcs8(ED25519).unwrap()),
-    );
-    entry::drop_key_pair(
-        r,
-        "ed448",
-        KeyPair::Ed448(rind::ed448::KeyPair::generate().unwrap()),
     );
     entry::drop_key_pair(r, "rsa", KeyPair::Rsa(rind::Boxed::new(rsa())));
     use rind::slh_dsa::*;
@@ -639,7 +623,6 @@ fn hpke(r: &mut Runner) {
     use rind::hpke::*;
     for kem in [
         &DHKEM_X25519_HKDF_SHA256,
-        &DHKEM_X448_HKDF_SHA512,
         &DHKEM_P256_HKDF_SHA256,
         &DHKEM_P384_HKDF_SHA384,
         &DHKEM_P521_HKDF_SHA512,

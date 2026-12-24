@@ -37,6 +37,19 @@ theorem arithmetic_words (d n m a : Reg) :
       simp [dispatch, ite_eq_iff, reg, width]
       bv_decide
 
+theorem umull_word (d n m : Reg) :
+    Decodes (.umull d n m) (.umaddl (reg d) (reg n) 31 0 (reg m) 1) := by
+  have := reg_lt d
+  have := reg_lt n
+  have := reg_lt m
+  simp only [Decodes, Instr.encode, Enc.r31, Enc.rdnm, Option.some.injEq, List.cons.injEq, and_true]
+  apply pack
+  all_goals first
+    | solve | repeat' first | apply Nat.or_lt_two_pow | omega
+    | simp only [BitVec.ofNat_or, BitVec.ofNat_mul, gpr]
+      simp [dispatch, ite_eq_iff, reg]
+      bv_decide
+
 theorem movZero_word (d : Reg) :
     RindDecodes (.movZero d) (.orrR (reg d) 31 0 31 0 0 1 1) := by
   have := reg_lt d

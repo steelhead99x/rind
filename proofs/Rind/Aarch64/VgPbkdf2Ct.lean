@@ -11,10 +11,10 @@ import all Rind.VgAudit.Artifacts.Pbkdf2Sha1.AArch64
 import all Rind.VgAudit.Artifacts.Pbkdf2Sha256.AArch64
 import all Rind.VgAudit.Artifacts.Pbkdf2Sha384.AArch64
 import all Rind.VgAudit.Artifacts.Pbkdf2Sha512.AArch64
-import all VerifiedGarbage.Artifacts.Pbkdf2Sha1.AArch64
-import all VerifiedGarbage.Artifacts.Pbkdf2Sha256.AArch64
-import all VerifiedGarbage.Artifacts.Pbkdf2Sha384.AArch64
-import all VerifiedGarbage.Artifacts.Pbkdf2Sha512.AArch64
+import all VgOwned.Artifacts.Pbkdf2Sha1.AArch64
+import all VgOwned.Artifacts.Pbkdf2Sha256.AArch64
+import all VgOwned.Artifacts.Pbkdf2Sha384.AArch64
+import all VgOwned.Artifacts.Pbkdf2Sha512.AArch64
 public section
 
 /-!

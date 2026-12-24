@@ -1,6 +1,6 @@
 module
 public import VerifiedGarbage.Impl.AesGcm.X86_64.Contiguous
-public import VerifiedGarbage.Proof.AesGcm.X86_64.Short.BoundedInput
+public import VerifiedGarbage.Proof.AesGcm.X86_64.Short.BoundedSpans
 import VerifiedGarbage.Proof.Framework.X86_64.RegUpd
 import VerifiedGarbage.Proof.Framework.X86_64.Exec
 import VerifiedGarbage.Proof.AesGcm.X86_64.CTBase

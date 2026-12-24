@@ -1,6 +1,6 @@
 module
 
-public import VerifiedGarbage.Spec.Gcm.OutOfPlace
+public import VerifiedGarbage.Spec.Gcm.Precomputed
 
 /-! # The contracts of AES-GCM's functions with the powers in the key context
 
@@ -87,19 +87,6 @@ def sealGatherPrecomputedSig : Sig where
     ("src", .slices .u8 "src_count"), ("dst", .slice true .u8 "len"),
     ("tag", .array true .u8 16)]
 
-/-- `sealGatherPre`, and the key context at `ctx` holds the powers of its
-hash subkey. -/
-def sealGatherPrecomputedPre (pb : Nat) :
-    Curry (Proof.Gcm.sealGatherPrecomputedSig.words pb) (Mem → Prop) :=
-  fun ctx rounds _nonce _nonceLen _aad _aadLen src srcCount _dst len _tag m =>
-    (rounds.toNat = 10 ∨ rounds.toNat = 12 ∨ rounds.toNat = 14) ∧
-      gatheredLen pb m src srcCount.toNat = len.toNat ∧ PowersRepr m ctx
-
-/-- `sealGatherContract`, with the larger key context. -/
-def sealGatherPrecomputedContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract M :=
-  Proof.Gcm.sealGatherPrecomputedSig.contract A (pre := Proof.Gcm.sealGatherPrecomputedPre A.ptrBits)
-    (post := sealGatherPost A.ptrBits) (writeArgs := true) (stack := stack)
-
 /-- `vg_aes_gcm_open_to_precomputed(ctx: *const [u64; 128], rounds: usize, nonce: *const u8, nonce_len: usize, aad: *const u8, aad_len: usize, src: *const u8, len: usize, dst: *mut u8, dst_len: usize, tag: *const u8, tag_len: usize) -> u32`:
 `openToSig` with the larger key context. -/
 def openToPrecomputedSig : Sig where
@@ -115,12 +102,5 @@ def openToPrecomputedPre (pb : Nat) : Curry (Proof.Gcm.openToPrecomputedSig.word
   fun ctx rounds _nonce _nonceLen _aad _aadLen _src len _dst dstLen _tag _tagLen m =>
     (rounds.toNat = 10 ∨ rounds.toNat = 12 ∨ rounds.toNat = 14) ∧
       dstLen.toNat = len.toNat ∧ PowersRepr m ctx
-
-/-- `openToContract`, with the larger key context; it may leak what
-`openToContract` may (`openToLeak`). -/
-def openToPrecomputedContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract M :=
-  Proof.Gcm.openToPrecomputedSig.contract A (pre := Proof.Gcm.openToPrecomputedPre A.ptrBits)
-    (post := openToPost A.ptrBits)
-    (writeArgs := true) (stack := stack) (leak := some (openToLeak A.ptrBits))
 
 end VG.Proof.Gcm

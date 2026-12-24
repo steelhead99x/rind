@@ -19,7 +19,8 @@ public import VerifiedGarbage.Proof.Framework.X86_64.TaintErase
 public import VerifiedGarbage.Proof.Framework.X86_64.Abi
 import VerifiedGarbage.Proof.Weierstrass.X86_64.CallVerified
 import VerifiedGarbage.Proof.Framework.X86_64.CallInlineSig
-import VerifiedGarbage.Proof.Ecdh.X86_64.Lit
+import VerifiedGarbage.Proof.Weierstrass.X86_64.P256Literals
+meta import VerifiedGarbage.Proof.Weierstrass.X86_64.P256Literals
 public import VerifiedGarbage.Impl.Ecdh.P256.X86_64
 import VerifiedGarbage.Proof.Framework.LitShare
 meta import VerifiedGarbage.Proof.Ecdh.X86_64.Main
@@ -30,7 +31,6 @@ meta import VerifiedGarbage.Proof.Framework.X86_64.TaintErase
 meta import VerifiedGarbage.Proof.Framework.X86_64.Abi
 meta import VerifiedGarbage.Proof.Weierstrass.X86_64.CallVerified
 meta import VerifiedGarbage.Proof.Framework.X86_64.CallInlineSig
-meta import VerifiedGarbage.Proof.Ecdh.X86_64.Lit
 meta import VerifiedGarbage.Impl.Ecdh.P256.X86_64
 meta import VerifiedGarbage.Proof.Framework.LitShare
 import VerifiedGarbage.Proof.Framework.KernelRfl
@@ -234,32 +234,6 @@ theorem mulQJP256_ok (hI : Weierstrass.X86_64.InvSounds) (hL : Weierstrass.Law S
     (Weierstrass.unitMod_pow_two (p256_ok hI).p_odd _) hL (p256_ok hI).am3 (fun _ => by kernel_rfl)) (by decide) (by decide) (by decide)
     (by decide)
 
-theorem ecdh_x86 (hL : Weierstrass.Law Spec.P256.curve) (hI : Weierstrass.X86_64.InvSounds)
-    (hO : Weierstrass.PrimeOrder Spec.P256.curve) (hK : Weierstrass.KilledByN Spec.P256.curve) (s : State) (hs : ecdhX86_64.pre s) :
-    ∃ t s', Exec isa exchangeP256.inline s t s' ∧ abiPreserved s s' ∧ ecdhX86_64.post s s' :=
-  ecdh_x86_of (p256_ok hI) hL (mulQJP256_ok hI hL hO hK) (mulQJ_w (p256_ok hI))
-    (fun _ => pre_of) (fun _ _ => post_of) rfl (by lit_decide) (by lit_decide) (by lit_decide) s hs
-
-/-- `exchangeP256` without its displacements, as a literal of shared blocks
-(`materialize_shared`): what its constant-time check analyses
-(`Proof/Framework/X86_64/TaintErase.lean`). -/
-def exchangeP256Erased : Prog isa := Code.erase exchangeP256
-
-materialize_shared exchangeP256Erased
-
-theorem ecdh_ct : ConstantTime isa ecdhX86_64.pre ecdhX86_64.pub exchangeP256 := by
-  refine VG.Taint.constantTime_mapBlocks (c' := exchangeP256Erased) taintS_eraseInv
-    (Taint.ofRegs [.rdi, .rsi, .rdx, .rcx, .rsp]) rfl ?_ rfl (by taint_decide)
-  intro s₁ s₂ _ _ ⟨h0, h1, h2, h3, h4⟩
-  refine Taint.agree_ofRegs fun r hr => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-  rcases hr with rfl | rfl | rfl | rfl | rfl
-  · exact h1
-  · exact h2
-  · exact h3
-  · exact h4
-  · exact h0
-
 /-- The contract with 8 bytes of stack, for the calls' return address. -/
 theorem implies8 :
     ecdhX86_64.Implies (Spec.Ecdh.Instance.exchangeContract Spec.EcKey.P256.inst X86_64.abi 8) :=
@@ -276,31 +250,5 @@ theorem ecdh_patch (s b : State) (hv : Mem) (u : Nat → BitVec 64)
   have hb := Clear.wr_bytes (Sig.clear_of_pre hs) (p := s.gpr .rdi) (n := 32)
     (by rw [hwr]; simp) (by decide)
   simpa only [ecdhX86_64, State.patch_gpr, EcKey.bytesAt_patch hb] using hp
-
-theorem ecdh_verified (hL : Weierstrass.Law Spec.P256.curve) (hI : Weierstrass.X86_64.InvSounds)
-    (hO : Weierstrass.PrimeOrder Spec.P256.curve) (hK : Weierstrass.KilledByN Spec.P256.curve) :
-    Verified X86_64.target exchangeP256 (Spec.Ecdh.Instance.exchangeContract Spec.EcKey.P256.inst X86_64.abi 8) :=
-  Verified.of_inline_ct (by lit_decide) (ecdh_x86 hL hI hO hK) ecdh_ct implies8
-    (fun _ h => Sig.clear_of_pre h) ecdh_patch
-
-/-! ## Without secret residue -/
-
-theorem exchange_codeSp : exchangeP256.all (fun i => !VG.X86_64.isa.writesSp i) = true := by
-  sp_safe
-
-/-- `vg_ecdh_p256` as emitted (`Impl.Ecdh.X86_64.Fn.exchangeP256`), its cleanup included,
-meets its contract in constant time and returns without secret residue. -/
-theorem exchange_scrubbed (hL : Weierstrass.Law Spec.P256.curve) (hI : Weierstrass.X86_64.InvSounds)
-    (hO : Weierstrass.PrimeOrder Spec.P256.curve) (hK : Weierstrass.KilledByN Spec.P256.curve) :
-    VerifiedScrubbed X86_64.target Impl.Ecdh.X86_64.Fn.exchangeP256 (Spec.Ecdh.P256.exchangeApi.contract X86_64.abi 8) 32 :=
-  X86_64.Scrub.verifiedScrubbedAll (api := Spec.Ecdh.P256.exchangeApi)
-    { code := exchangeP256
-      stack := 8
-      verified := ecdh_verified hL hI hO hK
-      spSafe := exchange_codeSp } .sse (VG.Proof.EcKey.X86_64.Scrub.exchangeOut _ _)
-
-theorem exchange_spSafe :
-    Impl.Ecdh.X86_64.Fn.exchangeP256.all (fun i => !VG.X86_64.isa.writesSp i) = true :=
-  X86_64.Scrub.scrubKs_spSafe exchange_codeSp
 
 end VG.Proof.Ecdh.X86_64

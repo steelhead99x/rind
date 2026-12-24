@@ -31,17 +31,6 @@ pub(super) fn run(run: &mut Run) {
                 &["hpke", "derive", &suite[0], &jh(&t, "ikmR")],
                 &jh(&t, "skRm"),
             );
-            if kem == 33 {
-                let enc = jh(&t, "enc");
-                let pk = jh(&t, "pkRm");
-                let dh = run.ask(Vector, &["x448", &jh(&t, "skRm"), &enc]);
-                run.check(
-                    Vector,
-                    &label,
-                    &["hpke", "dh", "33", &dh, &enc, &pk],
-                    &jh(&t, "shared_secret"),
-                );
-            }
             let [k, d, a] = &suite;
             run.check(
                 Vector,
@@ -281,13 +270,6 @@ pub(super) fn random(run: &mut Run, pq: bool) {
                 "aes-gcm",
             ),
             (
-                &hpke::DHKEM_X448_HKDF_SHA512,
-                "33",
-                &hpke::AES_128_GCM,
-                "1",
-                "aes-gcm",
-            ),
-            (
                 &hpke::DHKEM_X25519_HKDF_SHA256,
                 "32",
                 &hpke::CHACHA20_POLY1305,
@@ -302,13 +284,8 @@ pub(super) fn random(run: &mut Run, pq: bool) {
         let seed = hex(sk.to_bytes().as_ref());
         run.check(Rind, "derive", &["hpke", "derive", id, &hex(&ikm)], &seed);
         let pk = hex(sk.public_key().as_ref());
-        let coins = hex(&run.rng.bytes(if id == "33" { 56 } else { 32 }));
-        let (ss, enc) = if id == "33" {
-            let base = format!("05{}", "00".repeat(55));
-            let enc = run.ask(Rind, &["x448", &coins, &base]);
-            let dh = run.ask(Rind, &["x448", &coins, &pk]);
-            (run.ask(Rind, &["hpke", "dh", id, &dh, &enc, &pk]), enc)
-        } else if id == "32" {
+        let coins = hex(&run.rng.bytes(32));
+        let (ss, enc) = if id == "32" {
             let enc = run.ask(Rind, &["x25519", &coins, "09"]);
             let dh = run.ask(Rind, &["x25519", &coins, &pk]);
             (run.ask(Rind, &["hpke", "dh", &dh, &enc, &pk]), enc)

@@ -14,7 +14,7 @@ import VerifiedGarbage.Proof.Ecdsa.AArch64.Verified
 public import VerifiedGarbage.Proof.P256.EcdhDouble.Certificate
 import Mathlib.Data.Int.ModEq
 public import VerifiedGarbage.Proof.Weierstrass.InvToM
-public import VerifiedGarbage.Proof.P256.EcdhJac.DbluCertificate
+public import VerifiedGarbage.Proof.Weierstrass.AArch64.P256Literals
 public import VerifiedGarbage.Proof.P256.EcdhJac.OutCertificate
 public import VerifiedGarbage.Proof.P256.EcdhTable.Dblu
 public import VerifiedGarbage.Proof.P256.EcdhTable.Zaddu
@@ -24,7 +24,6 @@ public import VerifiedGarbage.Proof.P256.VerifyAllocated.JacTail
 public import VerifiedGarbage.Proof.P256.VerifyAllocated.MixedHead
 public import VerifiedGarbage.Proof.P256.VerifyAllocated.MixedTail
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.ArithmeticCachedHead
-public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.ArithmeticJacHead
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.ArithmeticJacTail
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.ArithmeticMixedHead
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.ArithmeticMixedTail
@@ -34,7 +33,6 @@ public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.ArithmeticTableT
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.P256Bounds
 public import VerifiedGarbage.Proof.Weierstrass.PrimeOrder
 public import VerifiedGarbage.Proof.Ecdh.AArch64.Contract
-public import VerifiedGarbage.Proof.Ecdh.AArch64.Lit
 import VerifiedGarbage.Proof.Ecdh.AArch64.Verified
 import VerifiedGarbage.Proof.P256.Prime
 import VerifiedGarbage.Proof.Ecdsa.AArch64.Lays

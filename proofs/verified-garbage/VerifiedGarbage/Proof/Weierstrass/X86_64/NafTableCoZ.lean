@@ -11,7 +11,7 @@ import VerifiedGarbage.Proof.Weierstrass.X86_64.JacZero
 import VerifiedGarbage.Proof.Weierstrass.X86_64.TCombDigit
 import VerifiedGarbage.Proof.Framework.RelCTAssoc
 import VerifiedGarbage.Proof.Framework.Block
-import VerifiedGarbage.Proof.Weierstrass.PointContract
+import VerifiedGarbage.Impl.Weierstrass.Layout.Point
 public import VerifiedGarbage.Proof.Weierstrass.X86_64.NafLayout
 public import VerifiedGarbage.Proof.Weierstrass.X86_64.Fprog
 

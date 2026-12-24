@@ -1,7 +1,7 @@
 module
 
 import VerifiedGarbage.Proof.Gcm.Compose
-public import VerifiedGarbage.Spec.Gcm.OutOfPlace
+public import VerifiedGarbage.Spec.Gcm.Precomputed
 import VerifiedGarbage.Proof.Cmac.Spec
 import VerifiedGarbage.Proof.Framework.Mem
 import VerifiedGarbage.Proof.Framework.Omega
@@ -62,15 +62,6 @@ theorem listed_cons (m : Mem) (p : Addr) (n : Nat) :
   rfl
 
 
-theorem gathered_cons (m : Mem) (p : Addr) (n : Nat) :
-    gathered 64 m p (n+1)=bytesAt m (m.readW p 64) (m.readW (p+8) 64).toNat++gathered 64 m (p+16) n := by
-  simp only [gathered,listed_cons,List.flatMap_cons]
-
-
-theorem gatheredLen_cons (m : Mem) (p : Addr) (n : Nat) :
-    gatheredLen 64 m p (n+1)=(m.readW (p+8) 64).toNat+gatheredLen 64 m (p+16) n := by
-  simp only [gatheredLen,listed_cons,List.map_cons,List.sum_cons]
-
 /-- The slices `n + 1` descriptors list: those of the first `n`, then the
 last. -/
 theorem listed_succ (pb : Nat) (m : Mem) (e : Elem) (p : Addr) (n : Nat) :
@@ -78,23 +69,6 @@ theorem listed_succ (pb : Nat) (m : Mem) (e : Elem) (p : Addr) (n : Nat) :
       [⟨(m.readW (p + BitVec.ofNat 64 (n * (2 * (pb / 8)))) pb).setWidth 64,
         (m.readW (p + BitVec.ofNat 64 (n * (2 * (pb / 8))) + BitVec.ofNat 64 (pb / 8)) pb).toNat * e.size⟩] := by
   simp [Sig.listed, List.range_succ]
-
-theorem gathered_succ (pb : Nat) (m : Mem) (p : Addr) (n : Nat) :
-    gathered pb m p (n + 1) = gathered pb m p n ++
-      bytesAt m ((m.readW (p + BitVec.ofNat 64 (n * (2 * (pb / 8)))) pb).setWidth 64)
-        (m.readW (p + BitVec.ofNat 64 (n * (2 * (pb / 8))) + BitVec.ofNat 64 (pb / 8)) pb).toNat := by
-  simp [gathered, listed_succ, Elem.size]
-
-theorem gatheredLen_succ (pb : Nat) (m : Mem) (p : Addr) (n : Nat) :
-    gatheredLen pb m p (n + 1) = gatheredLen pb m p n +
-      (m.readW (p + BitVec.ofNat 64 (n * (2 * (pb / 8))) + BitVec.ofNat 64 (pb / 8)) pb).toNat := by
-  simp [gatheredLen, listed_succ, Elem.size]
-
-theorem length_gathered (pb : Nat) (m : Mem) (p : Addr) (n : Nat) :
-    (gathered pb m p n).length = gatheredLen pb m p n := by
-  induction n with
-  | zero => simp [gathered, gatheredLen, Sig.listed]
-  | succ n ih => rw [gathered_succ, gatheredLen_succ, List.length_append, ih, Cmac.bytesAt_length]
 
 theorem length_fullTag (ciph : Block → Block) (h : Block) (iv a c : List Byte) :
     (fullTag ciph h iv a c).length = 16 := by

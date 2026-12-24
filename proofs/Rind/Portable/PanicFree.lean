@@ -5,7 +5,7 @@ public import Rind.Portable.RsaDispatch
 public import Rind.Portable.X25519Agreement
 public import Rind.Portable.XWing
 @[expose] public section
-open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
+open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa rind.portable.mlkem
 
 /-!
 # Hostile-input entry points never panic on the portable backend
@@ -25,7 +25,7 @@ theorem x25519_agree_panic_free (h : Runs) (key : high.agreement.PrivateKey)
   .of_spec (x25519_agree h key k hk peer)
 
 theorem xwing_ciphertext_new_panic_free (M : mid.xwing.MlKem768) (s : Slice U8) :
-    PanicFree (high.kem.Ciphertext.new (high.kem.xwing M) s) :=
+    PanicFree (high.kem.Ciphertext.new (high.kem.xwing M).inst s) :=
   .of_spec (XWing.ciphertext_new M s)
 
 theorem rsa_signature_from_pkcs1_panic_free (h : Runs) (hheld : low.entry.Entry.assert_held = ok ())

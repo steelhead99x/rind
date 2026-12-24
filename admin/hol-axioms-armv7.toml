@@ -340,6 +340,111 @@ theorem = "KECCAK_F1600_NEON_SUBROUTINE_CORRECT"
 routine = "keccak_f1600_neon"
 stack = 72 # R4 and LR, D8-D15
 
+[[axiom]]
+name = "gcm_init_neon_spec_generated"
+wrapper = "rind::low::arm::ghash_armv4::init"
+file = "armv7/gcm_init_neon.ml"
+rind = true
+module = "Aes"
+theorem = "GCM_INIT_NEON_SUBROUTINE_CORRECT"
+routine = "gcm_init_neon"
+
+[[axiom]]
+name = "gcm_ghash_neon_spec_generated"
+wrapper = "rind::low::arm::ghash_armv4::ghash_blocks"
+file = "armv7/gcm_ghash_neon.ml"
+rind = true
+module = "Aes"
+theorem = "GCM_GHASH_NEON_SUBROUTINE_CORRECT"
+routine = "gcm_ghash_neon"
+
+[[axiom]]
+name = "gcm_init_v8_spec_generated"
+wrapper = "rind::low::arm::ghashv8_armx::init"
+file = "armv7/gcm_init_v8.ml"
+rind = true
+module = "Aes"
+theorem = "GCM_INIT_V8_SUBROUTINE_CORRECT"
+routine = "gcm_init_v8"
+
+[[axiom]]
+name = "gcm_ghash_v8_spec_generated"
+wrapper = "rind::low::arm::ghashv8_armx::ghash_blocks"
+file = "armv7/gcm_ghash_v8.ml"
+rind = true
+module = "Aes"
+theorem = "GCM_GHASH_V8_SUBROUTINE_CORRECT"
+routine = "gcm_ghash_v8"
+stack = 64
+
+[[axiom]]
+name = "chacha_nohw_spec_generated"
+wrapper = "rind::low::arm::chacha_armv4::cipher_nohw"
+file = "armv7/chacha_armv4.ml"
+rind = true
+module = "ChaCha20"
+theorem = "CHACHA20_CTR32_NOHW_SUBROUTINE_CORRECT"
+routine = "ChaCha20_ctr32_nohw"
+stack = 176
+
+[[axiom]]
+name = "chacha_neon_spec_generated"
+wrapper = "rind::low::arm::chacha_armv4::cipher_neon"
+file = "armv7/chacha_armv4.ml"
+rind = true
+module = "ChaCha20"
+theorem = "CHACHA20_CTR32_NEON_SUBROUTINE_CORRECT"
+routine = "ChaCha20_ctr32_neon"
+stack = 256
+
+[[vocab]]
+hol = "chacha20_encrypt"
+type = "((8)word)list->(32)word->((8)word)list->((8)word)list->((8)word)list"
+lean = "(rind.spec.s2n.chacha20Encrypt {0} {1} {2} {3})"
+import = "Rind.S2nChaCha20Poly1305"
+why = "`chacha20Encrypt` in `Rind/S2nChaCha20Poly1305.lean` transliterates s2n-bignum's `chacha20_encrypt`; `Rind/Spec.lean`'s own encryption equals it only for a 32-byte key and a 12-byte nonce, which `chacha20Encrypt_eq` proves"
+
+[[vocab]]
+hol = "word_join"
+type = "(64)word->(64)word->(128)word"
+lean = "({0} ++ {1})"
+why = "`word_join h l` is the word with high half `h`, as `BitVec`'s `++` puts its left operand high"
+
+[[vocab]]
+hol = "ghash_twist"
+type = "(128)word->(128)word"
+lean = "(rind.s2n.ghashTwist {0})"
+import = "Rind.S2nGcm"
+why = "`ghashTwist` in `Rind/S2nGcm.lean` transliterates s2n-bignum's `ghash_twist`"
+
+[[vocab]]
+hol = "h_power"
+type = "(128)word->num->(128)word"
+lean = "(rind.s2n.hPower {0} {1})"
+import = "Rind.S2nGcm"
+why = "`hPower` in `Rind/S2nGcm.lean` transliterates s2n-bignum's recursion `h_power`"
+
+[[vocab]]
+hol = "byteswap128"
+type = "(128)word->(128)word"
+lean = "(rind.s2n.byteswap128 {0})"
+import = "Rind.S2nGcm"
+why = "`byteswap128` in `Rind/S2nGcm.lean` transliterates s2n-bignum's swap of a word's 64-bit halves"
+
+[[vocab]]
+hol = "karatsuba_mid"
+type = "(128)word->(64)word"
+lean = "(rind.s2n.karatsubaMid {0})"
+import = "Rind.S2nGcm"
+why = "`karatsubaMid` in `Rind/S2nGcm.lean` transliterates s2n-bignum's exclusive or of a word's halves"
+
+[[vocab]]
+hol = "nist_ghash"
+type = "(128)word->(128)word->((128)word)list->(128)word"
+lean = "(rind.s2n.nistGhash {0} {1} {2})"
+import = "Rind.S2nGcm"
+why = "`nistGhash` in `Rind/S2nGcm.lean` transliterates s2n-bignum's `nist_ghash`, SP 800-38D's fold from the given accumulator"
+
 [[vocab]]
 hol = "EL"
 type = "num->((64)word)list->(64)word"
@@ -383,6 +488,12 @@ hol = "="
 type = "(128)word->(128)word->bool"
 lean = "({0} = {1})"
 why = "equality of 128-bit words"
+
+[[vocab]]
+hol = "="
+type = "((8)word)list->((8)word)list->bool"
+lean = "({0} = {1})"
+why = "equality of byte lists"
 
 [[vocab]]
 hol = "word"

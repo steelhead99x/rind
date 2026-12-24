@@ -36,6 +36,31 @@ VBMI/VBMI2, eight-way SHAKE128 squeezing where it has AVX-512 F+VL without
 VBMI/VBMI2, and the four-way sampler on each half otherwise. -/
 def Probes8x (k : ℕ) : Prop := k = 4 → ∃ o, low.x86_64.cpu.HaveAvx512ForMlKem.check = ok o
 
+/-- The CPU probe for pyca/verified-garbage's key generation and
+decapsulation answers, which rind asks for a rank-3 matrix. -/
+def KeyPairProbe (k : ℕ) : Prop := k = 3 → ∃ o, low.x86_64.mlkem768_vg.KeyPair.check = ok o
+
+/-- The CPU probe for pyca/verified-garbage's encapsulation answers, which
+rind asks for a rank-3 matrix. -/
+def EncapsProbe (k : ℕ) : Prop := k = 3 → ∃ o, low.x86_64.mlkem768_vg.Encaps.check = ok o
+
+/-- pyca/verified-garbage's encapsulation does not run at rank `k`: it handles
+only rank 3, and there its probe finds nothing. -/
+def NoEncaps (k : ℕ) : Prop := k = 3 → low.x86_64.mlkem768_vg.Encaps.check = ok none
+
+theorem keyPair_check (h : KeyPairProbe 3) : ∃ o, low.x86_64.mlkem768_vg.KeyPair.check = ok o := h rfl
+
+theorem encaps_check (h : EncapsProbe 3) : ∃ o, low.x86_64.mlkem768_vg.Encaps.check = ok o := h rfl
+
+theorem noEncaps_iff : NoEncaps 3 ↔ low.x86_64.mlkem768_vg.Encaps.check = ok none :=
+  ⟨fun h => h rfl, fun h _ => h⟩
+
+theorem keyPairProbe_of_ne {k : ℕ} (h : k ≠ 3) : KeyPairProbe k := fun h3 => absurd h3 h
+
+theorem encapsProbe_of_ne {k : ℕ} (h : k ≠ 3) : EncapsProbe k := fun h3 => absurd h3 h
+
+theorem noEncaps_of_ne {k : ℕ} (h : k ≠ 3) : NoEncaps k := fun h3 => absurd h3 h
+
 theorem simd_cases (hv : Simd) : HasAvx2 ∨ low.x86_64.cpu.HaveAvx2.check = ok none := by
   obtain ⟨o, ho⟩ := hv
   cases o with

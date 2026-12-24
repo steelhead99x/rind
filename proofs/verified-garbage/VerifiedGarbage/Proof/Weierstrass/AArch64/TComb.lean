@@ -26,7 +26,7 @@ public import VerifiedGarbage.Proof.Weierstrass.AArch64.TCombDigit
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.TCombSelectV
 public import VerifiedGarbage.Proof.Weierstrass.Law3
 public import VerifiedGarbage.Proof.Weierstrass.CombDigitW
-public import VerifiedGarbage.Proof.Ed25519.AArch64.SqrRows
+public import VerifiedGarbage.Proof.Ed25519.AArch64.RowAcc
 public import VerifiedGarbage.Proof.Framework.AArch64.Simd
 public import VerifiedGarbage.Proof.Framework.AArch64.Simd64
 public import VerifiedGarbage.Proof.Framework.AArch64.SimdMem64

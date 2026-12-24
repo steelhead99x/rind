@@ -5,7 +5,11 @@ use rind::{Error, argon2::*};
 use crate::unit::ct;
 
 // The least memory each lane may have, to keep the tests fast.
-const SMALL: Params = match Params::new(16, 2, 2) {
+const SMALL: Params = match Params::new(Config {
+    memory_kib: 16,
+    passes: 2,
+    lanes: 2,
+}) {
     Ok(params) => params,
     Err(_) => panic!(),
 };
@@ -23,7 +27,10 @@ fn lengths() {
         secret.derive(SMALL, &[0; 7], &mut out),
         Err(Error::WrongLength)
     );
-    assert_eq!(secret.verify(SMALL, &[0; 7], &out), Err(Error::WrongLength));
+    assert_eq!(
+        secret.verify(SMALL, &[0; 7], &[0; 16]),
+        Err(Error::WrongLength)
+    );
     assert_eq!(out, [0; 4]);
     // RFC 9106's shortest tag is 4 bytes.
     let mut short = [0u8; 3];
@@ -36,8 +43,29 @@ fn lengths() {
         Err(Error::WrongLength)
     );
     let empty = Secret::new(b"");
-    empty.derive(SMALL, &[0; 8], &mut out).unwrap();
-    assert_eq!(empty.verify(SMALL, &[0; 8], &out), Ok(()));
+    let mut key = [0; 16];
+    empty.derive(SMALL, &[0; 8], &mut key).unwrap();
+    assert_eq!(empty.verify(SMALL, &[0; 8], &key), Ok(()));
+}
+
+#[test]
+fn verify_requires_at_least_16_bytes() {
+    let secret = Secret::new(b"password");
+    let salt = b"saltsalt";
+
+    for len in 4..16 {
+        let mut key = vec![0; len];
+        secret.derive(SMALL, salt, &mut key).unwrap();
+        assert_eq!(
+            secret.verify(SMALL, salt, &key),
+            Err(Error::WrongLength),
+            "{len} bytes"
+        );
+    }
+
+    let mut key = [0; 16];
+    secret.derive(SMALL, salt, &mut key).unwrap();
+    assert_eq!(secret.verify(SMALL, salt, &key), Ok(()));
 }
 
 // Only a 32-bit address space is too small for Argon2's largest memory,
@@ -47,14 +75,19 @@ fn lengths() {
 #[test]
 fn unallocatable() {
     let mut out = [0u8; 4];
-    let huge = Params::new(u32::MAX, 1, 1).unwrap();
+    let huge = Params::new(Config {
+        memory_kib: u32::MAX,
+        passes: 1,
+        lanes: 1,
+    })
+    .unwrap();
     assert_eq!(
         Secret::new(b"password").derive(huge, &[0; 8], &mut out),
         Err(Error::OutOfMemory)
     );
     assert_eq!(out, [0; 4]);
     assert_eq!(
-        Secret::new(b"password").verify(huge, &[0; 8], &out),
+        Secret::new(b"password").verify(huge, &[0; 8], &[0; 16]),
         Err(Error::OutOfMemory)
     );
 }
@@ -79,7 +112,12 @@ fn verify_checks_every_byte() {
         secret.verify(SMALL, b"saltsalu", &key),
         Err(Error::BadSignature)
     );
-    let more = Params::new(16, 3, 2).unwrap();
+    let more = Params::new(Config {
+        memory_kib: 16,
+        passes: 3,
+        lanes: 2,
+    })
+    .unwrap();
     assert_eq!(secret.verify(more, salt, &key), Err(Error::BadSignature));
     // The tag length is hashed in, so a prefix of a longer key differs.
     let mut longer = [0u8; 21];

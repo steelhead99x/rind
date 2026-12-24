@@ -758,7 +758,8 @@ theorem public_key_from_secret_spec (h : RunsSha3) (hmcdt : ∃ g, low.mcdt.Mcdt
   step with sk_t0_spec P K L EP hK hL hEP hKv hL7 hEP8 as ⟨i8, hi8⟩
   step with core.slice.index.SliceIndexRangeFromUsizeSlice.index.step_spec { start := i8 } sk
     (by show i8.val ≤ sk.length; rw [hi8, hskl]; clear * -; omega) as ⟨s16, hs16, hs16l⟩
-  step with ct_equal_word_spec h.2.1 s15 s16 as ⟨t0w, ht0w⟩
+  -- armv7: have hs15b : s15.length < 2 ^ 32 := by rw [hs15l]; show i5.val < _; rw [hi5]; clear * - hKv; omega
+  step with ct_equal_word_spec h.2.1 s15 s16 /- armv7: hs15b -/ as ⟨t0w, ht0w⟩
   step with sponge_new_spec 136#usize (by decide) 31#u8 as ⟨sp, hsp⟩
   step with sponge_absorb_spec h (by decide) sp [] hsp _ as ⟨sp1, hsp1⟩
   step with shake_new_spec (by decide) sp1 _ hsp1 as ⟨xof, hxof⟩
@@ -768,7 +769,10 @@ theorem public_key_from_secret_spec (h : RunsSha3) (hmcdt : ∃ g, low.mcdt.Mcdt
   step with core.slice.index.SliceIndexRangeUsizeSlice.index.step_spec { start := i9, «end» := i10 } sk
     (by show i9.val ≤ i10.val; rw [hi9, hi10]; decide)
     (by show i10.val ≤ sk.length; rw [hi10, hskl]; clear * -; omega) as ⟨s21, hs21, hs21l⟩
-  step with ct_equal_word_spec h.2.1 _ s21 as ⟨trw, htrw⟩
+  -- armv7: have htrb : ∀ a : Std.Array U8 64#usize, a.to_slice.length < 2 ^ 32 := by
+  -- armv7:   intro a
+  -- armv7:   simp [Std.Array.to_slice, Slice.length]
+  step with ct_equal_word_spec h.2.1 _ s21 /- armv7: (htrb _) -/ as ⟨trw, htrw⟩
   simp only [public_slice_ok, bind_ok]
   step as ⟨i11, hi11⟩
   have hsb := hsback s10 t01 hs10l (by rw [hct3, hb8l, hi7, hi6, hi2, hel]; clear * -; omega)

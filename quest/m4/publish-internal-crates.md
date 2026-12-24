@@ -10,7 +10,7 @@ Non-goals: publishing the test crate `rind-tests`, bypassing the active release 
 
 Per `CONTRIBUTING.md#releases`, crates.io trusted publishing cannot create a brand-new crate, so `rind-low` must have its first version (matching `rind`'s version in lockstep) published once by hand from `main` using a short-lived `publish-new`-scoped token (revoked immediately after), its `rind-low-v<version>` tag pushed, and `release.yml` + `publish` environment configured as its trusted publisher with "require trusted publishing" turned on.
 
-Follow `CONTRIBUTING.md#releases`'s first-version publishing checklist verbatim as it reads when this quest runs (including any exact-SHA release-verification preflight added once [release-gate](/quest/m0/release-checks/release-gate.md) lands). Complete this right after [extract-rind-low](/quest/m4/extract-rind-low.md) merges and before merging the next `release-plz` release PR that bumps `rind`. If [extract-rind-low](/quest/m4/extract-rind-low.md) is skipped at its measurement gate, delete this quest via `quest rm` in the same PR.
+Follow `CONTRIBUTING.md#releases`'s first-version publishing checklist verbatim as it reads when this quest runs (including any exact-SHA release-verification preflight added once [release-gate](/quest/m0/release-gate.md) lands). Complete this right after [extract-rind-low](/quest/m4/extract-rind-low.md) merges and before promoting it to `stable`, or, until [release-gate](/quest/m0/release-gate.md) lands, before merging the next `release-plz` release PR that bumps `rind`. If [extract-rind-low](/quest/m4/extract-rind-low.md) is skipped at its measurement gate, delete this quest via `quest rm` in the same PR.
 
 ## Waiting
 

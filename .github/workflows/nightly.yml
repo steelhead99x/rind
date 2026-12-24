@@ -1,0 +1,176 @@
+name: nightly
+
+# The suites that gate a release, once a day on main's head through Kixel
+# Quest's batch (https://github.com/kixel-ai/quest/blob/main/docs/github-actions.md#nightly-batches),
+# then the Promotion PR from main to stable at the newest head they all passed.
+#
+# `batch` picks the suites with no verdict at this head, so an unmoved main
+# reruns only those that reached none. `checkpoint` records each verdict in a
+# job's name, where the next batch and `promote` read it back, so a scheduled
+# run's job names are data. A run with nothing to test or promote cancels
+# itself. Nothing merges the Promotion PR but the maintainer.
+#
+# A suite is its workflow file's name. Adding one takes its id in `batch`'s
+# list, its job, and the needs of `verdicts` and `promote`
+# (sh/test_nightly.py). `coverage` signals only: it alerts, and never holds a
+# promotion. weekly.yml runs what takes too long for every day.
+on:
+  schedule:
+    # Around 5am Pacific, at a minute no other workflow's cron takes. GitHub
+    # often starts one hours late.
+    - cron: "17 13 * * *"
+  # Runs the suites whole on any branch, records no verdict and promotes
+  # nothing.
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Suite to run
+        type: choice
+        default: all
+        options: [all, build, check, kani, lints, prove, regenerate, sanitizers]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  # A batch in progress finishes, and the ticks behind it become one.
+  cancel-in-progress: false
+
+jobs:
+  batch:
+    permissions:
+      contents: read
+      # Reads past verdicts. Quest's `cancel` job asks to write even though
+      # `promote: true` skips it.
+      actions: write
+    uses: kixel-ai/quest/.github/workflows/batch.yml@7caa45f30cc871aef089173fa10b160f88600f27 # main
+    with:
+      suites: >-
+        ${{ inputs.suite && inputs.suite != 'all' && format('["{0}"]', inputs.suite) ||
+        '["build", "check", "kani", "lints", "prove", "regenerate", "sanitizers"]' }}
+      promote: true
+
+  build:
+    needs: batch
+    if: contains(fromJSON(needs.batch.outputs.pending), 'build')
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ needs.batch.outputs.head }}
+
+  check:
+    needs: batch
+    if: contains(fromJSON(needs.batch.outputs.pending), 'check')
+    permissions:
+      contents: read
+      # check.yml's task cache and mbx key.
+      id-token: write
+    uses: ./.github/workflows/check.yml
+    with:
+      ref: ${{ needs.batch.outputs.head }}
+
+  kani:
+    needs: batch
+    if: contains(fromJSON(needs.batch.outputs.pending), 'kani')
+    uses: ./.github/workflows/kani.yml
+    with:
+      ref: ${{ needs.batch.outputs.head }}
+
+  lints:
+    needs: batch
+    if: contains(fromJSON(needs.batch.outputs.pending), 'lints')
+    uses: ./.github/workflows/lints.yml
+    with:
+      ref: ${{ needs.batch.outputs.head }}
+
+  prove:
+    needs: batch
+    if: contains(fromJSON(needs.batch.outputs.pending), 'prove')
+    permissions:
+      contents: read
+      # prove.yml's `select` asks for it, and skips here.
+      pull-requests: read
+    uses: ./.github/workflows/prove.yml
+    with:
+      mode: push
+      ref: ${{ needs.batch.outputs.head }}
+
+  regenerate:
+    needs: batch
+    if: contains(fromJSON(needs.batch.outputs.pending), 'regenerate')
+    uses: ./.github/workflows/regenerate.yml
+    with:
+      ref: ${{ needs.batch.outputs.head }}
+
+  sanitizers:
+    needs: batch
+    if: contains(fromJSON(needs.batch.outputs.pending), 'sanitizers')
+    uses: ./.github/workflows/sanitizers.yml
+    with:
+      ref: ${{ needs.batch.outputs.head }}
+
+  coverage:
+    needs: batch
+    if: needs.batch.outputs.pending != '[]' && (!inputs.suite || inputs.suite == 'all')
+    uses: ./.github/workflows/coverage.yml
+
+  # Only a schedule's verdicts count, and a suite whose tests never ran, such
+  # as one whose setup failed, gets none.
+  verdicts:
+    needs: [batch, build, check, kani, lints, prove, regenerate, sanitizers]
+    if: "!cancelled() && github.event_name == 'schedule' && needs.batch.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Reads which step failed each job.
+      actions: read
+    outputs:
+      markers: ${{ steps.verdicts.outputs.markers }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: verdicts
+        run: |
+          markers=$(sh/nightly-verdicts.sh)
+          echo "markers=$markers" | tee -a "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+
+  # Quest reads the verdict from the job's name.
+  checkpoint:
+    needs: verdicts
+    if: "!cancelled() && needs.verdicts.result == 'success' && needs.verdicts.outputs.markers != '[]'"
+    strategy:
+      matrix:
+        marker: ${{ fromJSON(needs.verdicts.outputs.markers) }}
+    name: ${{ matrix.marker }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo "$MARKER"
+        env:
+          MARKER: ${{ matrix.marker }}
+
+  # Runs whatever the suites concluded: a red one leaves the Promotion PR as it
+  # was, and a missing verdict fails this.
+  promote:
+    needs: [batch, checkpoint]
+    if: "!cancelled() && github.event_name == 'schedule' && needs.batch.result == 'success'"
+    permissions:
+      contents: read
+      pull-requests: read
+      # Only cancels a run with nothing to do.
+      actions: write
+    uses: kixel-ai/quest/.github/workflows/promote.yml@7caa45f30cc871aef089173fa10b160f88600f27 # main
+    with:
+      suites: ${{ needs.batch.outputs.suites }}
+      pending: ${{ needs.batch.outputs.pending }}
+      preview: ./sh/release-preview.sh
+    # The `promotion` environment's PROMOTION_TOKEN reaches a called workflow
+    # only through its caller, and promote.yml declares no secret to pass by
+    # name. Its one job that reads a secret runs none of this repository's code.
+    secrets: inherit

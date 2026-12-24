@@ -43,7 +43,21 @@ wrapper each, whose contracts `Rind.X86_64.VgChaCha20` restates, and aws-lc's
 SSSE3 routine, whose generated Lean binding `Rind.X86_64.ChaCha20Cipher`
 uses. -/
 
-opaque low.x86_64.chacha20.VgState.uninit : Result low.x86_64.chacha20.VgState
+/-- The bytes Rust leaves in a new state, which it does not say, so no proof can
+read them. -/
+opaque low.x86_64.chacha20.VgState.unspecified : low.x86_64.chacha20.VgState := Std.Array.repeat 768#usize 0#u8
+
+/-- `VgState::uninit`, which only names the memory `init` writes.
+`admin/prove` fails unless this quote is still its body:
+
+```rust
+    fn uninit() -> Self {
+        Self(MaybeUninit::uninit())
+    }
+
+```
+-/
+def low.x86_64.chacha20.VgState.uninit : Result low.x86_64.chacha20.VgState := ok low.x86_64.chacha20.VgState.unspecified
 
 opaque low.x86_64.chacha20.VgState.init
   : low.x86_64.chacha20.VgState → Std.Array Std.U32 8#usize → Std.Array Std.U32 4#usize →

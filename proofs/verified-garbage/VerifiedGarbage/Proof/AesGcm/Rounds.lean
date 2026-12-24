@@ -175,31 +175,6 @@ def streamVerifyRoundsContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contra
     (writeArgs := true)
     (stack := stack)
 
-/-- For `rounds` of 10, 12 or 14, with the key context at `ctx`, and slices
-of `len` bytes in all listed by `src`: the `len` bytes at `dst` are the
-encryption of their concatenation (`gathered`), with the IV the `nonce_len`
-bytes at `nonce` and the `aad_len` bytes of additional data at `aad`
-(GCM-AE, `encryptWith`), and the 16-byte tag is at `tag`. (`sealRoundsPost`, with
-the plaintext gathered from `src` and the ciphertext written to `dst`.) -/
-def sealGatherRoundsPost (pb : Nat) : sealGatherSig.Post pb :=
-  fun ctx rounds nonce nonceLen aad aadLen src srcCount dst len tag m m' _ =>
-    (rounds.toNat = 10 ∨ rounds.toNat = 12 ∨ rounds.toNat = 14) →
-    gatheredLen pb m src srcCount.toNat = len.toNat →
-    encryptWith (ctxCiph m ctx rounds.toNat) (ctxH m ctx) 16 (Aes.bytesAt m nonce nonceLen.toNat)
-        (gathered pb m src srcCount.toNat) (Aes.bytesAt m aad aadLen.toNat) =
-      (Aes.bytesAt m' dst len.toNat, Aes.bytesAt m' tag 16)
-
-/-- For `rounds` of 10, 12 or 14 and slices of `len` bytes in all
-(`sealGatherPre`): `sealGatherRoundsPost`. -/
-def sealGatherRoundsContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract M :=
-  sealGatherSig.contract A (pre := sealGatherPre A.ptrBits) (post := sealGatherRoundsPost A.ptrBits)
-    (writeArgs := true) (stack := stack)
-
-/-- `sealGatherRoundsContract`, with the larger key context. -/
-def sealGatherPrecomputedRoundsContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract M :=
-  Proof.Gcm.sealGatherPrecomputedSig.contract A (pre := Proof.Gcm.sealGatherPrecomputedPre A.ptrBits)
-    (post := sealGatherRoundsPost A.ptrBits) (writeArgs := true) (stack := stack)
-
 /-- `openRoundsPost`, with the larger key context; it may leak what `openRoundsContract`
 may (`openLeak`). -/
 def openPrecomputedRoundsContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract M :=
@@ -235,12 +210,6 @@ def streamDecryptPreparedRoundsContract {M : ISA} (A : Abi M) (stack : Nat := 0)
     (post := streamDecryptRoundsPost A.ptrBits)
     (writeArgs := true) (stack := stack)
 
-/-- The unchanged `sealGatherRoundsContract` postcondition with prepared powers. -/
-def sealGatherPreparedRoundsContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract M :=
-  Proof.Gcm.sealGatherPrecomputedSig.contract A (pre := Proof.Gcm.sealGatherPowersPre A.ptrBits)
-    (post := sealGatherRoundsPost A.ptrBits)
-    (writeArgs := true) (stack := stack)
-
 /-- A context of 24 prepared pairs holds the first 8. -/
 theorem preparedPowers16Repr_of {m : Mem} {p : Addr} (h : Spec.Gcm.PreparedPowersRepr m p) :
     Spec.Gcm.PreparedPowers16Repr m p :=
@@ -269,12 +238,6 @@ def streamDecryptPrepared16RoundsContract {M : ISA} (A : Abi M) (stack : Nat := 
     (post := streamDecryptRoundsPost A.ptrBits)
     (writeArgs := true) (stack := stack)
 
-/-- The unchanged `sealGatherRoundsContract` postcondition with 16 prepared powers. -/
-def sealGatherPrepared16RoundsContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract M :=
-  Proof.Gcm.sealGatherPrecomputedSig.contract A (pre := Proof.Gcm.sealGatherPrepared16Pre A.ptrBits)
-    (post := sealGatherRoundsPost A.ptrBits)
-    (writeArgs := true) (stack := stack)
-
 /-- `openRoundsPost`, which does not depend on `pw`. -/
 def openWithPowersRoundsPost (pb : Nat) : Proof.Gcm.openWithPowersSig.Post pb :=
   fun ctx rounds nonce nonceLen aad aadLen data len tag tagLen _pw m m' r =>
@@ -297,14 +260,6 @@ theorem keyRounds_ctx {m : Mem} {ctx : Addr} {r : Nat} {key : List Byte}
   subst hr
   refine ⟨by unfold ctxCiph; rw [hk.1]; rfl, hk.2, ?_⟩
   rcases hl with h | h | h <;> rw [h] <;> decide
-
-theorem sealGatherPost_imp (pb : Nat) : sealGatherSig.PostImp pb (sealGatherRoundsPost pb) (Spec.Gcm.sealGatherPost pb) :=
-  fun ctx rounds _ _ _ _ _ _ _ _ _ m _ _ hp key hk => by
-    dsimp only [sealGatherRoundsPost, Spec.Gcm.sealGatherPost] at hp ⊢
-    obtain ⟨hc, hh, hg⟩ := keyRounds_ctx hk
-    have h' := hp hg
-    rw [hc, hh, ← encrypt_eq] at h'
-    exact h'
 
 theorem openPost_imp (pb : Nat) : openSig.PostImp pb (openRoundsPost pb) (Spec.Gcm.openPost pb) :=
   fun ctx rounds _ _ _ _ _ _ _ _ m _ _ hp key hk => by
@@ -379,26 +334,6 @@ theorem openPrepared_keyed {T : Target} {c : Prog T.isa} {A : Abi T.isa} {stack 
 theorem openWithPowers_keyed {T : Target} {c : Prog T.isa} {A : Abi T.isa} {stack : Nat}
     (h : Verified T c (openWithPowersRoundsContract A stack)) : Verified T c (Proof.Gcm.openWithPowersContract A stack) :=
   h.post_mono (openWithPowersPost_imp _)
-
-/-- `Spec.Gcm.sealGatherContract` from `sealGatherRoundsContract`. -/
-theorem sealGather_keyed {T : Target} {c : Prog T.isa} {A : Abi T.isa} {stack : Nat}
-    (h : Verified T c (sealGatherRoundsContract A stack)) : Verified T c (Spec.Gcm.sealGatherContract A stack) :=
-  h.post_mono (sealGatherPost_imp _)
-
-/-- `Proof.Gcm.sealGatherPrecomputedContract` from `sealGatherPrecomputedRoundsContract`. -/
-theorem sealGatherPrecomputed_keyed {T : Target} {c : Prog T.isa} {A : Abi T.isa} {stack : Nat}
-    (h : Verified T c (sealGatherPrecomputedRoundsContract A stack)) : Verified T c (Proof.Gcm.sealGatherPrecomputedContract A stack) :=
-  h.post_mono (sealGatherPost_imp _)
-
-/-- `Proof.Gcm.sealGatherPrepared16Contract` from `sealGatherPrepared16RoundsContract`. -/
-theorem sealGatherPrepared16_keyed {T : Target} {c : Prog T.isa} {A : Abi T.isa} {stack : Nat}
-    (h : Verified T c (sealGatherPrepared16RoundsContract A stack)) : Verified T c (Proof.Gcm.sealGatherPrepared16Contract A stack) :=
-  h.post_mono (sealGatherPost_imp _)
-
-/-- `Proof.Gcm.sealGatherPowersContract` from `sealGatherPreparedRoundsContract`. -/
-theorem sealGatherPrepared_keyed {T : Target} {c : Prog T.isa} {A : Abi T.isa} {stack : Nat}
-    (h : Verified T c (sealGatherPreparedRoundsContract A stack)) : Verified T c (Proof.Gcm.sealGatherPowersContract A stack) :=
-  h.post_mono (sealGatherPost_imp _)
 
 /-- `Spec.Gcm.streamDecryptContract` from `streamDecryptRoundsContract`. -/
 theorem streamDecrypt_keyed {T : Target} {c : Prog T.isa} {A : Abi T.isa} {stack : Nat}

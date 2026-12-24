@@ -26,10 +26,10 @@ source's `.align`, which `admin/prove hol-light armv7` checks rind's object
 keeps; every memory access against the borrowed objects, the
 code, and the callee's frame below sp, whatever size the theorem gives it;
 and the register frame against the AAPCS. `DROPPED` lists each premise a
-rule discharges, among them that a slice's byte length fits below 2^31, as
-Rust keeps every object below `isize::MAX` bytes; a premise no rule meets,
-such as bsaes's minimum of eight blocks or CBC's allowed remainders, stays
-a hypothesis. For two mutable borrows the generated result uses Aeneas's
+rule discharges; a premise no rule meets, such as bsaes's minimum of eight
+blocks or CBC's allowed remainders, stays a hypothesis. So does a premise
+that a slice's byte length fits below 2^32, since Lean's `usize` has no such
+bound, though Rust keeps every object below `isize::MAX` bytes. For two mutable borrows the generated result uses Aeneas's
 parameter order. In `cbc_decrypt_bsaes` the first projection is the updated
 IV and the second is the decrypted slice. When a wrapper
 narrows the return word, the theorem must bound the word before the
@@ -52,6 +52,21 @@ blocks by the theorems' quantified big-endian word reads, and state what the
 routine writes to the state array once Lean proves the spec's output has the
 same length.
 
+ChaCha20's wrappers point into one state array, at `state[4..12]` and
+`state[12..]`. A read through either pointer is of the array's words at the
+pointer's offset plus the read's, and must stay in the range the wrapper
+borrowed; `admin/test-hol-axioms` moves both ranges and checks that the words
+the axiom names move with them.
+
+`rind/src/low/arm/axiom_vectors.txt` holds calls of the ChaCha20 and GHASH
+wrappers with nonzero keys, counters, nonces, and accumulators, and the
+results an independent implementation gives. The tests beside the wrappers
+run the assembly on them, as `just armv7` does.
+`admin/test-hol-axioms-armv7.lean`, which `admin/prove lean` checks, takes
+each axiom's own statement at the same calls and evaluates it: every premise
+and the postcondition must be true, and the postcondition false of a result
+with one bit flipped.
+
 The x86_64 and AArch64 rules rely on the following.
 
 - **Reading the statement.** HOL Light loads s2n-bignum's base and then each
@@ -59,8 +74,10 @@ The x86_64 and AArch64 rules rely on the following.
   so it parses and type-checks every statement as the real proof does,
   without the proof's run time, and prints each cited theorem's conclusion as
   JSON, fully parenthesized and typed, with the frame's ABI abbreviations
-  rewritten to their definitions. Whether the statement is proven stays with
-  upstream's published proof. Each object a proof file asserts its bytes
+  rewritten to their definitions. That proves nothing, so whether a statement
+  is proven stays with upstream's published proof, except for each axiom a ✓ in
+  `benchmarks/verified.toml` reaches, whose proof [runs
+  here](hol-light.md#replayed-upstream-proofs). Each object a proof file asserts its bytes
   against is assembled from the fork's source, so `define_assert_from_elf`
   checks the bytes as in s2n-bignum's own build. A cited file must be the one
   `admin/prove-bytes` checks the wrapper's block against, unchanged from

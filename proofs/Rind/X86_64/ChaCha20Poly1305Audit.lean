@@ -28,12 +28,12 @@ theorem open_ifma_spec (t : low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305)
   open_ifma_spec_of_runs aeadRuns t key nonce aad inout tag had hl
 
 theorem seals (len : Nat) (h : RunsSeal len)
-    (aad : Slice U8) (ha : aad.length < 2 ^ 63) : Seals aad len :=
-  seals_of_runs aeadRuns len h aad ha
+    (aad : Slice U8) : Seals aad len :=
+  seals_of_runs aeadRuns len h aad
 
 theorem opens (len : Nat) (h : RunsOpen len)
-    (aad : Slice U8) (ha : aad.length < 2 ^ 63) : Opens aad len :=
-  opens_of_runs aeadRuns len h aad ha
+    (aad : Slice U8) : Opens aad len :=
+  opens_of_runs aeadRuns len h aad
 
 namespace witness
 open rind.x86_64.symmetric
@@ -48,7 +48,7 @@ abbrev OpenFacts := Entry ∧ Sse41 ∧ OpenIfma
 theorem sealsZero (h : SealFacts) : Seals (Array.repeat 0#usize 0#u8).to_slice 0 := by
   obtain ⟨he, ⟨s, hs⟩, t, ht⟩ := h
   refine ⟨he, ?_⟩
-  intro key nonce inout hl hm
+  intro _ key nonce inout hl hm
   have hlen : inout.len = 0#usize := UScalar.val_eq_imp _ _ hl
   simp only [low.x86_64.chacha20poly1305.seal, hlen, ht, hs, bind_ok]
   exact seal_ifma_spec t key nonce (Array.repeat 0#usize 0#u8).to_slice inout (by decide) (hl ▸ hm)
@@ -56,7 +56,7 @@ theorem sealsZero (h : SealFacts) : Seals (Array.repeat 0#usize 0#u8).to_slice 0
 theorem opensZero (h : OpenFacts) : Opens (Array.repeat 0#usize 0#u8).to_slice 0 := by
   obtain ⟨he, ⟨s, hs⟩, t, ht⟩ := h
   refine ⟨he, ?_⟩
-  intro key nonce inout tag hl hm
+  intro _ key nonce inout tag hl hm
   have hlen : inout.len = 0#usize := UScalar.val_eq_imp _ _ hl
   simp only [low.x86_64.chacha20poly1305.open, hlen, ht, hs, bind_ok]
   exact open_ifma_dispatch_spec aeadRuns t key nonce (Array.repeat 0#usize 0#u8).to_slice inout tag (by decide) (hl ▸ hm)
@@ -77,7 +77,7 @@ theorem sealsDispatch (he : Entry) (hh : Held) (hs : Sse41)
     (hc : ∃ t, low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305.check_seal 0#usize = ok (some t)) :
     hypotheses_of% seals := by
   obtain ⟨t, ht⟩ := hc
-  refine ⟨0, ⟨he, hh, Or.inl ⟨⟨t, ?_⟩, hs⟩⟩, empty, by decide, trivial⟩
+  refine ⟨0, ⟨he, hh, Or.inl ⟨⟨t, ?_⟩, hs⟩⟩, empty, trivial⟩
   intro l hl
   simpa [UScalar.val_eq_imp l 0#usize hl] using ht
 
@@ -85,7 +85,7 @@ theorem opensDispatch (he : Entry) (hh : Held) (hs : Sse41)
     (hc : ∃ t, low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305.check_open 0#usize = ok (some t)) :
     hypotheses_of% opens := by
   obtain ⟨t, ht⟩ := hc
-  refine ⟨0, ⟨he, hh, Or.inl ⟨⟨t, ?_⟩, hs⟩⟩, empty, by decide, trivial⟩
+  refine ⟨0, ⟨he, hh, Or.inl ⟨⟨t, ?_⟩, hs⟩⟩, empty, trivial⟩
   intro l hl
   simpa [UScalar.val_eq_imp l 0#usize hl] using ht
 

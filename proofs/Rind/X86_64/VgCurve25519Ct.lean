@@ -10,8 +10,8 @@ public import VerifiedGarbage.Spec.Ed25519.ExpandedSign
 public import VerifiedGarbage.TCB.X86_64.Target
 import all Rind.VgAudit.Artifacts.X25519.X86_64
 import all Rind.VgAudit.Artifacts.Ed25519.X86_64
-import all VerifiedGarbage.Artifacts.X25519.X86_64
-import all VerifiedGarbage.Artifacts.Ed25519.X86_64
+import all VgOwned.Artifacts.X25519.X86_64
+import all VgOwned.Artifacts.Ed25519.X86_64
 public section
 
 /-!

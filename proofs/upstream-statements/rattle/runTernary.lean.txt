@@ -1,0 +1,4 @@
+/-- `f` takes a lane of the old destination and of each source. -/
+def runTernary (lane : Size) (v : Packed VecSource)
+    (f : (old left right : Bits lane.bits) → Bits lane.bits) : Sem Unit :=
+  (v.operands id lane).run Shape.faultSuppression fun _ => zipLanes3 lane.bits f

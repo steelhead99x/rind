@@ -2,10 +2,15 @@ module
 
 import VerifiedGarbage.Proof.Framework.AArch64.VecPreserved
 public import VerifiedGarbage.Proof.Aes.AArch64.Aese.Ctr32
-import VerifiedGarbage.Proof.Aes.AArch64.ExpandKey
+import VerifiedGarbage.Proof.Framework.AArch64.Tbl
+meta import VerifiedGarbage.Proof.Framework.AArch64.Tbl
+import VerifiedGarbage.Proof.Framework.PostMono
+meta import VerifiedGarbage.Proof.Framework.PostMono
+import VerifiedGarbage.Impl.Scrub.AArch64
+meta import VerifiedGarbage.Impl.Scrub.AArch64
+import VerifiedGarbage.Proof.Aes.KeyExp
+meta import VerifiedGarbage.Proof.Aes.KeyExp
 public import VerifiedGarbage.Spec.Aes.Contract
-public import VerifiedGarbage.Proof.Aes.Contract
-meta import VerifiedGarbage.Proof.Aes.Contract
 public import VerifiedGarbage.Proof.Aes.KeyWords -- shake: keep (exports the existing word-value proof interface)
 import VerifiedGarbage.Proof.Framework.Range
 import VerifiedGarbage.Proof.Framework.AArch64.Exec
@@ -16,7 +21,6 @@ import VerifiedGarbage.Proof.Framework.Contract
 import VerifiedGarbage.Proof.Framework.RegionsSub
 meta import VerifiedGarbage.Proof.Framework.AArch64.VecPreserved
 meta import VerifiedGarbage.Proof.Aes.AArch64.Aese.Ctr32
-meta import VerifiedGarbage.Proof.Aes.AArch64.ExpandKey
 meta import VerifiedGarbage.Spec.Aes.Contract
 meta import VerifiedGarbage.Proof.Framework.Range
 meta import VerifiedGarbage.Proof.Framework.AArch64.Exec
@@ -363,12 +367,5 @@ theorem expandKey_ct : ConstantTime isa Proof.Aes.expandKeyAArch64.pre
   refine ⟨hsp, fun r hr => ?_⟩
   simp only [VG.AArch64.Taint.mem_ofRegs, List.mem_cons, List.not_mem_nil, or_false] at hr
   rcases hr with rfl | rfl | rfl | rfl <;> with_reducible assumption
-
-theorem expandKey_verified :
-    Verified AArch64.target expandKey (Proof.Aes.expandKeyScratchContract AArch64.abi) :=
-  Verified.of_correct expandKey_correct expandKey_ct (by
-    sig_implies [Proof.Aes.expandKeyScratchContract, Proof.Aes.expandKeyScratchSig, Proof.Aes.expandKeyAArch64,
-      AArch64.abi, AArch64.argRegs] [Proof.Aes.AArch64.ekSatState] using
-      Proof.Aes.AArch64.ekSatState)
 
 end VG.Proof.Aes.AArch64.Aese.Key

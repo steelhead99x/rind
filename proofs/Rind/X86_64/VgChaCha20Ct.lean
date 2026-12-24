@@ -4,7 +4,7 @@ public import Cosim.ProgsX86_64Roots
 public import Rind.VgLeakage
 public import VerifiedGarbage.TCB.X86_64.Target
 import all Rind.VgAudit.Artifacts.ChaCha20.X86_64
-import all VerifiedGarbage.Artifacts.ChaCha20.X86_64
+import all VgOwned.Artifacts.ChaCha20.X86_64
 public section
 
 /-!

@@ -270,17 +270,6 @@ theorem gMulP384_correct (hL : Law Spec.P384.curve) (hO : PrimeOrder Spec.P384.c
     (hT : CombOkW Spec.P384.curve 7 55 Impl.P384.p384Comb7 Impl.P384.p384Comb7Start) : CombCorrect p384 gMulP384 :=
   combCorrect_call (comb := combP384) (combP384_correct hL hO hI hT) (by lit_decide)
 
-theorem sign_a64 (hL : Law Spec.P384.curve) (hO : PrimeOrder Spec.P384.curve) (hI : Weierstrass.AArch64.InvSounds)
-    (hT : CombOkW Spec.P384.curve 7 55 Impl.P384.p384Comb7 Impl.P384.p384Comb7Start) (s : State)
-    (hs : signAArch64.pre s) :
-    ∃ t s', Exec isa signP384 s t s' ∧ abiPreserved s s' ∧ signAArch64.post s s' := by
-  -- In steps: elaborated in one term, the unifier would compare P-384's
-  -- terms before the literals' facts are known.
-  have hv : signP384.allInstrs keepsV = true := by lit_decide
-  have ht : abiK (.seq p384.middle (.seq p384.nPow p384.scalar)) = true := by lit_decide
-  obtain ⟨t, s', he, hu, hsv, hpost⟩ := signWith_keep (p384_ok hI).toBaseCfgOk hL _ (gMulP384_correct hL hO hI hT) (pre_of hs) (keeps_of ht)
-  exact ⟨t, s', he, abiPreserved_of_kept he hv hu hsv, hpost⟩
-
 theorem sign_ct : ConstantTime isa signAArch64.pre signAArch64.pub signP384 :=
   VG.Taint.constantTime (A := taintLS [p384.tsym]) (LaneTaint.ofRegs [.x0, .x1, .x2, .x3, .x4])
     (fun _ _ _ _ ⟨h0, h1, h2, h3, h4, hsp, hsy⟩ => LaneSymTaint.agree_ofRegs ⟨⟨hsp, fun r hr => by

@@ -58,7 +58,7 @@ def binding (stateReg blocksReg countReg : Reg) (blockBytes : Nat)
       ⟨List (BitVec 32), words8 s'.vg.mem (s.vg.gpr .x0), stateAt s'.vg.mem, r.val.map (·.bv)⟩,
       ⟨Nat → List (BitVec 32), inputBlocks s, blockAt, fun i => if i < blocks.length / blockBytes then
         rind.spec.words (((blocks.val.map (·.bv)).drop (blockBytes * i)).take blockBytes) else []⟩]
-    premises := [blocks.length % blockBytes = 0]
+    premises := [blocks.length % blockBytes = 0, blocks.length < 2 ^ 63]
     pub := [⟨_, s.vg.gpr stateReg⟩, ⟨_, s.vg.gpr blocksReg⟩, ⟨_, s.vg.gpr countReg⟩,
       ⟨_, s.vg.sp⟩, ⟨_, s.vg.syms Rind.AArch64.Sha256Hw.kName⟩] }
 

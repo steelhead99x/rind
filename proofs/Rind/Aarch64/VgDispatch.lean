@@ -14,7 +14,7 @@ private def Invoke (im : Image) (tables : Tables) (name : String) (c : Prog isa)
   ∃ D, UniqueTrace D ∧ ∀ s a n, Related s a → Valid im tables s c.aarch64Depth →
     a.pc = p → Total (.call name c) s n → guard s →
     ∃ t b xs pcs z, Consumes (.call name c) s t b xs ∧ SailExec im a pcs z ∧
-      Related b z ∧ z.pc = p + 4 ∧ ∃ data, D t pcs data ∧ z.trace = a.trace ++ data
+      Related b z ∧ z.pc = p + 4 ∧ ∃ data, D t pcs data ∧ Logs a z data
 
 private theorem invoke (name : String) (guard : State → Prop)
     (start : ∀ s a, Related s a → a.pc = p → guard s →
@@ -52,12 +52,12 @@ private theorem invoke (name : String) (guard : State → Prop)
   have saved : b.gpr .x30 = g.gpr .x30 := (Option.ite_none_right_eq_some.mp ok).1
   obtain ⟨endState, last, rf⟩ := returns g b b z rb (by simp [ret, saved])
   refine ⟨_, _, _, _, _, Consumes.call name first run saved,
-    .seq firstStep (.seq path (.word (pz ▸ stop) last)), rf.toRelated, rf.pc.trans lr, data, ?_, ?_⟩
+    .seq firstStep (.seq path (.word (pz ▸ stop) last)), rf.toRelated, rf.pc.trans lr, data, ?_,
+    by simpa using (rm.logs.trans trace).trans rf.logs⟩
   · rw [pz]
     simpa using (Chain.join (D := Fixed [p]) (E := Chain D (Fixed [r]))
       (t := []) (l := [p]) (x := []) ⟨rfl,rfl,rfl⟩
       (.join obs (u := []) (k := [r]) (y := []) ⟨rfl,rfl,rfl⟩))
-  · simpa [trace, show m.trace = a.trace from rfl] using rf.trace
 
 theorem Lifts.call (name : String) (off : Int) (reach : -2^25 ≤ off ∧ off < 2^25)
     (fetch : im.fetch p = (callWord off).map (BitVec.ofNat 32))
@@ -128,7 +128,7 @@ theorem Lifts.icall (reg : Reg) (name : String) (fetch : At im p (.blr reg))
       d = .icall (.blr reg) nm b rest →
       ∀ s a n, Related s a → Valid im tables s d.aarch64Depth → a.pc = p → Total d s n →
         ∃ t u xs pcs z, Consumes d s t u xs ∧ SailExec im a pcs z ∧ Related u z ∧ z.pc = p + 4 ∧
-          ∃ data, E t pcs data ∧ z.trace = a.trace ++ data := by
+          ∃ data, E t pcs data ∧ Logs a z data := by
     rcases next with rfl | ⟨E, he, step⟩
     · exact ⟨Fixed [], uniqueFixed _, fun _ _ _ h => by cases h⟩
     · exact ⟨E, he, fun _ _ _ _ => step⟩

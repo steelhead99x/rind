@@ -1,13 +1,12 @@
 module
 
-import VerifiedGarbage.Proof.Bignum.X86_64.PubVerified
+public import VerifiedGarbage.Spec.Rsa.PrivatePrecompute
 public import VerifiedGarbage.Proof.Bignum.X86_64.PdCode
 public import VerifiedGarbage.Proof.Bignum.X86_64.PubCode
 public import VerifiedGarbage.Proof.Framework.Contract
 import VerifiedGarbage.Proof.Framework.Omega
 import VerifiedGarbage.Proof.Bignum.X86_64.CTMain
 import VerifiedGarbage.Proof.Bignum.Octets
-public import VerifiedGarbage.Proof.Rsa.Contract
 public import VerifiedGarbage.Impl.Rsa.X86_64.Checked
 public import VerifiedGarbage.Proof.MlKem.X86_64.Wp
 public import VerifiedGarbage.Spec.Rsa.Contract

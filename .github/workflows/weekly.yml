@@ -1,0 +1,91 @@
+name: weekly
+
+# The suites too long for nightly.yml, each on its own cron through the
+# weekend (UTC). A failure alerts and holds no promotion. Each cron names one
+# job, whose `if:` repeats it (sh/test_nightly.py).
+#
+# The crons start hours apart, since the suites on hosted runners share the
+# organization's cap of 60 jobs, and at a minute no other workflow's cron
+# takes, except `prove`, whose jobs run on public-async.
+on:
+  schedule:
+    # Saturday.
+    - cron: "23 2 * * 6" # fuzz
+    - cron: "23 7 * * 6" # ctgrind
+    - cron: "23 12 * * 6" # bench
+    # Sunday.
+    - cron: "23 0 * * 0" # miri
+    - cron: "23 4 * * 0" # timing
+    - cron: "23 8 * * 0" # x86-cpu
+    - cron: "23 12 * * 0" # esp32s3-poly1305
+    - cron: "23 16 * * 0" # spec-fuzz
+    - cron: "0 18 * * 0" # prove
+  # Runs one suite as its cron would, on any branch.
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Suite to run
+        type: choice
+        required: true
+        options: [bench, ctgrind, esp32s3-poly1305, fuzz, miri, prove, spec-fuzz, timing, x86-cpu]
+
+permissions:
+  contents: read
+
+# No concurrency group: every cron starts this workflow, and each suite has a
+# group of its own.
+
+jobs:
+  fuzz:
+    if: github.event.schedule == '23 2 * * 6' || inputs.suite == 'fuzz'
+    permissions:
+      contents: read
+      # Finds the last run's corpus.
+      actions: read
+    uses: ./.github/workflows/fuzz.yml
+
+  ctgrind:
+    if: github.event.schedule == '23 7 * * 6' || inputs.suite == 'ctgrind'
+    uses: ./.github/workflows/ctgrind.yml
+
+  bench:
+    if: github.event.schedule == '23 12 * * 6' || inputs.suite == 'bench'
+    permissions:
+      contents: read
+      # Finds the last run's results.
+      actions: read
+    uses: ./.github/workflows/bench.yml
+
+  miri:
+    if: github.event.schedule == '23 0 * * 0' || inputs.suite == 'miri'
+    uses: ./.github/workflows/miri.yml
+
+  timing:
+    if: github.event.schedule == '23 4 * * 0' || inputs.suite == 'timing'
+    uses: ./.github/workflows/timing.yml
+
+  x86-cpu:
+    if: github.event.schedule == '23 8 * * 0' || inputs.suite == 'x86-cpu'
+    uses: ./.github/workflows/x86-cpu.yml
+
+  esp32s3-poly1305:
+    if: github.event.schedule == '23 12 * * 0' || inputs.suite == 'esp32s3-poly1305'
+    uses: ./.github/workflows/esp32s3-poly1305.yml
+
+  spec-fuzz:
+    if: github.event.schedule == '23 16 * * 0' || inputs.suite == 'spec-fuzz'
+    permissions:
+      contents: read
+      # Finds the last run's corpus.
+      actions: read
+    uses: ./.github/workflows/spec-fuzz.yml
+
+  prove:
+    if: github.event.schedule == '0 18 * * 0' || inputs.suite == 'prove'
+    permissions:
+      contents: read
+      # prove.yml's `select` asks for it, and skips here.
+      pull-requests: read
+    uses: ./.github/workflows/prove.yml
+    with:
+      mode: full

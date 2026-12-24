@@ -14,7 +14,8 @@
 //! is zero, or is a power of two ([BearSSL ctmul]). ARMv6-M's and ARMv8-M
 //! Baseline's cores (Cortex-M0, M0+, M1, and M23) have no 32x32->64-bit
 //! multiply, so the compiler would call compiler-builtins' `__aeabi_lmul`,
-//! whose timing nothing documents; their `muls` takes the same time for every
+//! whose timing nothing documents, though `admin/ct-vartime` checks that it
+//! holds no branch; their `muls` takes the same time for every
 //! operand. On those cores each half is one 32-bit `mul`.
 //!
 //! ARMv4T's ARM7TDMI and ARM9TDMI end a `mul` early by the top bytes of the
@@ -28,19 +29,13 @@
 //! The low 32 bits of that product are the 16-bit product plus bit 31 when
 //! the sum of the halves is odd.
 //!
-//! RISC-V without the M extension has no multiply instruction. The compiler
-//! lowers `wrapping_mul` to `__mulsi3`, whose iterations follow the bits of
-//! an operand. Each half is then sixteen masked shifts and adds. The mask and
-//! the running sum both pass through an empty `asm!` block: the mask so the
-//! and is not a select on the secret bit, which RV32I can lower to a branch,
-//! and the sum so the compiler cannot turn the shifts back into that call.
-//!
-//! The same empty block hides every half that does use `mul`, so the compiler
-//! cannot see that the four products make one and fuse them back into a
-//! `umull`. `admin/ct-vartime` checks that Poly1305's `blocks` and `finish`,
-//! built on this, hold no 32x32->64-bit multiply and call no multiply routine.
-//! On ARMv5TE every `mul` and `mla` operand must be an `orr` of `#0x80000000`,
-//! and on RV32I a conditional branch there must not test a secret bit.
+//! An empty `asm!` block hides every half, so the compiler cannot see that
+//! the four products make one and fuse them back into a `umull`.
+//! `admin/ct-vartime` checks that Poly1305's `blocks` and `finish`, built on
+//! this, hold no 32x32->64-bit multiply and call no multiply routine. On
+//! ARMv5TE every `mul` and `mla` operand must be an `orr` of `#0x80000000`,
+//! and on ARMv6-M, which has no conditional move, a conditional branch there
+//! must not test a secret bit.
 //!
 //! [BearSSL ctmul]: https://www.bearssl.org/ctmul.html
 //! [XScale]: https://download.intel.com/design/intelxscale/27347302.pdf
@@ -65,29 +60,25 @@ pub(crate) fn mul16(a: u32, b: u32) -> u64 {
 
 #[inline(always)]
 fn mul_half(a: u32, b: u32) -> u32 {
-    #[cfg(rind_mul16_soft)]
-    {
-        mul_half_soft(a, b)
-    }
-    #[cfg(all(rind_mul16_top, not(rind_mul16_soft)))]
+    #[cfg(rind_mul16_top)]
     {
         mul_half_top(a, b)
     }
-    #[cfg(not(any(rind_mul16_soft, rind_mul16_top)))]
+    #[cfg(not(rind_mul16_top))]
     {
         mul_half_plain(a, b)
     }
 }
 
 /// One 32-bit `mul` of a 16-bit half. Constant time where that instruction is.
-#[cfg(any(test, not(any(rind_mul16_soft, rind_mul16_top))))]
+#[cfg(any(test, not(rind_mul16_top)))]
 #[inline(always)]
 fn mul_half_plain(a: u32, b: u32) -> u32 {
     hide(a).wrapping_mul(hide(b))
 }
 
 /// A 16-bit product whose multiplier always takes the long early-out path.
-#[cfg(any(test, all(rind_mul16_top, not(rind_mul16_soft))))]
+#[cfg(any(test, rind_mul16_top))]
 #[inline(always)]
 fn mul_half_top(a: u32, b: u32) -> u32 {
     // `hide` hides the range. Without it, LLVM simplifies this back to
@@ -97,27 +88,6 @@ fn mul_half_top(a: u32, b: u32) -> u32 {
     let prod = (a | 0x8000_0000).wrapping_mul(b | 0x8000_0000);
     let cross = (a.wrapping_add(b) & 1) << 31;
     prod.wrapping_sub(cross)
-}
-
-/// A 16-bit product from shifts and adds. No multiply instruction. Inlined,
-/// so a block does not pay a hundred calls. `hide` on the mask hides that
-/// it is 0 or all-ones: without that, `a & mask` is a select on the secret
-/// bit, and RV32I can lower the select to a branch. `opaque` on the sum
-/// keeps the compiler from turning the recurrence into `__mulsi3`. It may
-/// still unroll the shifts.
-#[cfg(any(test, rind_mul16_soft))]
-#[inline(always)]
-fn mul_half_soft(a: u32, mut b: u32) -> u32 {
-    let mut a = a & 0xffff;
-    b &= 0xffff;
-    let mut acc = 0u32;
-    for _ in 0..16 {
-        let mask = hide(0u32.wrapping_sub(b & 1));
-        acc = hide(acc.wrapping_add(a & mask));
-        a <<= 1;
-        b >>= 1;
-    }
-    acc
 }
 
 #[cfg(test)]
@@ -137,18 +107,14 @@ mod tests {
 
     // Each pair of edge values, where a half is zero, one, all ones, or a
     // power of two, then pairs from SplitMix64, against the 64-bit multiply.
-    // The plain, top-bit, and shift-and-add halves are all checked here, not
-    // only the one this target selects. The operands are secret, so under
+    // The plain and top-bit halves are both checked here, not only the one
+    // this target selects. The operands are secret, so under
     // `admin/ctgrind` each variant is also checked for a branch or an access
     // that depends on them, whichever one the build selected; only the
     // products are made public, for the comparison.
     fn check(a: u32, b: u32) {
         type HalfFn = fn(u32, u32) -> u32;
-        let halves: [(&str, HalfFn); 3] = [
-            ("plain", mul_half_plain),
-            ("top", mul_half_top),
-            ("soft", mul_half_soft),
-        ];
+        let halves: [(&str, HalfFn); 2] = [("plain", mul_half_plain), ("top", mul_half_top)];
         let want = u64::from(a) * u64::from(b);
         let (sa, sb) = (ct::into_secret(a), ct::into_secret(b));
         assert_eq!(ct::into_public(mul16(sa, sb)), want, "{a:#x} * {b:#x}");

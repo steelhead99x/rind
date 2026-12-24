@@ -4,6 +4,8 @@ public import Rind.HypothesisWitness
 public import Rind.VgLeakage
 public import Rind.Aarch64.P384Ecdsa
 public import Cosim.ProgsAArch64
+import Rind.Aarch64.VgCallSail
+import Rind.Aarch64.VgReady
 import all Rind.VgAudit.Artifacts.EcP256.AArch64
 import all Rind.VgAudit.Artifacts.EcdhP256.AArch64
 import all Rind.VgAudit.Artifacts.EcdsaP256.AArch64
@@ -20,69 +22,64 @@ set_option maxRecDepth 100000
 set_option exponentiation.threshold 1024
 
 theorem vg_p256_public_key_runs : vg_p256_public_key_exec := by
-  intro s hp
-  have printed : Cosim.Progs.aarch64Routines.lookup "vg_ec_p256_public_key" = some vg_p256_public_key_code := rfl
-  have code := Option.some.inj (rind.vg.aarch64.vg_ec_p256_public_key.printed.symm.trans printed)
   have contract : rind.vg.aarch64.vg_ec_p256_public_key.contract = VG.Spec.EcKey.P256.inst.publicKeyContract (VG.AArch64.abi.withConsts vg_p256_public_key_consts) 0 := by
     change (rind.vg.aarch64.vg_ec_p256_public_key.artifact).contract = _
     rw [(rind.vg.aarch64.vg_ec_p256_public_key.artifact).ofApi]
     rfl
-  have pre : (VG.Spec.EcKey.P256.inst.publicKeyContract (VG.AArch64.abi.withConsts vg_p256_public_key_consts) 0).pre s := (congrArg (fun c => c.pre s) (leakage.publicKey_eq VG.Spec.EcKey.P256.inst (VG.AArch64.abi.withConsts vg_p256_public_key_consts) 0)).mp hp
-  rw [← contract] at pre ⊢
-  rw [← code]
-  exact rind.vg.aarch64.vg_ec_p256_public_key.functional s pre
+  have pre : (leakage.publicKeyContract 32 (VG.AArch64.abi.withConsts vg_p256_public_key_consts) 0).pre = rind.vg.aarch64.vg_ec_p256_public_key.contract.pre :=
+    (congrArg leakage.Inputs.pre (leakage.publicKey_eq VG.Spec.EcKey.P256.inst (VG.AArch64.abi.withConsts vg_p256_public_key_consts) 0)).trans (congrArg VG.Contract.pre contract.symm)
+  unfold vg_p256_public_key_exec
+  rw [pre, ← contract]
+  exact ArmPilot.Routine.vgRuns rind.vg.aarch64.vg_ec_p256_public_key
+    (ArmPilot.Routine.Linked.artifactInputs rind.vg.aarch64.vg_ec_p256_public_key.artifact rfl) rfl (by decide) vg_p256_public_key_ready
 
 theorem vg_p256_ecdh_runs : vg_p256_ecdh_exec := by
-  intro s hp
-  have printed : Cosim.Progs.aarch64Routines.lookup "vg_ecdh_p256" = some vg_p256_ecdh_code := rfl
-  have code := Option.some.inj (rind.vg.aarch64.vg_ecdh_p256.printed.symm.trans printed)
   have contract : rind.vg.aarch64.vg_ecdh_p256.contract = VG.Spec.Ecdh.Instance.exchangeContract VG.Spec.EcKey.P256.inst VG.AArch64.abi 0 1024 := by
     change (rind.vg.aarch64.vg_ecdh_p256.artifact).contract = _
     rw [(rind.vg.aarch64.vg_ecdh_p256.artifact).ofApi]
     rfl
-  have pre : (VG.Spec.Ecdh.Instance.exchangeContract VG.Spec.EcKey.P256.inst VG.AArch64.abi 0 1024).pre s := (congrArg (fun c => c.pre s) (leakage.exchange_eq VG.AArch64.abi 0)).mp hp
-  rw [← contract] at pre ⊢
-  rw [← code]
-  exact rind.vg.aarch64.vg_ecdh_p256.functional s pre
+  have pre : (leakage.exchangeContract VG.AArch64.abi 0).pre = rind.vg.aarch64.vg_ecdh_p256.contract.pre :=
+    (congrArg leakage.Inputs.pre (leakage.exchange_eq VG.AArch64.abi 0)).trans (congrArg VG.Contract.pre contract.symm)
+  unfold vg_p256_ecdh_exec
+  rw [pre, ← contract]
+  exact ArmPilot.Routine.vgRuns rind.vg.aarch64.vg_ecdh_p256
+    (ArmPilot.Routine.Linked.artifactInputs rind.vg.aarch64.vg_ecdh_p256.artifact rfl) rfl (by decide) vg_p256_ecdh_ready
 
 theorem vg_p256_verify_runs : vg_p256_verify_exec := by
-  intro s hp
-  have printed : Cosim.Progs.aarch64Routines.lookup "vg_ecdsa_p256_verify" = some vg_p256_verify_code := rfl
-  have code := Option.some.inj (rind.vg.aarch64.vg_ecdsa_p256_verify.printed.symm.trans printed)
   have contract : rind.vg.aarch64.vg_ecdsa_p256_verify.contract = VG.Spec.Ecdsa.P256.inst.verifyHashContract (VG.AArch64.abi.withConsts vg_p256_verify_consts) 80 1024 := by
     change (rind.vg.aarch64.vg_ecdsa_p256_verify.artifact).contract = _
     rw [(rind.vg.aarch64.vg_ecdsa_p256_verify.artifact).ofApi]
     rfl
-  have pre : (VG.Spec.Ecdsa.P256.inst.verifyHashContract (VG.AArch64.abi.withConsts vg_p256_verify_consts) 80 1024).pre s := (congrArg (fun c => c.pre s) (leakage.verifyHash_eq VG.Spec.Ecdsa.P256.inst (VG.AArch64.abi.withConsts vg_p256_verify_consts) 80)).mp hp
-  rw [← contract] at pre ⊢
-  rw [← code]
-  exact rind.vg.aarch64.vg_ecdsa_p256_verify.functional s pre
+  have pre : (leakage.verifyHashContract 32 (VG.AArch64.abi.withConsts vg_p256_verify_consts) 80).pre = rind.vg.aarch64.vg_ecdsa_p256_verify.contract.pre :=
+    (congrArg leakage.Inputs.pre (leakage.verifyHash_eq VG.Spec.Ecdsa.P256.inst (VG.AArch64.abi.withConsts vg_p256_verify_consts) 80)).trans (congrArg VG.Contract.pre contract.symm)
+  unfold vg_p256_verify_exec
+  rw [pre, ← contract]
+  exact ArmPilot.Routine.vgRuns rind.vg.aarch64.vg_ecdsa_p256_verify
+    (ArmPilot.Routine.Linked.artifactInputs rind.vg.aarch64.vg_ecdsa_p256_verify.artifact rfl) rfl (by decide) vg_p256_verify_ready
 
 theorem vg_p384_public_key_runs : vg_p384_public_key_exec := by
-  intro s hp
-  have printed : Cosim.Progs.aarch64Routines.lookup "vg_ec_p384_public_key" = some vg_p384_public_key_code := rfl
-  have code := Option.some.inj (rind.vg.aarch64.vg_ec_p384_public_key.printed.symm.trans printed)
   have contract : rind.vg.aarch64.vg_ec_p384_public_key.contract = VG.Spec.EcKey.P384.inst.publicKeyContract (VG.AArch64.abi.withConsts vg_p384_public_key_consts) 0 := by
     change (rind.vg.aarch64.vg_ec_p384_public_key.artifact).contract = _
     rw [(rind.vg.aarch64.vg_ec_p384_public_key.artifact).ofApi]
     rfl
-  have pre : (VG.Spec.EcKey.P384.inst.publicKeyContract (VG.AArch64.abi.withConsts vg_p384_public_key_consts) 0).pre s := (congrArg (fun c => c.pre s) (leakage.publicKey_eq VG.Spec.EcKey.P384.inst (VG.AArch64.abi.withConsts vg_p384_public_key_consts) 0)).mp hp
-  rw [← contract] at pre ⊢
-  rw [← code]
-  exact rind.vg.aarch64.vg_ec_p384_public_key.functional s pre
+  have pre : (leakage.publicKeyContract 48 (VG.AArch64.abi.withConsts vg_p384_public_key_consts) 0).pre = rind.vg.aarch64.vg_ec_p384_public_key.contract.pre :=
+    (congrArg leakage.Inputs.pre (leakage.publicKey_eq VG.Spec.EcKey.P384.inst (VG.AArch64.abi.withConsts vg_p384_public_key_consts) 0)).trans (congrArg VG.Contract.pre contract.symm)
+  unfold vg_p384_public_key_exec
+  rw [pre, ← contract]
+  exact ArmPilot.Routine.vgRuns rind.vg.aarch64.vg_ec_p384_public_key
+    (ArmPilot.Routine.Linked.artifactInputs rind.vg.aarch64.vg_ec_p384_public_key.artifact rfl) rfl (by decide) vg_p384_public_key_ready
 
 theorem vg_p384_verify_runs : vg_p384_verify_exec := by
-  intro s hp
-  have printed : Cosim.Progs.aarch64Routines.lookup "vg_ecdsa_p384_verify" = some vg_p384_verify_code := rfl
-  have code := Option.some.inj (rind.vg.aarch64.vg_ecdsa_p384_verify.printed.symm.trans printed)
   have contract : rind.vg.aarch64.vg_ecdsa_p384_verify.contract = VG.Spec.Ecdsa.P384.inst.verifyHashContract (VG.AArch64.abi.withConsts vg_p384_verify_consts) 80 1024 := by
     change (rind.vg.aarch64.vg_ecdsa_p384_verify.artifact).contract = _
     rw [(rind.vg.aarch64.vg_ecdsa_p384_verify.artifact).ofApi]
     rfl
-  have pre : (VG.Spec.Ecdsa.P384.inst.verifyHashContract (VG.AArch64.abi.withConsts vg_p384_verify_consts) 80 1024).pre s := (congrArg (fun c => c.pre s) (leakage.verifyHash_eq VG.Spec.Ecdsa.P384.inst (VG.AArch64.abi.withConsts vg_p384_verify_consts) 80)).mp hp
-  rw [← contract] at pre ⊢
-  rw [← code]
-  exact rind.vg.aarch64.vg_ecdsa_p384_verify.functional s pre
+  have pre : (leakage.verifyHashContract 48 (VG.AArch64.abi.withConsts vg_p384_verify_consts) 80).pre = rind.vg.aarch64.vg_ecdsa_p384_verify.contract.pre :=
+    (congrArg leakage.Inputs.pre (leakage.verifyHash_eq VG.Spec.Ecdsa.P384.inst (VG.AArch64.abi.withConsts vg_p384_verify_consts) 80)).trans (congrArg VG.Contract.pre contract.symm)
+  unfold vg_p384_verify_exec
+  rw [pre, ← contract]
+  exact ArmPilot.Routine.vgRuns rind.vg.aarch64.vg_ecdsa_p384_verify
+    (ArmPilot.Routine.Linked.artifactInputs rind.vg.aarch64.vg_ecdsa_p384_verify.artifact rfl) rfl (by decide) vg_p384_verify_ready
 
 theorem p256Vg : RunsP256Vg where
   ecdh h := P256.vg_diffie_hellman_spec h vg_p256_ecdh_runs

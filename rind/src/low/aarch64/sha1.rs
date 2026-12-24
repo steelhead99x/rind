@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-//! SHA-1 compression with aws-lc's AArch64 assembly, tested but not formally verified.
+//! SHA-1 compression with aws-lc's `sha1-armv8` routines: the SHA-1
+//! instructions where the CPU has them, and scalar code otherwise.
+//!
+//! The Lean proofs in `proofs/Rind/Aarch64/Sha1HwRoutine.lean` and
+//! `proofs/Rind/Aarch64/Sha1NohwRoutine.lean` run the Linux build's words on
+//! Arm's Sail model, including both routines' fetch and address traces.
 
 use crate::low::aarch64::cpu::HaveCryptoExt;
 use crate::low::{pad, split_tail};
@@ -11,16 +16,36 @@ pub(crate) fn sha1_compress_blocks(state: &mut [u32; 5], blocks: &[u8]) {
         return;
     }
     match HaveCryptoExt::check() {
-        // SAFETY: The token proves SHA-1 support, and `blocks` holds at least
-        // one complete block. Both routines update only the five state words.
-        Some(_token) => unsafe {
-            asm_call!(unsafe extern "C" sha1_block_data_order_hw(state, blocks.as_ptr(), blocks.len() / 64))
-        },
-        // SAFETY: The scalar routine reads exactly the nonzero number of
-        // complete blocks in the slice and updates the five state words.
-        None => unsafe {
-            asm_call!(unsafe extern "C" sha1_block_data_order_nohw(state, blocks.as_ptr(), blocks.len() / 64))
-        },
+        // SAFETY: `blocks` is a whole number of blocks, and not empty.
+        Some(crypto) => unsafe { compress_hw(crypto, state, blocks) },
+        // SAFETY: `blocks` is a whole number of blocks, and not empty.
+        None => unsafe { compress_nohw(state, blocks) },
+    }
+}
+
+/// Compresses `blocks`, a whole number of them, into `state` with the SHA-1
+/// instructions.
+///
+/// # Safety
+///
+/// `blocks` must hold at least one whole block.
+unsafe fn compress_hw(_: HaveCryptoExt, state: &mut [u32; 5], blocks: &[u8]) {
+    // SAFETY: `blocks` is `len / 64` readable blocks, at least one, and the
+    // token proves the CPU has the SHA-1 instructions.
+    unsafe {
+        asm_call!(unsafe extern "C" sha1_block_data_order_hw(state, blocks.as_ptr(), blocks.len() / 64))
+    }
+}
+
+/// As [`compress_hw`], with the scalar routine.
+///
+/// # Safety
+///
+/// `blocks` must hold at least one whole block.
+unsafe fn compress_nohw(state: &mut [u32; 5], blocks: &[u8]) {
+    // SAFETY: `blocks` is `len / 64` readable blocks, at least one.
+    unsafe {
+        asm_call!(unsafe extern "C" sha1_block_data_order_nohw(state, blocks.as_ptr(), blocks.len() / 64))
     }
 }
 

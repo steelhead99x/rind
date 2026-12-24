@@ -1,22 +1,35 @@
 #!/usr/bin/env python3
-"""Check Lean module headers or find the modules affected by a local diff."""
+"""Check Lean module headers, or with --changed find what a local diff affects.
+
+`--changed <base> <family>...` prints, one per line, for `admin/prove lean
+--changed`:
+
+- `module <name>`: a module to build and replay;
+- `check <name>`: a step of the full run, a key of CHECKS, that the diff reaches;
+- `build <name>`: a module such a step also imports;
+- `left <text>`: what only the full run, main's nightly, checks.
+
+It exits 2 where no scoped check means anything.
+"""
 
 from collections import defaultdict
+import json
 import os
 import re
-import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+from typing import NamedTuple
 
-from lean_source import ID_FIRST, ID_REST
+from lean_foundations import copies
+from lean_source import ID_FIRST, ID_REST, strip
 
 ROOT = Path(__file__).resolve().parents[1]
 PROOF_TREES = (
     "proofs/Rind",
     "proofs/verified-garbage/ArmPilot",
     "proofs/verified-garbage/RindIsa",
-    "proofs/verified-garbage/VerifiedGarbage/Artifacts",
     "proofs/verified-garbage/VgOwned",
 )
 TRIVIA = re.compile(r"\s+|--[^\n]*|/-")
@@ -71,25 +84,174 @@ def module(path):
     return ".".join(parts)
 
 
-# Run-only scripts and negative fixtures are outside Lake's library targets.
-FULL_ONLY = {
-    "proofs/ExternalKernelFixture.lean", "proofs/KernelReplayFixture.lean",
-    "proofs/Sha1NohwCheck.lean", "proofs/Sha1HwCheck.lean", "proofs/Foundations/Isa/X86_64.lean",
-    "proofs/allowed-axioms.jsonl", "proofs/lean-toolchain", "proofs/lake-manifest.json",
-    "admin/kernel-replay.lean",
-    "Cargo.toml", "Cargo.lock", "rind/Cargo.toml",
+# Lean files outside Lake's library targets, and the module whose check runs each.
+RUN_ONLY = {
+    "proofs/ExternalKernelFixture.lean": None,
+    "proofs/KernelReplayFixture.lean": None,
+    "proofs/Sha1NohwCheck.lean": "Rind.Aarch64.Sha1NohwRoutine",
+    "proofs/Sha1HwCheck.lean": "Rind.Aarch64.Sha1HwRoutine",
+    "proofs/Foundations/Isa/X86_64.lean": None,
+    "proofs/DropCheck.lean": None,
 }
+# A small module over Mathlib, for a diff that reaches a step but no module:
+# `admin/prove` takes no modules to mean all of them.
+SAMPLE = "Rind.Keccak"
+
+
+class Check(NamedTuple):
+    """A step of the full run, due when a path matches or a module it reads is affected."""
+
+    paths: str
+    modules: tuple = ()
+    # Lean files it runs, whose imports it reads.
+    drivers: tuple = ()
+
+
+CHECKS = {
+    # The release build's bytes and drop glue against the RindIsa programs.
+    # Any type's layout can reach the drop glue.
+    "isa": Check(
+        r"rind/(build\.rs|src/(?!low/(arm|portable)/).*\.(rs|s|bin))|rind-tests/tests/zeroing\.rs"
+        r"|admin/(drop-glue(\.rs|-test)?|drop-manifest|linked-words|test-rust-mask|prove-bytes)|proofs/hol-light/objects\.txt"
+        r"|proofs/DropCheck\.lean",
+        ("RindIsa.Main", "Cosim.WordsMain"),
+        ("proofs/DropCheck.lean",),
+    ),
+    "pilot": Check(r"proofs/verified-garbage/(lakefile\.toml|lake-manifest\.json)", ("ArmPilot.Axioms",)),
+    # Its quoted Rust comes from the dalek and subtle crates too.
+    "dalek": Check(
+        r"admin/(import-dalek|dalek-closure|check-quote\.sh)|proofs/(curve25519-dalek|elliptic-curve)/.*"
+        r"|proofs/Rind/Armv7/Curve25519/FunsExternal\.lean"
+    ),
+    # The generated vectors import what the committed ones do.
+    "vectors": Check(
+        r"admin/(simd|avx512)-vectors\.rs|proofs/Rind/X86_64/Avx512Vectors\.lean",
+        drivers=("proofs/Rind/X86_64/Avx512Vectors.lean",),
+    ),
+    "kraken": Check(r"proofs/Foundations/Isa/X86_64\.lean", drivers=("proofs/Foundations/Isa/X86_64.lean",)),
+    "axioms": Check(
+        r"admin/(assembly-wrapper-bindings|test-assembly-axioms.*\.lean)|proofs/Rind/\w+/Generated/.*",
+        drivers=("admin/test-assembly-axioms.lean", "admin/test-assembly-axioms-x86_64.lean"),
+    ),
+    "vg": Check(
+        r"admin/(vg-bridges|vg-contracts\.lean|test-vg-programs\.lean)",
+        drivers=("admin/vg-contracts.lean", "admin/test-vg-programs.lean"),
+    ),
+    "hol": Check(
+        r"admin/test-hol-axioms.*\.lean",
+        drivers=("admin/test-hol-axioms.lean", "admin/test-hol-axioms-aarch64.lean", "admin/test-hol-axioms-armv7.lean"),
+    ),
+    "fixtures": Check(
+        r"admin/(kernel-replay(\.lean|-cache\.py|-cache-test)|lean_\w+\.py|test-lean-(cache|dependencies)|lean-reviewed"
+        r"|olean-audit\.lean|olean-audit-fixtures/.*|check-bv-lrat(\.lean)?)|proofs/KernelReplayFixture\.lean"
+    ),
+}
+# Lean inputs beyond lean_dependencies.INPUT_PATHSPECS, which the CI key hashes.
+MORE_INPUTS = (
+    "flake.nix", "flake.lock", "admin/lean_kem_params.py", "admin/olean-audit-fixtures", "admin/spec-tests/check-core-models",
+    "admin/spec-tests/list-core-models.lean", "admin/drop-manifest", "admin/upstream", "rind-tests/tests/zeroing.rs",
+)
+# Inputs a scoped run needs no selection for: it runs or reads them itself, or
+# `just ci` or a push to main checks them, or the lines `left` always holds cover them.
+COVERED = re.compile(
+    r"admin/(import-(fiat|hacl|proof-quotes|vg-models)|proof-quotes|lean_kem_params\.py|lean-modules|ledger"
+    r"|check-hand-model-quotes|check-quote\.sh|translation-cache\.sh|tcb-allowlist|hol-axioms.*)"
+    r"|proofs/(hol-light|upstream-statements)/.*"
+)
+# A line of `Rind.CallBoundary`'s `exemptions`: a calling rule and its number of calls.
+EXEMPTION = re.compile(r"^ +⟨`(\S+), (\d+), ", re.M)
+AXIOM = re.compile(rf"(?<![{ID_REST}.])axiom\s+([^\s(:\[{{]+)")
+
+
+def refuse(path, reason):
+    print(f"admin/prove: {path} requires a full `admin/prove lean`: {reason}", file=sys.stderr)
+    sys.exit(2)
+
+
+def declaring(name, sources, texts):
+    """The modules that may declare the allowed axiom `name`, as source text."""
+    found = set()
+    for candidate in sources:
+        text = texts(candidate)
+        if "axiom" not in text or str(name[-1]) not in text:
+            continue
+        for declared in AXIOM.findall(strip(text, elab=True)):
+            parts = tuple(declared.removeprefix("_root_.").split("."))
+            if name[-len(parts):] == parts:
+                found.add(candidate)
+    # Targets reuse short names. Keep the axiom's own target, by its files and
+    # those `admin/prove` copies into it, where it has any.
+    def own(m):
+        parts = m.split(".")
+        return parts[0] == "Rind" and len(parts) > 2 and (parts[1].lower() == str(name[1]).lower() or subprocess.run(
+            ["git", "check-ignore", "-q", f"proofs/Rind/{str(name[1]).capitalize()}/{'/'.join(parts[2:])}.lean"], cwd=ROOT).returncode == 0)
+
+    return {m for m in found if len(name) > 1 and own(m)} or found
 
 
 def affected(base, families):
     # Include both ends of renames so a dangling import of the old name fails.
     diff = ("diff", "--name-only", "--no-renames", "-z")
-    changes = paths(*diff, f"{base}...HEAD", "--") | paths(*diff, "HEAD", "--")
-    changes |= paths("ls-files", "-z", "--others", "--exclude-standard")
-    if global_changes := changes & FULL_ONLY:
-        print(f"admin/prove: {min(global_changes)} requires a full `admin/prove lean`", file=sys.stderr)
-        sys.exit(2)
-    seeds = {module(p) for p in changes if p.startswith("proofs/") and p.endswith(".lean")}
+
+    def changed(*specs):
+        found = paths(*diff, f"{base}...HEAD", "--", *specs) | paths(*diff, "HEAD", "--", *specs)
+        return found | paths("ls-files", "-z", "--others", "--exclude-standard", "--", *specs)
+
+    changes = changed()
+    merge_base = subprocess.check_output(["git", "merge-base", base, "HEAD"], cwd=ROOT, text=True).strip()
+
+    def versions(path):
+        """`path` at the base and now, each empty where it does not exist."""
+        old = subprocess.run(["git", "show", f"{merge_base}:{path}"], cwd=ROOT, capture_output=True)
+        new = ROOT / path
+        return (old.stdout.decode() if old.returncode == 0 else ""), (new.read_text() if new.is_file() else "")
+
+    def changed_lines(path):
+        old, new = ({line for line in text.splitlines() if line.partition("#")[0].strip()} for text in versions(path))
+        return old ^ new, new
+
+    # The Lean guard cannot see the base, so it cannot tell a new exemption from an old one.
+    old, new = versions("proofs/Rind/CallBoundary.lean")
+    exempt = {rule: int(calls) for rule, calls in EXEMPTION.findall(old)}
+    for rule, calls in EXEMPTION.findall(new) if old else ():
+        if int(calls) > exempt.get(rule, 0):
+            sys.exit(f"admin/lean-modules: {rule} is exempt for {calls} calls and was for {exempt.get(rule, 0)} at the base: "
+                     "name a theorem that its calls are possible after `using` instead")
+
+    if "proofs/lean-toolchain" in changes:
+        refuse("proofs/lean-toolchain", "another Lean rebuilds and rechecks every proof")
+    seeds = {module(p) for p in changes - RUN_ONLY.keys() if p.startswith("proofs/") and p.endswith(".lean")}
+    seeds |= {m for p, m in RUN_ONLY.items() if m and p in changes}
+    checks = {name for name, check in CHECKS.items() if any(re.fullmatch(check.paths, p) for p in changes)}
+    if "admin/prove" in changes:
+        # It holds the steps' own code. These two run only on x86_64, and `left`
+        # names the file.
+        checks |= CHECKS.keys() - {"vectors", "kraken"}
+    # Their checks run the release words, which no import shows.
+    if any(re.fullmatch(r"rind/src/low/aarch64/(aws_lc/)?sha1[^/]*", p) for p in changes):
+        seeds |= {"Rind.Aarch64.Sha1NohwRoutine", "Rind.Aarch64.Sha1HwRoutine"}
+    left = [
+        "every proof outside the modules above",
+        "the verdicts in benchmarks/lean-proofs.json",
+        "entries nothing uses in proofs/allowed-axioms.jsonl, admin/tcb-allowlist and admin/lean-reviewed",
+    ]
+    handled = {p for p in changes if COVERED.fullmatch(p) or p.startswith("proofs/") and p.endswith(".lean")
+               or any(re.fullmatch(check.paths, p) for check in CHECKS.values())}
+    if "proofs/ExternalKernelFixture.lean" in changes:
+        left.append("proofs/ExternalKernelFixture.lean, which the weekly nanoda workflow runs")
+    if "admin/kernel-replay.lean" in changes:
+        seeds.add(SAMPLE)
+        left.append("the replay of every other proof by the changed admin/kernel-replay.lean")
+    packages = set()
+    if "proofs/lake-manifest.json" in changes:
+        handled.add("proofs/lake-manifest.json")
+        old, new = ({p["name"]: p for p in json.loads(text)["packages"]} if text else {}
+                    for text in versions("proofs/lake-manifest.json"))
+        packages = {name for name in old.keys() | new.keys() if old.get(name) != new.get(name)}
+        # Only Kraken is a dependency whose importers name it. The rest come
+        # with Mathlib and Aeneas, under every proof.
+        if other := packages - {"Kraken"}:
+            refuse("proofs/lake-manifest.json", f"{', '.join(sorted(other))} is under every proof")
 
     # The driver generates translations before Lake runs. Their files are
     # absent on cold checkouts. Shared Rust can feed every target, whereas
@@ -100,10 +262,31 @@ def affected(base, families):
         "arm": {"Armv7"},
     }
     selected = set()
+    if cargo := changes & {"Cargo.toml", "Cargo.lock", "rind/Cargo.toml"}:
+        handled |= cargo
+        import tomllib
+
+        from lean_dependencies import cargo_inputs
+
+        def pinned(index):
+            manifest, lock, workspace = (versions(p)[index] for p in ("rind/Cargo.toml", "Cargo.lock", "Cargo.toml"))
+            return *cargo_inputs(manifest, lock), tomllib.loads(workspace)["workspace"]["package"]
+
+        try:
+            old = pinned(0)
+        except ValueError:
+            # The base lacks a crate this checkout translates.
+            old = None
+        if old != pinned(1):
+            selected.update(families)
+            checks.add("dalek")
     for path in changes:
         if path in {"admin/prove", "admin/lean-copies", "admin/kernel-replay-cache.py", "admin/lean-translations", "proofs/lakefile.toml", "rind/build.rs"}:
             selected.update(families)
+            if path in {"admin/lean-copies", "admin/lean-translations"}:
+                handled.add(path)
         elif path.startswith("rind/src/") and path.endswith(".rs"):
+            handled.add(path)
             dirs = Path(path).parts
             backend = targets.get(dirs[3]) if dirs[2] == "low" else None
             candidates = {f for f in families if not backend or f.split(".")[0] in backend}
@@ -121,8 +304,6 @@ def affected(base, families):
         # axiom inventory, even before their imports exist on disk.
         if "." not in family:
             seeds.add(f"Rind.{family}.Axioms")
-    if not seeds:
-        return []
 
     reverse = defaultdict(set)
     # Generated definitions bridge their hand-written external models to
@@ -132,20 +313,38 @@ def affected(base, families):
         reverse[prefix + "TypesExternal"].add(prefix + "Types")
         reverse[prefix + "Types"].add(prefix + "Funs")
         reverse[prefix + "FunsExternal"].add(prefix + "Funs")
-    sources = {}
+    sources, files = {}, {}
     # Ignore stale generated copies and Lake's downloaded packages.
-    for path in paths("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "proofs/*.lean") - FULL_ONLY:
+    for path in paths("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "proofs/*.lean") - RUN_ONLY.keys():
         if (ROOT / path).is_file():
             name = module(path)
+            files[name] = path
             sources[name] = list(imports((ROOT / path).read_text(encoding="utf-8")))
             for dep in sources[name]:
                 reverse[dep].add(name)
 
+    def texts(name):
+        return (ROOT / files[name]).read_text(encoding="utf-8")
+
+    if "Kraken" in packages:
+        checks.add("kraken")
+        seeds |= {name for name, deps in sources.items() if any(d.split(".")[0] == "Kraken" for d in deps)}
+    if "proofs/allowed-axioms.jsonl" in changes:
+        handled.add("proofs/allowed-axioms.jsonl")
+        lines, present = changed_lines("proofs/allowed-axioms.jsonl")
+        for line in sorted(lines):
+            found = declaring(tuple(json.loads(line)), sources, texts)
+            if not found and line in present:
+                sys.exit(f"admin/prove: proofs/allowed-axioms.jsonl allows {line}, which no module declares")
+            seeds |= found
+    if "admin/tcb-allowlist" in changes:
+        for line in changed_lines("admin/tcb-allowlist")[0]:
+            seeds |= {module(p) for p in line.partition("#")[0].split() if p.endswith(".lean")} & sources.keys()
+
     # Project every generated template copy into its target namespace. The
     # map is shared with admin/prove, and check-ignore makes this work before
     # any generated file exists in a cold checkout.
-    map_lines = subprocess.check_output([shutil.which("bash") or "bash", str(ROOT / "admin/lean-copies"), "--map"], cwd=ROOT, text=True)
-    mappings = [line.split() for line in map_lines.splitlines() if line and not line.startswith("#")]
+    mappings = copies()
     candidates = []
     candidate_sources = {}
     for pattern, target in mappings:
@@ -213,13 +412,44 @@ def affected(base, families):
             if importer not in seeds:
                 seeds.add(importer)
                 pending.append(importer)
-    return sorted(seeds & (sources.keys() | generated))
+    modules = seeds & (sources.keys() | generated)
+
+    # A step is also due when a module it reads is affected. It then needs the
+    # rest of what it reads built.
+    builds = set()
+    with tempfile.TemporaryDirectory() as directory:
+        generators = []
+        if modules or checks:
+            for arch in ("Aarch64", "X86_64"):
+                (Path(directory) / arch).mkdir()
+            subprocess.run([sys.executable, ROOT / "admin/assembly-wrapper-bindings", "--emit", directory],
+                           cwd=ROOT / "proofs", check=True, stdout=subprocess.DEVNULL)
+            generators = sorted(Path(directory).glob("generate-*.lean"))
+        for name, check in CHECKS.items():
+            drivers = [ROOT / d for d in check.drivers] + (generators if name == "axioms" else [])
+            reads = {i for d in drivers for i in imports(d.read_text(encoding="utf-8"))} & (sources.keys() | generated)
+            if modules & (reads | set(check.modules)):
+                checks.add(name)
+            if name in checks:
+                builds |= reads
+    if checks and not modules:
+        modules = {SAMPLE}
+
+    from lean_dependencies import INPUT_PATHSPECS
+
+    for path in sorted(changed(*INPUT_PATHSPECS) | changed(*MORE_INPUTS)):
+        if path not in handled:
+            path = re.sub(r"^(thirdparty/s2n-bignum|admin/wrapper-abi)/.*", r"\1", path)
+            if (text := f"what the change to {path} affects") not in left:
+                left.append(text)
+    return sorted(modules), sorted(checks), sorted(builds - modules), left
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--changed"]:
-        for name in affected(sys.argv[2], sys.argv[3:]):
-            print(name)
+        for kind, values in zip(("module", "check", "build", "left"), affected(sys.argv[2], sys.argv[3:])):
+            for value in values:
+                print(kind, value)
         sys.exit(0)
 
     failed = False

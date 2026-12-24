@@ -2,7 +2,7 @@ module
 public import Rind.X86_64.Nist.Funs
 public import Rind.X86_64.P256KeyCheck
 public import Rind.Slice
-public import Rind.X86_64.Hmac
+public import Rind.X86_64.Rfc6979
 public import Rind.X86_64.Sha512
 public import Rind.Der.EcdsaSig
 @[expose] public section
@@ -604,7 +604,7 @@ nonce in [1, n), neither zero. Signing is refused only if the nonce's random
 input cannot be drawn, a nonce draw fails, or none of a nonce's 64 draws is
 in [1, n). The nonces, RFC 6979's hedged with that input, are
 outside the functional spec. -/
-theorem p256_ecdsa_sign (h : Runs) (hvg : RunsP256) (hdrbg : Drbg Sha256Sig.HashInst 32#usize) (hfill : getrandom.Returns 16#usize)
+theorem p256_ecdsa_sign (h : Runs) (hvg : RunsP256) (hfill : getrandom.Returns 16#usize)
     (hsha : Sha256Blocks) (kp : high.signature.ecdsa.KeyPair) (d : Nat) (hkp : EcdsaKeyPairOf kp d)
     (msg : Slice U8) (hm : msg.length ≤ maxInput) :
     high.signature.ecdsa.KeyPair.sign kp msg ⦃ r =>
@@ -620,7 +620,7 @@ theorem p256_ecdsa_sign (h : Runs) (hvg : RunsP256) (hdrbg : Drbg Sha256Sig.Hash
   unfold high.signature.ecdsa.KeyPair.sign high.signature.Buffer.write high.signature.Buffer.new
   rw [hkey]
   simp only [lift, bind_ok, Array.to_slice_mut]
-  apply WP.dspec_bind (ecdsa_sign_spec h hvg hfill Sha256Sig hdrbg signing (by rw [hsd]; exact hd) msg _ dg dd
+  apply WP.dspec_bind (ecdsa_sign_spec h hvg hfill Sha256Sig (drbg_sha256 hsha) signing (by rw [hsd]; exact hd) msg _ dg dd
     hhash hdg' hdg)
   rintro ⟨r, s1⟩ ⟨hok, herr⟩
   rw [hsd] at hok

@@ -33,14 +33,12 @@ import VerifiedGarbage.Proof.Weierstrass.AArch64.InvEarlyCheck
 import VerifiedGarbage.Proof.Weierstrass.AArch64.InvMain
 import VerifiedGarbage.Proof.Weierstrass.AArch64.InvStep
 import VerifiedGarbage.Proof.Weierstrass.AArch64.Zero
-import VerifiedGarbage.Proof.Weierstrass.MulContract
-meta import VerifiedGarbage.Impl.Ecdh.P256.AArch64
+import VerifiedGarbage.Impl.Weierstrass.Layout.Mul
+meta import VerifiedGarbage.Impl.Weierstrass.Layout.Mul
 meta import VerifiedGarbage.Impl.Weierstrass.AArch64.TCombJ
 meta import VerifiedGarbage.Proof.Divstep.Batch
 meta import VerifiedGarbage.Proof.Divstep.Incl
 meta import VerifiedGarbage.Proof.Divstep.Tc
-meta import VerifiedGarbage.Proof.Divstep.Word
-meta import VerifiedGarbage.Proof.Ed25519.AArch64.SqrRows
 meta import VerifiedGarbage.Proof.Framework.AArch64.Call
 meta import VerifiedGarbage.Proof.Framework.AArch64.Exec
 meta import VerifiedGarbage.Proof.Framework.AddrArith
@@ -71,7 +69,6 @@ meta import VerifiedGarbage.Proof.Weierstrass.AArch64.SetConst
 meta import VerifiedGarbage.Proof.Weierstrass.AArch64.Unch
 meta import VerifiedGarbage.Proof.Weierstrass.AArch64.Zero
 meta import VerifiedGarbage.Proof.Weierstrass.JacMul
-meta import VerifiedGarbage.Proof.Weierstrass.MulContract
 public import VerifiedGarbage.Proof.Divstep.Tc
 import Mathlib.Algebra.GroupWithZero.Nat
 meta import Mathlib.Algebra.GroupWithZero.Nat
@@ -106,13 +103,9 @@ import VerifiedGarbage.Proof.Framework.Mem
 import Mathlib.Algebra.Ring.Int.Defs
 import Mathlib.Data.Nat.Cast.Order.Basic
 import Mathlib.Tactic.Ring
-public import VerifiedGarbage.Proof.Weierstrass.PointOpsContract
-public import VerifiedGarbage.Proof.Weierstrass.CheckPointContract
-public import VerifiedGarbage.Proof.Weierstrass.InverseContract
 public import VerifiedGarbage.Proof.Weierstrass.InvToM
 import VerifiedGarbage.Proof.Weierstrass.AArch64.InvEarlyFinish
 import VerifiedGarbage.Proof.Divstep.Iter
-import VerifiedGarbage.Proof.Ed25519.AArch64.Mem
 meta import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.InvAllocated
 meta import VerifiedGarbage.Proof.Weierstrass.AArch64.AllocatedFrame
 meta import VerifiedGarbage.Proof.Weierstrass.AArch64.InvBatchStart
@@ -125,11 +118,7 @@ meta import Mathlib.Data.Nat.Cast.Order.Basic
 meta import Mathlib.Tactic.Linarith
 meta import Mathlib.Tactic.Positivity
 meta import Mathlib.Tactic.Ring
-meta import VerifiedGarbage.Proof.Weierstrass.PointOpsContract
-meta import VerifiedGarbage.Proof.Weierstrass.CheckPointContract
-meta import VerifiedGarbage.Proof.Weierstrass.InverseContract
 meta import VerifiedGarbage.Proof.Weierstrass.InvToM
-meta import VerifiedGarbage.Proof.Ed25519.AArch64.Mem
 meta import Mathlib.Tactic.FieldSimp
 meta import Mathlib.Tactic.LinearCombination
 

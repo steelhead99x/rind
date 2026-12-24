@@ -11,9 +11,9 @@ public import VerifiedGarbage.TCB.AArch64.Target
 import all Rind.VgAudit.Artifacts.EcP256.AArch64
 import all Rind.VgAudit.Artifacts.EcdhP256.AArch64
 import all Rind.VgAudit.Artifacts.EcdsaP256.AArch64
-import all VerifiedGarbage.Artifacts.EcP256.AArch64
-import all VerifiedGarbage.Artifacts.EcdhP256.AArch64
-import all VerifiedGarbage.Artifacts.EcdsaP256.AArch64
+import all VgOwned.Artifacts.EcP256.AArch64
+import all VgOwned.Artifacts.EcdhP256.AArch64
+import all VgOwned.Artifacts.EcdsaP256.AArch64
 public section
 
 /-!

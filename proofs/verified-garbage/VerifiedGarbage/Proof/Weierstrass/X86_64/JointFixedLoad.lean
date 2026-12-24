@@ -11,8 +11,7 @@ import VerifiedGarbage.Proof.Framework.X86_64.Exec
 import VerifiedGarbage.Proof.Framework.Mem
 import VerifiedGarbage.Proof.Framework.Contract
 import VerifiedGarbage.Proof.Framework.Lit
-import VerifiedGarbage.Proof.Weierstrass.PointContract
-public import VerifiedGarbage.Proof.Weierstrass.MontContract
+import VerifiedGarbage.Impl.Weierstrass.Layout.Point
 public import VerifiedGarbage.Impl.Weierstrass.X86_64.Naf
 import VerifiedGarbage.Proof.Weierstrass.X86_64.TCombSelect
 import VerifiedGarbage.Proof.Mont.Words128

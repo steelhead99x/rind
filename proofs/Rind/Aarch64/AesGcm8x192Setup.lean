@@ -45,15 +45,6 @@ theorem group_bytes {n : Nat} (hn : 0 < n) (hb : n < 2 ^ 57) :
     Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
   omega
 
-/-- EXT by eight and REV64 turn the byte order of the tag around. -/
-theorem rev64b_swap (x : BitVec 128) : VRevOp.rev64b.eval (swap x) = reverseBytesQuad32 x := by
-  rw [rev64b_eq]
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rw [getLsbD_swap, getLsbD_reverseBytesQuad32 _ (by omega), getLsbD_reverseBytesQuad32 _ hi, getLsbD_swap]
-  simp only [hi, decide_true, Bool.true_and,
-    show 8 * (15 - (i + 64) % 128 / 8) + (i + 64) % 128 % 8 < 128 by omega]
-  congr 1; omega
-
 /-- Eight streams up to the last key addition, along with the next counter. -/
 structure Streams (s : S) (nonce : BitVec 96) (c : Nat) (k : Nat → BitVec 128) : Prop where
   lanes : ∀ i < 8, s.vg.v (ctrReg i) = aesRounds192 (ctrLane nonce (c + i)) k

@@ -2,10 +2,7 @@ module
 public import Rind.X86_64.MlDsa.Funs
 public import Rind.X86_64.KeccakDispatch
 import Rind.X86_64.Generated.S2nMlDsa
-public import Rind.X86_64.Generated.MlDsaPointwise
-public import Rind.X86_64.Generated.MlDsaAccL4
-public import Rind.X86_64.Generated.MlDsaAccL5
-public import Rind.X86_64.Generated.MlDsaAccL7
+public import Rind.X86_64.MlDsaPointBridge
 public import Rind.X86_64.Rejection
 public import Rind.X86_64.MlDsaNatural
 public import Rind.Loop
@@ -188,7 +185,7 @@ overlap each other. The generator reads the Lean proofs on the emitted
 blocks, which permit that aliasing and read the first 16 words of `QDATA`. -/
 
 open low.generic.mldsa_poly
-open point (Rows word)
+open mldsaCall (Rows word)
 open rind.spec.s2n.mldsa (accSum montInv)
 open MlDsaTables
 
@@ -267,9 +264,9 @@ theorem pointwiseAcc_spec (hcpu : Simd) (c : Coeffs) (a b : Slice MldsaPoly)
     have h₁ := bounded_of ra a hra (by simp [h]) _ ha
     have h₂ := bounded_of rb b hrb (by simp [← hab, h]) _ hb
     first
-    | apply WP.spec_mono (mldsa_pointwise_acc_l4_generated c ra rb _ acc_table h₁ h₂)
-    | apply WP.spec_mono (mldsa_pointwise_acc_l5_generated c ra rb _ acc_table h₁ h₂)
-    | apply WP.spec_mono (mldsa_pointwise_acc_l7_generated c ra rb _ acc_table h₁ h₂)
+    | apply WP.spec_mono (point.mldsa_pointwise_acc_l4_spec c ra rb _ acc_table h₁ h₂)
+    | apply WP.spec_mono (point.mldsa_pointwise_acc_l5_spec c ra rb _ acc_table h₁ h₂)
+    | apply WP.spec_mono (point.mldsa_pointwise_acc_l7_spec c ra rb _ acc_table h₁ h₂)
     intro out hout i hi
     obtain ⟨hcong, hbound⟩ := hout i hi
     refine ⟨acc_modEq _ _ ?_, hbound⟩
@@ -320,7 +317,7 @@ theorem pointwise_axiom (c a b : Coeffs) (consts : Std.Array I32 16#usize)
     low.x86_64.mldsa_pointwise.mldsa_pointwise c a b consts ⦃ r => ∀ i < 256,
       (r.val[i]!).val ≡ pointwise (ints a) (ints b) i [ZMOD 8380417] ∧
         |(r.val[i]!).val| ≤ 8380416 ⦄ :=
-  WP.spec_mono (mldsa_pointwise_generated c a b consts
+  WP.spec_mono (point.mldsa_pointwise_spec c a b consts
     ((table_words consts hq).trans point.registered_tables.2.2.1.symm) ha hb) fun r hr i hi => by
     obtain ⟨hc, hbound⟩ := hr i hi
     refine ⟨?_, hbound⟩

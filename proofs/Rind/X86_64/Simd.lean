@@ -8,13 +8,13 @@ set_option linter.style.nameCheck false
 open Aeneas Aeneas.Std Result
 
 /-!
-# x86_64's vectors and the intrinsics rind's AES, AES-GCM, multi-way Keccak, and eight-way ML-KEM sampler call
+# x86_64's vectors and the intrinsics rind's AES, AES-GCM, and eight-way ML-KEM sampler call
 
 `core::arch` implements each intrinsic with an LLVM builtin, which Aeneas
 cannot translate, so these model them by hand, each as Intel's Software
 Developer's Manual defines its instruction, and as `core::arch` passes its
-immediate: masked to the bits the instruction reads. `__m128i` and `__m256i`
-are their 128 and 256 bits, lane 0 lowest.
+immediate: masked to the bits the instruction reads. `__m128i` is its 128
+bits, lane 0 lowest.
 
 The AES instructions run FIPS 197's rounds, `Rind.Vale`'s `subBytes`,
 `shiftRows`, and opaque `mixColumns`, the functions Vale's AES spec assumes,
@@ -26,29 +26,11 @@ model is for s2n-bignum's and Vale's own proofs.
 /-- `__m128i`: 128 bits, lane 0 lowest. -/
 @[reducible] def core.core_arch.x86.__m128i : Type := BitVec 128
 
-/-- `__m256i`: 256 bits, lane 0 lowest. -/
-@[reducible] def core.core_arch.x86.__m256i : Type := BitVec 256
-
-namespace rind.simd
-
-/-- A 256-bit vector's 64-bit lane `i`. -/
-def lane64x4 (x : BitVec 256) (i : Nat) : BitVec 64 := x.extractLsb' (64 * i) 64
-
-/-- The 256-bit vector of four 64-bit lanes, lane 0 lowest. -/
-def ofLanes64x4 (f : Nat → BitVec 64) : BitVec 256 := f 3 ++ f 2 ++ f 1 ++ f 0
-
-end rind.simd
-
 open rind.simd rind.vale
 
 /-- `__m128i`'s `Clone`. -/
 def core.core_arch.x86.__m128i.Insts.CoreCloneClone.clone (x : core.core_arch.x86.__m128i) :
     Result core.core_arch.x86.__m128i :=
-  ok x
-
-/-- `__m256i`'s `Clone`. -/
-def core.core_arch.x86.__m256i.Insts.CoreCloneClone.clone (x : core.core_arch.x86.__m256i) :
-    Result core.core_arch.x86.__m256i :=
   ok x
 
 /-- `_mm_xor_si128`, `PXOR`. -/
@@ -117,18 +99,6 @@ def core.core_arch.x86.sse2._mm_srli_epi16 (IMM8 : Std.I32) (a : core.core_arch.
   let n := IMM8.bv.toNat % 256
   ok (ofLanes16 fun i => if n > 15 then 0 else lane16 a i >>> n)
 
-/-- `_mm_slli_epi32::<IMM8>`, `PSLLD`: shift each 32-bit lane left, zero past 31. -/
-def core.core_arch.x86.sse2._mm_slli_epi32 (IMM8 : Std.I32) (a : core.core_arch.x86.__m128i) :
-    Result core.core_arch.x86.__m128i :=
-  let n := IMM8.bv.toNat % 256
-  ok (ofLanes32 fun i => if n > 31 then 0 else lane32 a i <<< n)
-
-/-- `_mm_srli_epi32::<IMM8>`, `PSRLD`: shift each 32-bit lane right logically, zero past 31. -/
-def core.core_arch.x86.sse2._mm_srli_epi32 (IMM8 : Std.I32) (a : core.core_arch.x86.__m128i) :
-    Result core.core_arch.x86.__m128i :=
-  let n := IMM8.bv.toNat % 256
-  ok (ofLanes32 fun i => if n > 31 then 0 else lane32 a i >>> n)
-
 /-- `_mm_srai_epi32::<IMM8>`, `PSRAD`: each 32-bit lane shifted right
 arithmetically, by at most 31. -/
 def core.core_arch.x86.sse2._mm_srai_epi32 (IMM8 : Std.I32) (a : core.core_arch.x86.__m128i) :
@@ -154,12 +124,6 @@ def core.core_arch.x86.sse2._mm_slli_si128 (IMM8 : Std.I32) (a : core.core_arch.
     Result core.core_arch.x86.__m128i :=
   let n := IMM8.bv.toNat % 256
   ok (if n > 15 then 0 else a <<< (8 * n))
-
-/-- `_mm_srli_si128::<IMM8>`, `PSRLDQ`: shift right by bytes, zero past 15. -/
-def core.core_arch.x86.sse2._mm_srli_si128 (IMM8 : Std.I32) (a : core.core_arch.x86.__m128i) :
-    Result core.core_arch.x86.__m128i :=
-  let n := IMM8.bv.toNat % 256
-  ok (if n > 15 then 0 else a >>> (8 * n))
 
 /-- `_mm_shuffle_epi8`, `PSHUFB`: byte `i` is zero if byte `i` of `b` has its
 top bit set, and otherwise the byte of `a` its low four bits select. -/
@@ -236,51 +200,6 @@ def core.core_arch.x86.ssse3._mm_alignr_epi8 (IMM8 : Std.I32) (a b : core.core_a
     Result core.core_arch.x86.__m128i :=
   ok (((a ++ b) >>> (8 * (IMM8.bv.toNat % 256))).setWidth 128)
 
-/-- `_mm256_setzero_si256`. -/
-def core.core_arch.x86.avx._mm256_setzero_si256 : Result core.core_arch.x86.__m256i :=
-  ok 0
-
-/-- `_mm256_andnot_si256`, `VPANDN`: complement the first operand before the AND. -/
-def core.core_arch.x86.avx2._mm256_andnot_si256 (a b : core.core_arch.x86.__m256i) :
-    Result core.core_arch.x86.__m256i :=
-  ok (~~~a &&& b)
-
-/-- `_mm256_xor_si256`, `VPXOR`. -/
-def core.core_arch.x86.avx2._mm256_xor_si256 (a b : core.core_arch.x86.__m256i) :
-    Result core.core_arch.x86.__m256i :=
-  ok (a ^^^ b)
-
-/-- `_mm256_set1_epi64x`: each 64-bit lane `a`. -/
-def core.core_arch.x86.avx._mm256_set1_epi64x (a : Std.I64) : Result core.core_arch.x86.__m256i :=
-  ok (ofLanes64x4 fun _ => a.bv)
-
-/-- `_mm256_set_epi64x`: the 64-bit lanes, the last lowest. -/
-def core.core_arch.x86.avx._mm256_set_epi64x (e3 e2 e1 e0 : Std.I64) :
-    Result core.core_arch.x86.__m256i :=
-  ok (e3.bv ++ e2.bv ++ e1.bv ++ e0.bv)
-
-namespace rind.simd
-
-/-- A 256-bit vector's 128-bit half `j`. -/
-def half (x : BitVec 256) (j : Nat) : BitVec 128 := x.extractLsb' (128 * j) 128
-
-/-- The 256-bit vector of two 128-bit halves, half 0 lowest. -/
-def ofHalves (f : Nat → BitVec 128) : BitVec 256 := f 1 ++ f 0
-
-end rind.simd
-
-/-- `_mm256_extract_epi64::<INDEX>`: the 64-bit lane that bits 0 and 1 of
-`INDEX` select. -/
-def core.core_arch.x86_64.avx._mm256_extract_epi64 (INDEX : Std.I32) (a : core.core_arch.x86.__m256i) :
-    Result Std.I64 :=
-  ok ⟨lane64x4 a (INDEX.bv.toNat % 4)⟩
-
-/-- `_mm256_shuffle_epi8`, `VPSHUFB`: `PSHUFB` in each 128-bit half. -/
-def core.core_arch.x86.avx2._mm256_shuffle_epi8 (a b : core.core_arch.x86.__m256i) :
-    Result core.core_arch.x86.__m256i :=
-  ok (ofHalves fun j => ofBytes fun i =>
-    if (byte (half b j) i).msb then 0 else byte (half a j) ((byte (half b j) i).toNat % 16))
-
 /-! ## 512-bit vectors
 
 `__m512i` is its 512 bits, 128-bit lane 0 lowest. VAES, VPCLMULQDQ, and the
@@ -296,13 +215,6 @@ def core.core_arch.x86.__m512i.Insts.CoreCloneClone.clone (x : core.core_arch.x8
   ok x
 
 namespace rind.simd
-
-/-- A 512-bit vector's 64-bit element `i`. -/
-def lane64x8 (x : BitVec 512) (i : Nat) : BitVec 64 := x.extractLsb' (64 * i) 64
-
-/-- The 512-bit vector of eight 64-bit elements, element 0 lowest. -/
-def ofLanes64x8 (f : Nat → BitVec 64) : BitVec 512 :=
-  f 7 ++ f 6 ++ f 5 ++ f 4 ++ f 3 ++ f 2 ++ f 1 ++ f 0
 
 /-- A 512-bit vector's 128-bit lane `j`. -/
 def lane128 (x : BitVec 512) (j : Nat) : BitVec 128 := x.extractLsb' (128 * j) 128
@@ -429,57 +341,6 @@ def core.core_arch.x86.vpclmulqdq._mm512_clmulepi64_epi128 (IMM8 : Std.I32)
     (a b : core.core_arch.x86.__m512i) : Result core.core_arch.x86.__m512i :=
   ok (ofLanes128 fun j => clmul (lane64 (lane128 a j) (if IMM8.bv.getLsbD 0 then 1 else 0))
     (lane64 (lane128 b j) (if IMM8.bv.getLsbD 4 then 1 else 0)))
-
-/-- `_mm512_setr_epi64`: the 64-bit elements in order, the first lowest. -/
-def core.core_arch.x86.avx512f._mm512_setr_epi64 (e0 e1 e2 e3 e4 e5 e6 e7 : Std.I64) :
-    Result core.core_arch.x86.__m512i :=
-  ok (e7.bv ++ e6.bv ++ e5.bv ++ e4.bv ++ e3.bv ++ e2.bv ++ e1.bv ++ e0.bv)
-
-/-- `_mm512_set1_epi64`: each 64-bit element `a`. -/
-def core.core_arch.x86.avx512f._mm512_set1_epi64 (a : Std.I64) : Result core.core_arch.x86.__m512i :=
-  ok (ofLanes64x8 fun _ => a.bv)
-
-/-- `_mm512_xor_si512`, `VPXORQ`. -/
-def core.core_arch.x86.avx512f._mm512_xor_si512 (a b : core.core_arch.x86.__m512i) :
-    Result core.core_arch.x86.__m512i :=
-  ok (a ^^^ b)
-
-/-- `_mm512_rol_epi64::<IMM8>`, `VPROLQ`: each 64-bit element rotated left by
-the low six bits of `IMM8`. -/
-def core.core_arch.x86.avx512f._mm512_rol_epi64 (IMM8 : Std.I32) (a : core.core_arch.x86.__m512i) :
-    Result core.core_arch.x86.__m512i :=
-  ok (ofLanes64x8 fun i => (lane64x8 a i).rotateLeft (IMM8.bv.toNat % 64))
-
-/-- `_mm256_rol_epi64::<IMM8>`, `VPROLQ` on 256 bits (AVX-512 VL): each
-64-bit lane rotated left by the low six bits of `IMM8`. -/
-def core.core_arch.x86.avx512f._mm256_rol_epi64 (IMM8 : Std.I32) (a : core.core_arch.x86.__m256i) :
-    Result core.core_arch.x86.__m256i :=
-  ok (ofLanes64x4 fun i => (lane64x4 a i).rotateLeft (IMM8.bv.toNat % 64))
-
-/-- `_mm512_unpacklo_epi64`, `VPUNPCKLQDQ`: in each 128-bit lane, `a`'s low
-64 bits, then `b`'s. -/
-def core.core_arch.x86.avx512f._mm512_unpacklo_epi64 (a b : core.core_arch.x86.__m512i) :
-    Result core.core_arch.x86.__m512i :=
-  ok (ofLanes128 fun j => lane64 (lane128 b j) 0 ++ lane64 (lane128 a j) 0)
-
-/-- `_mm512_unpackhi_epi64`, `VPUNPCKHQDQ`: in each 128-bit lane, `a`'s high
-64 bits, then `b`'s. -/
-def core.core_arch.x86.avx512f._mm512_unpackhi_epi64 (a b : core.core_arch.x86.__m512i) :
-    Result core.core_arch.x86.__m512i :=
-  ok (ofLanes128 fun j => lane64 (lane128 b j) 1 ++ lane64 (lane128 a j) 1)
-
-/-- `_mm512_shuffle_i64x2::<MASK>`, `VSHUFI64X2`: 128-bit lanes 0 and 1 from
-`a`, and 2 and 3 from `b`, lane `j` the one bits `2j` and `2j + 1` of `MASK`
-select. -/
-def core.core_arch.x86.avx512f._mm512_shuffle_i64x2 (MASK : Std.I32) (a b : core.core_arch.x86.__m512i) :
-    Result core.core_arch.x86.__m512i :=
-  ok (ofLanes128 fun j => lane128 (if j < 2 then a else b) (MASK.bv.toNat / 4 ^ j % 4))
-
-/-- `_mm512_extracti64x4_epi64::<IMM1>`, `VEXTRACTI64X4`: the 256-bit half that
-bit 0 of `IMM1` selects. -/
-def core.core_arch.x86.avx512f._mm512_extracti64x4_epi64 (IMM1 : Std.I32)
-    (a : core.core_arch.x86.__m512i) : Result core.core_arch.x86.__m256i :=
-  ok (a.extractLsb' (256 * (IMM1.bv.toNat % 2)) 256)
 
 /-- `_mm512_set1_epi16`: each 16-bit element `a`. -/
 def core.core_arch.x86.avx512f._mm512_set1_epi16 (a : Std.I16) : Result core.core_arch.x86.__m512i :=

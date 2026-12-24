@@ -4,10 +4,8 @@ public import VerifiedGarbage.Proof.MlKem.AArch64.Paired.BeginTiming
 public import VerifiedGarbage.Proof.MlKem.AArch64.Paired.Finish
 import VerifiedGarbage.Proof.Framework.AArch64.Syms
 import VerifiedGarbage.Proof.Framework.RelCTAssoc
-import VerifiedGarbage.TCB.Axioms
 meta import VerifiedGarbage.Proof.MlKem.AArch64.Paired.Finish
 meta import VerifiedGarbage.Proof.Framework.RelCTAssoc
-meta import VerifiedGarbage.TCB.Axioms
 public import VerifiedGarbage.Proof.Framework.RelCT
 meta import VerifiedGarbage.Proof.Framework.RelCT
 public import VerifiedGarbage.Proof.MlKem.AArch64.Paired.Resume

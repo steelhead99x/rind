@@ -8,7 +8,7 @@ public import Rind.Vale
 # A 128-bit vector's lanes and bytes
 
 Both targets' vector registers as `BitVec 128`, lane 0 lowest, which
-`Rind.X86_64.Simd` and `Rind.Aarch64.Neon` model the intrinsics over.
+`Rind.X86_64.Simd` models the intrinsics over.
 -/
 
 namespace rind.simd

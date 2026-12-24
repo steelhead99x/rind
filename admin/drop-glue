@@ -2083,6 +2083,47 @@ def rust(index):
             require(not relocs, f"relocations in {path}: {relocs}")
 
 
+def plain(name):
+    """A symbol's or its section's name without what a version bump or an edit elsewhere changes.
+
+    That is the suffix LLVM gives a local another unit reaches and, as admin/prove's
+    stable_name has it, each crate's hash, so the Lean result key it feeds stays."""
+    name = re.sub(r"\.llvm\.\d+$| \(\.0\.llvm\.\d+\)$", "", name)
+    return re.sub(r"Cs[0-9A-Za-z]*_(?=[0-9u])", "C", name) if re.search(r"(^|\.)_R", name) else name
+
+
+def code(entries, boxes):
+    """Print every function `entries` and `boxes` reach by relocation, as the ELF holds it.
+
+    proofs/DropCheck.lean requires the code rind.drop's Lean modules prove to be
+    among these, once each. Nothing here decodes an instruction: a relocation is
+    its offset, its kind, its addend and the name of what it reaches, or the raw
+    symbol where the rlib does not define it once. `avx` is the mask those modules
+    require before the AVX2 wipe."""
+    if arch == "x86_64":
+        print(f"avx {avx2_bits()}")
+    pending = [(name, glue, sym) for name, sym in sorted(entries.items())]
+    pending += [(name, *found) for name, found in sorted(boxes.items())]
+    seen = {(obj, sym) for _, obj, sym in pending}
+    for name, obj, sym in pending:
+        body, relocs = read(obj, sym)
+        print(f"function {name}")
+        for at in range(0, len(body), 16):
+            print(f"text {body[at:at + 16].hex()}")
+        for off, kind, target in relocs:
+            target, addend = split_addend(target)
+            try:
+                found = resolve(obj, target)
+            except Refusal:
+                print(f"reloc {off} {kind} {addend} {plain(target)}")
+                continue
+            path = plain(demangled.get(found, found[1]))
+            print(f"reloc {off} {kind} {addend} {path}")
+            if found not in seen and symbols(found[0])[found[1]][0][0].startswith(".text."):
+                seen.add(found)
+                pending.append((path, *found))
+
+
 def strip_type(ty):
     """A Rust type without its `rind::` prefixes or spaces."""
     return re.sub(r"\brind::", "", re.sub(r"\s+", "", ty))
@@ -2100,7 +2141,7 @@ def main():
     tools, glue = Path(bin_dir), Path(entry)
     if mode == ["rust"]:
         sys.exit(rust(index_path))
-    require(mode in ([], ["lean"]), f"mode {mode}")
+    require(mode in ([], ["lean"], ["code"]), f"mode {mode}")
     index = [tuple(line.split("\t")) for line in Path(index_path).read_text().splitlines()]
     # The release rlib's units that mention each symbol, and its demangled
     # name there. resolve picks the one that defines it globally.
@@ -2113,7 +2154,7 @@ def main():
     prefix = f"{crate}::low::{arch}::cpu::"
     for obj, sym, path in index:
         if path.startswith(prefix):
-            name = re.sub(r" \(\.0\.llvm\.\d+\)$", "", path[len(prefix):])
+            name = plain(path[len(prefix):])
             if name in {"zero_bytes", "zero_bytes_avx2", "zero_bytes_sse2", "detect_once", "FEATURES"}:
                 require(name not in cpu, f"duplicate {name}")
                 cpu[name] = sym
@@ -2133,6 +2174,8 @@ def main():
         require(entry in entries and fn.startswith("variant_" + entry.removeprefix("drop_") + "_")
                 and size == "SIZE_" + fn.upper(), f"variant line {fn}")
         variants.setdefault(entry, []).append((fn, size, strip_type(ty)))
+    if mode == ["code"]:
+        sys.exit(code({**entries, **{fn: fn for lines in variants.values() for fn, _, _ in lines}}, boxes()))
     # Lift every entry before printing any, so one run reports every path
     # that stopped, and none of them is certified.
     lifted, enums = {}, {}

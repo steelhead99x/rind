@@ -1,5 +1,6 @@
 module
 public import Rind.Aarch64.AesGcm
+public import Rind.Aarch64.AesModesLow
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd Polynomial
 
@@ -8,8 +9,8 @@ open Aeneas Aeneas.Std Result rind.vale rind.simd Polynomial
 
 `composed` runs AES-CTR and GHASH in turn over each 128-byte chunk, then the
 rest: `aes_ctr::apply`, which `Rind.Aarch64.AesModesLow` proves is SP
-800-38A's CTR mode, and `Ghash::add`, which `Rind.Aarch64.GhashPmull` proves
-is GHASH over the padded blocks together with `GhashDispatch`. `cipher`
+800-38A's CTR mode, and `Ghash::add`, which `Rind.Aarch64.GhashDispatch`
+proves is GHASH over the padded blocks with either table. `cipher`
 takes this path for VPAES with NEON GHASH and for an AES-192 key on a
 PMULL table without `eight_way`, the cores without SHA3, where no stitched
 kernel takes the key. From the counter block `J` it is Vale's GCTR, byte by
@@ -18,7 +19,6 @@ padded blocks.
 -/
 
 local notation "P" => Polynomial (ZMod 2)
-local notation "V" => core.core_arch.arm_shared.neon.uint64x2_t
 
 namespace rind.aarch64.composed
 open rind.aarch64.aes
@@ -99,19 +99,19 @@ keystream from `J`, its counter eight blocks past the last's, and hashed
 before decrypting or after encrypting, as `C`, the bytes GHASH reads, holds
 them. -/
 theorem loop_spec (ENC : Bool) (alg : Algorithm) (kw : List (BitVec 32)) (hk : low.aarch64.aes.AesKey)
-    (hkey : EncKeyIs alg kw hk) (H : P) (hH : Small H) (t : low.aarch64.ghash.GhashTable) (ht : GhashFor H t)
+    (hkey : EncKeyIs alg kw hk) (H : P) (t : low.aarch64.ghash.GhashTable) (ht : GhashFor H t)
     (J : Quad32) (y : Std.Array U8 16#usize) (hy : loadBytes y.val = reverseBytesQuad32 J)
     (nonce : Std.Array U8 12#usize) (hn : nonce.val = y.val.take 12) (A : P)
     (c0 : Slice (Std.Array U8 128#usize)) (C : List U8) (hCl : C.length = 128 * c0.length)
     (hC : ∀ q < c0.length, ∀ i < 128, C[128 * q + i]!.bv = if ENC then
       (c0.val[q]!).val[i]!.bv ^^^ ksByte alg kw J (128 * q + i) else (c0.val[q]!).val[i]!.bv)
-    (iter : core.ops.range.Range Usize) (x : V) (ctr : U32) (chunks : Slice (Std.Array U8 128#usize))
+    (iter : core.ops.range.Range Usize) (x : vpaes.Block) (ctr : U32) (chunks : Slice (Std.Array U8 128#usize))
     (hs : iter.start.val ≤ c0.length) (he : iter.end.val = c0.length) (hl : chunks.length = c0.length)
     (hc : ctr.bv = (y.val[12]!.bv ++ y.val[13]!.bv ++ y.val[14]!.bv ++ y.val[15]!.bv) +
       BitVec.ofNat 32 (8 * iter.start.val))
     (hd : ∀ q < c0.length, ∀ i < 128, (chunks.val[q]!).val[i]!.bv = if q < iter.start.val then
       (c0.val[q]!).val[i]!.bv ^^^ ksByte alg kw J (128 * q + i) else (c0.val[q]!).val[i]!.bv)
-    (hx : toPoly x = ghashPoly H A ((padBlocks (C.take (128 * iter.start.val))).map toPoly)) :
+    (hx : toPoly (blockBE x.val) = ghashPoly H A ((padBlocks (C.take (128 * iter.start.val))).map toPoly)) :
     low.aarch64.aes_gcm.composed_loop ENC iter hk t x nonce ctr chunks ⦃ r =>
       r.1 = t ∧
       r.2.2.1.bv = (y.val[12]!.bv ++ y.val[13]!.bv ++ y.val[14]!.bv ++ y.val[15]!.bv) +
@@ -119,7 +119,7 @@ theorem loop_spec (ENC : Bool) (alg : Algorithm) (kw : List (BitVec 32)) (hk : l
       r.2.2.2.length = c0.length ∧
       (∀ q < c0.length, ∀ i < 128,
         (r.2.2.2.val[q]!).val[i]!.bv = (c0.val[q]!).val[i]!.bv ^^^ ksByte alg kw J (128 * q + i)) ∧
-      toPoly r.2.1 = ghashPoly H A ((padBlocks C).map toPoly) ⦄ := by
+      toPoly (blockBE r.2.1.val) = ghashPoly H A ((padBlocks C).map toPoly) ⦄ := by
   unfold low.aarch64.aes_gcm.composed_loop
   apply loop.spec_decr_nat (fun s => c0.length - s.1.start.val)
     (fun s => s.1.start.val ≤ c0.length ∧ s.1.end.val = c0.length ∧ s.2.1 = t ∧
@@ -128,7 +128,7 @@ theorem loop_spec (ENC : Bool) (alg : Algorithm) (kw : List (BitVec 32)) (hk : l
         BitVec.ofNat 32 (8 * s.1.start.val) ∧
       (∀ q < c0.length, ∀ i < 128, (s.2.2.2.2.val[q]!).val[i]!.bv = if q < s.1.start.val then
         (c0.val[q]!).val[i]!.bv ^^^ ksByte alg kw J (128 * q + i) else (c0.val[q]!).val[i]!.bv) ∧
-      toPoly s.2.2.1 = ghashPoly H A ((padBlocks (C.take (128 * s.1.start.val))).map toPoly))
+      toPoly (blockBE s.2.2.1.val) = ghashPoly H A ((padBlocks (C.take (128 * s.1.start.val))).map toPoly))
   · rintro ⟨it, gt, ux, ct, ch⟩ ⟨hs, he, hgt, hl, hc, hd, hx⟩
     simp only at hs he hgt hl hc hd hx ⊢
     subst gt
@@ -146,7 +146,7 @@ theorem loop_spec (ENC : Bool) (alg : Algorithm) (kw : List (BitVec 32)) (hk : l
       · simp only [Bool.false_eq_true, ↓reduceIte] at hC ⊢
         step with Slice.index_usize_spec as ⟨a0, ha0⟩
         step as ⟨x, x_post⟩
-        obtain ⟨y1, hy1, hpy1⟩ := add_dispatch H hH t ht ux x (by rw [x_post]; simp [Slice.length])
+        obtain ⟨y1, hy1, hpy1⟩ := add_dispatch H t ht ux x (by rw [x_post]; simp [Slice.length])
         have hxv : x.val = (ch.val[it.start.val]!).val := by
           rw [x_post, Std.Array.val_to_slice, ha0, getElem!_pos ch.val it.start.val (by omega)]
         rw [hy1]
@@ -156,12 +156,12 @@ theorem loop_spec (ENC : Bool) (alg : Algorithm) (kw : List (BitVec 32)) (hk : l
         have hsl : s.val.length = 128 := by rw [s_post]; simp
         have hs1l' : s1.val.length = 128 := by simp only [Slice.length] at hs1l; omega
         have hfin : (index_mut_back (to_slice_mut_back s1)).val =
-            ch.val.set it.start.val (Std.Array.from_slice a s1) := by
+            ch.val.set it.start.val (Std.Array.from_slice a2 s1) := by
           rw [index_mut_back_post, to_slice_mut_back_post, Slice.set_val_eq]
-        have hfs : (Std.Array.from_slice a s1).val = s1.val := Std.Array.from_slice_val a s1 hs1l'
+        have hfs : (Std.Array.from_slice a2 s1).val = s1.val := Std.Array.from_slice_val a2 s1 hs1l'
         have hsj' : ∀ j < 128, s.val[j]!.bv = (c0.val[it.start.val]!).val[j]!.bv := by
           intro j hj
-          rw [s_post, a_post, ← getElem!_pos ch.val it.start.val (by omega), hsj j hj]
+          rw [s_post, a2_post, ← getElem!_pos ch.val it.start.val (by omega), hsj j hj]
         have hks : ∀ j < 128, s1.val[j]!.bv = (c0.val[it.start.val]!).val[j]!.bv ^^^
             ksByte alg kw J (128 * it.start.val + j) := by
           intro j hj
@@ -189,7 +189,7 @@ theorem loop_spec (ENC : Bool) (alg : Algorithm) (kw : List (BitVec 32)) (hk : l
           rw [hfin]
           by_cases hqs : q = it.start.val
           · subst hqs
-            rw [getElem!_pos (ch.val.set it.start.val (Std.Array.from_slice a s1)) it.start.val (by simp; omega),
+            rw [getElem!_pos (ch.val.set it.start.val (Std.Array.from_slice a2 s1)) it.start.val (by simp; omega),
               List.getElem_set_self, ite_eq_left (by omega), hfs, hks i hi]
           · rw [getElem!_set_of_ne _ _ (Ne.symm hqs), hd q hq i hi]
             by_cases hq2 : q < it.start.val
@@ -204,18 +204,18 @@ theorem loop_spec (ENC : Bool) (alg : Algorithm) (kw : List (BitVec 32)) (hk : l
         · simp only [Slice.length] at hl ⊢
           rw [index_mut_back_post, Slice.set_val_eq, List.length_set]
           omega
-        obtain ⟨y1, hy1, hpy1⟩ := add_dispatch H hH t ht ux s2 (by rw [s2_post]; simp [Slice.length])
+        obtain ⟨y1, hy1, hpy1⟩ := add_dispatch H t ht ux s2 (by rw [s2_post]; simp [Slice.length])
         rw [hy1]
         step*
         have hsl : s.val.length = 128 := by rw [s_post]; simp
         have hs1l' : s1.val.length = 128 := by simp only [Slice.length] at hs1l; omega
         have hfin : (index_mut_back (to_slice_mut_back s1)).val =
-            ch.val.set it.start.val (Std.Array.from_slice a s1) := by
+            ch.val.set it.start.val (Std.Array.from_slice a2 s1) := by
           rw [index_mut_back_post, to_slice_mut_back_post, Slice.set_val_eq]
-        have hfs : (Std.Array.from_slice a s1).val = s1.val := Std.Array.from_slice_val a s1 hs1l'
+        have hfs : (Std.Array.from_slice a2 s1).val = s1.val := Std.Array.from_slice_val a2 s1 hs1l'
         have hsj' : ∀ j < 128, s.val[j]!.bv = (c0.val[it.start.val]!).val[j]!.bv := by
           intro j hj
-          rw [s_post, a_post, ← getElem!_pos ch.val it.start.val (by omega), hsj j hj]
+          rw [s_post, a2_post, ← getElem!_pos ch.val it.start.val (by omega), hsj j hj]
         have hks : ∀ j < 128, s1.val[j]!.bv = (c0.val[it.start.val]!).val[j]!.bv ^^^
             ksByte alg kw J (128 * it.start.val + j) := by
           intro j hj
@@ -232,8 +232,8 @@ theorem loop_spec (ENC : Bool) (alg : Algorithm) (kw : List (BitVec 32)) (hk : l
         have htk : (C.take (128 * it.start.val)).length % 16 = 0 := by
           rw [List.length_take, Nat.min_eq_left (by omega)]; omega
         have hs2 : s2.val = s1.val := by
-          rw [s2_post, Std.Array.val_to_slice, a2_post, ← getElem!_pos _ it.start.val (by simp [hfin]; omega), hfin,
-            getElem!_pos (ch.val.set it.start.val (Std.Array.from_slice a s1)) it.start.val (by simp; omega),
+          rw [s2_post, Std.Array.val_to_slice, a4_post, ← getElem!_pos _ it.start.val (by simp [hfin]; omega), hfin,
+            getElem!_pos (ch.val.set it.start.val (Std.Array.from_slice a2 s1)) it.start.val (by simp; omega),
             List.getElem_set_self, hfs]
         have hseg : s2.val = (C.drop (128 * it.start.val)).take 128 := by
           rw [hs2]
@@ -247,7 +247,7 @@ theorem loop_spec (ENC : Bool) (alg : Algorithm) (kw : List (BitVec 32)) (hk : l
           rw [hfin]
           by_cases hqs : q = it.start.val
           · subst hqs
-            rw [getElem!_pos (ch.val.set it.start.val (Std.Array.from_slice a s1)) it.start.val (by simp; omega),
+            rw [getElem!_pos (ch.val.set it.start.val (Std.Array.from_slice a2 s1)) it.start.val (by simp; omega),
               List.getElem_set_self, ite_eq_left (by omega), hfs, hks i hi]
           · rw [getElem!_set_of_ne _ _ (Ne.symm hqs), hd q hq i hi]
             by_cases hq2 : q < it.start.val
@@ -302,12 +302,13 @@ theorem getElem!_gctrBytes (alg : Algorithm) (kw : List (BitVec 32)) (J : Quad32
 key and table: GCTR from `J`, and GHASH from `x` over the
 ciphertext's padded blocks. -/
 theorem composed_spec (ENC : Bool) (hk : low.aarch64.aes.AesKey) (alg : Algorithm) (kw : List (BitVec 32))
-    (hkey : EncKeyIs alg kw hk) (H : P) (hH : Small H) (t : low.aarch64.ghash.GhashTable) (ht : GhashFor H t)
-    (x : V) (J : Quad32) (y : Std.Array U8 16#usize) (hy : loadBytes y.val = reverseBytesQuad32 J)
+    (hkey : EncKeyIs alg kw hk) (H : P) (t : low.aarch64.ghash.GhashTable) (ht : GhashFor H t)
+    (x : vpaes.Block) (J : Quad32) (y : Std.Array U8 16#usize) (hy : loadBytes y.val = reverseBytesQuad32 J)
     (inout : Slice U8) :
     low.aarch64.aes_gcm.composed ENC hk ⟨t, x⟩ y inout ⦃ r =>
       r.1.table = t ∧ r.2.length = inout.length ∧ bvs r.2.val = gctrEncrypt J (bvs inout.val) alg kw ∧
-      toPoly r.1.current = ghashPoly H (toPoly x) ((padBlocks (if ENC then r.2.val else inout.val)).map toPoly) ⦄ := by
+      toPoly (blockBE r.1.current.val) = ghashPoly H (toPoly (blockBE x.val))
+        ((padBlocks (if ENC then r.2.val else inout.val)).map toPoly) ⦄ := by
   unfold low.aarch64.aes_gcm.composed
   have hmax := Slice.length_ineq inout
   have e0 : inout.length = inout.val.length := rfl
@@ -365,10 +366,10 @@ theorem composed_spec (ENC : Bool) (hk : low.aarch64.aes.AesKey) (alg : Algorith
   have hd0 : ∀ q < chunks.length, ∀ i < 128, (chunks.val[q]!).val[i]!.bv = if q < (0#usize : Usize).val then
       (chunks.val[q]!).val[i]!.bv ^^^ ksByte alg kw J (128 * q + i) else (chunks.val[q]!).val[i]!.bv := by
     intro q _ i _; simp
-  have hx0 : toPoly x = ghashPoly H (toPoly x)
+  have hx0 : toPoly (blockBE x.val) = ghashPoly H (toPoly (blockBE x.val))
       ((padBlocks ((Cf.take (128 * chunks.length)).take (128 * (0#usize : Usize).val))).map toPoly) := by
     simp [padBlocks_nil, ghashPoly_nil]
-  step with loop_spec ENC alg kw hk hkey H hH t ht J y hy nonce1 hnn (toPoly x) chunks
+  step with loop_spec ENC alg kw hk hkey H t ht J y hy nonce1 hnn (toPoly (blockBE x.val)) chunks
     (Cf.take (128 * chunks.length)) hCt hCq { start := 0#usize, «end» := chunks.len } x ctr1 chunks
     (by simp) (by simp [Slice.len, Slice.length]) rfl hc0 hd0 hx0
     as ⟨gt, ux, ctr2, chunks1, hgt, hctr2, hl1, hd1, hx2⟩
@@ -410,7 +411,7 @@ theorem composed_spec (ENC : Bool) (hk : low.aarch64.aes.AesKey) (alg : Algorith
   cases ENC
   · simp only [Bool.false_eq_true, ↓reduceIte] at hCfd ⊢
     subst hCfd
-    obtain ⟨y2, hy2, hpy2⟩ := add_dispatch H hH t ht ux tail (by omega)
+    obtain ⟨y2, hy2, hpy2⟩ := add_dispatch H t ht ux tail (by omega)
     rw [hy2]
     simp only [bind_ok]
     step with apply_ks alg kw hk hkey J y hy nonce1 hnn (8 * chunks.length) ctr2 hctr2 tail as ⟨t1, ht1l, ht1⟩
@@ -421,7 +422,7 @@ theorem composed_spec (ENC : Bool) (hk : low.aarch64.aes.AesKey) (alg : Algorith
     subst hCfd
     simp only [bind_ok]
     step with apply_ks alg kw hk hkey J y hy nonce1 hnn (8 * chunks.length) ctr2 hctr2 tail as ⟨t1, ht1l, ht1⟩
-    obtain ⟨y2, hy2, hpy2⟩ := add_dispatch H hH t ht ux t1 (by omega)
+    obtain ⟨y2, hy2, hpy2⟩ := add_dispatch H t ht ux t1 (by omega)
     rw [hy2]
     simp only [bind_ok, WP.spec_ok]
     obtain ⟨hrl, hrb, hrg⟩ := hout t1 ht1l ht1

@@ -1,12 +1,13 @@
 module
 
-public import VerifiedGarbage.Proof.ChaCha20Poly1305.AArch64.Instances
+public import VerifiedGarbage.Proof.ChaCha20Poly1305.AArch64.Verified
+public import VerifiedGarbage.Proof.AesGcm.AArch64.Gather.Copy
+public import VerifiedGarbage.Proof.Aes.AArch64.CodeLit
+public import VerifiedGarbage.Spec.Gcm.Precomputed
 public import VerifiedGarbage.Proof.Framework.AArch64.ScrubProved
 public import VerifiedGarbage.Proof.Variants.ChaCha20Xor.AArch64
 import VerifiedGarbage.Proof.Framework.KernelRfl
-public import VerifiedGarbage.Proof.ChaCha20Poly1305.OpenToScratch
 import VerifiedGarbage.Proof.ChaCha20Poly1305.Scratch
-import VerifiedGarbage.Proof.ChaCha20Poly1305.GatherOut
 
 /-!
 # ChaCha20-Poly1305 on AArch64, without secret residue
@@ -40,20 +41,6 @@ theorem openOk (W : Nat) (hW : 0 < W := by decide) :
     ScrubAllOk (openZeroContract abi W) W (openSig.retBits abi.ptrBits) :=
   scrubAllOk_regs (sig := openSig) (Nat.le_of_ble_eq_true rfl) hW (Nat.le_refl _)
     (Proof.ChaCha20Poly1305.openZeroPost_out 64)
-
-theorem openToOk (W : Nat) :
-    ScrubAllOk (openToContract abi W) W (openToSig.retBits abi.ptrBits) :=
-  scrubAllOk_args_pre_any (sig := openToSig) (Proof.ChaCha20Poly1305.openToPost_out 64)
-
-theorem gatherOk (W : Nat) :
-    ScrubAllOk (sealGatherContract abi W) W (sealGatherSig.retBits abi.ptrBits) :=
-  scrubAllOk_args_any (sig := sealGatherSig) (Proof.ChaCha20Poly1305.sealGatherPost_out 64)
-
-/-! ## What the cleanup needs of the code
-
-Of `seal`, `open` and `open_to` in their frames with the stream `v`, it is
-what `v` proves where it is defined (`XorImpl.sealSide`, `openSide`,
-`openToSide`); of `seal_gather`, its own instructions' and `seal`'s. -/
 
 private theorem sealOwn_link (st : Bool) :
     (linkRegs.all fun q => !(keptG (Impl.ChaCha20Poly1305.AArch64.Fn.sealOwn st)).contains q) = true := by
@@ -115,14 +102,6 @@ theorem openZero (v : Proof.ChaCha20.AArch64.XorImpl) :
     { code := Impl.ChaCha20Poly1305.AArch64.Fn.openBody v.callee v.stitched,
       verified := Proof.ChaCha20Poly1305.AArch64.open_framed v }
     _ (Scrub.openOk 1312) (Scrub.open_side v)
-
-theorem openTo (v : Proof.ChaCha20.AArch64.XorImpl) :
-    VerifiedScrubbed target (Impl.ChaCha20Poly1305.AArch64.Fn.openTo v.callee v.stitched)
-      (openToContract abi 1328) 32 :=
-  verifiedScrubbedAll (api := openToApi)
-    { code := Impl.ChaCha20Poly1305.AArch64.Fn.openToBody v.callee v.stitched,
-      verified := Proof.ChaCha20Poly1305.AArch64.openTo_framed v }
-    _ (Scrub.openToOk 1328) (Scrub.openTo_side v)
 
 end VG.Proof.ChaCha20Poly1305.AArch64.Fn
 
@@ -209,14 +188,6 @@ theorem sealWhole_depth (v : Proof.ChaCha20.AArch64.XorImpl) :
     true_and]
   decide
 
-/-- `vg_chacha20_poly1305_seal` over the backend `v`, as it is exported,
-cleanup included: what `seal_gather` calls. -/
-def sealFnWhole (v : Proof.ChaCha20.AArch64.XorImpl) : Proof.ChaCha20Poly1305.AArch64.Gather.SealFn where
-  name := "vg_chacha20_poly1305_seal" ++ v.callee.suffix
-  code := Impl.ChaCha20Poly1305.AArch64.Fn.sealWhole v.callee v.stitched
-  verified := (Proof.ChaCha20Poly1305.AArch64.Fn.sealWhole v).verified
-  depth := sealWhole_depth v
-
 theorem gather_side (v : Proof.ChaCha20.AArch64.XorImpl) :
     scrubSide (Impl.ChaCha20Poly1305.AArch64.Fn.sealGatherBody v.callee v.stitched) 1296 0
       ((Impl.ChaCha20Poly1305.AArch64.Fn.sealOwn v.stitched).union v.callee.clear) [] = true := by
@@ -236,16 +207,3 @@ theorem gather_side (v : Proof.ChaCha20.AArch64.XorImpl) :
 
 end VG.Proof.ChaCha20Poly1305.AArch64.Scrub
 
-namespace VG.Proof.ChaCha20Poly1305.AArch64.Fn
-
-open VG.AArch64 VG.AArch64.Scrub VG.Spec.ChaCha20Poly1305
-
-theorem sealGather (v : Proof.ChaCha20.AArch64.XorImpl) :
-    VerifiedScrubbed target (Impl.ChaCha20Poly1305.AArch64.Fn.sealGather v.callee v.stitched)
-      (sealGatherContract abi 1296) 0 :=
-  verifiedScrubbedAll (api := sealGatherApi)
-    { code := Impl.ChaCha20Poly1305.AArch64.Fn.sealGatherBody v.callee v.stitched,
-      verified := Proof.ChaCha20Poly1305.AArch64.Gather.sealGather_verified (Scrub.sealFnWhole v) }
-    _ (Scrub.gatherOk 1296) (Scrub.gather_side v)
-
-end VG.Proof.ChaCha20Poly1305.AArch64.Fn

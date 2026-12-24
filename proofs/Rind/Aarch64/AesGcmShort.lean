@@ -1,29 +1,26 @@
 module
 public import Rind.Aarch64.GhashPmull
-public import Rind.Aarch64.AesModesLow
+public import Rind.Aarch64.AesGcmShortSail
+public import Rind.Aarch64.AesKey
 public import Rind.GcmSpec
+public import VgOwned.Proof.Mont.PairMem
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd Polynomial
-open core.core_arch.arm_shared.neon.generated core.core_arch.aarch64.neon.generated
 
 /-!
 # rind's one-pass AES-GCM for short messages on aarch64
 
-`Rind.Aarch64.AesGcmModel`'s `short` is Vale's `gctr_encrypt_LE` and
-`gcm_hash`: its counter blocks are `inc32` of the counter block, its rounds
-FIPS 197's, `load` and `store` the bytes of a partial block, `KEEP` masks the
-keystream past a short ciphertext chunk, and `Aggregate` is the Horner rule,
-each group of up to eight blocks multiplied by descending powers of H and
-reduced once, the first group short so the last ends with the length block.
+The assembly of `Rind.Aarch64.AesGcmShortAsm` returns the tag and message that
+Vale's `gctr_encrypt_LE` and `gcm_hash` give (`adapter_spec`), and `short`,
+Aeneas's translation, picks the routine of the key's size (`short_spec`).
 -/
 
 local notation "P" => Polynomial (ZMod 2)
-local notation "V" => core.core_arch.arm_shared.neon.uint64x2_t
 
 set_option maxRecDepth 20000
 
 namespace rind.aarch64.short
-open rind.aarch64.aes
+open rind.aarch64.aes hiding Keys
 
 open rind.aarch64.pmull
 
@@ -50,35 +47,16 @@ theorem loadBytes_append_zeros (l : List U8) (n : Nat) : loadBytes (l ++ List.re
         show k / 8 - l.length < n by omega]
     · simp [h2]
 
-theorem getLsbD_swap' (v : BitVec 128) {k : Nat} (hk : k < 128) :
-    (swap v).getLsbD k = v.getLsbD ((k + 64) % 128) := by
-  rw [getLsbD_swap]; simp [hk]
+theorem storeBytes_val (v : BitVec 128) : (storeBytes v).val = (leQuad32ToBytes v).map fun b => (⟨b⟩ : U8) := by
+  simp [storeBytes, Std.Array.from_val]
 
-/-- `reverse`, `REV64` then `EXT` by a doubleword: the block's bytes reversed. -/
-theorem reverse_eq (b : BitVec 128) : low.aarch64.ghash.reverse b = ok (reverseBytesQuad32 b) := by
-  unfold low.aarch64.ghash.reverse
-  rw [vrev64q_u8, bind_ok, vreinterpretq_u64_u8, bind_ok, ext1_eq]
-  refine congrArg ok ?_
-  apply BitVec.eq_of_getLsbD_eq; intro k hk
-  rw [getLsbD_swap' _ hk, getLsbD_ofBytes _ (by omega), getLsbD_reverseBytesQuad32 _ hk, getLsbD_byte _ _ (by omega)]
-  congr 1; omega
+theorem length_storeBytes (v : BitVec 128) : (storeBytes v).val.length = 16 := by simp
 
-/-! ## The rounds -/
-
-theorem foldlM_ok {α β : Type} (f : α → β → α) :
-    ∀ (l : List β) (a : α), l.foldlM (fun a b => (ok (f a b) : Result α)) a = ok (l.foldl f a)
-  | [], _ => rfl
-  | b :: l, a => by simp only [List.foldlM_cons, bind_tc_ok, List.foldl_cons]; exact foldlM_ok f l (f a b)
-
-/-- `encrypt` on FIPS 197's round keys is Vale's AES. -/
-theorem encrypt_eq (alg : Algorithm) (kw : List (BitVec 32)) (rk : List (BitVec 128))
-    (hrk : rk = keyToRoundKeys alg kw) (hl : rk.length = nr alg + 1) (b : BitVec 128) :
-    low.aarch64.aes_gcm.encrypt rk b = ok (aesEncrypt alg kw b) := by
-  have hnr : 1 ≤ nr alg := by cases alg <;> decide
-  rw [low.aarch64.aes_gcm.encrypt, ite_eq_right (by omega)]
-  simp only [aesmc_eq, foldlM_ok, bind_ok, aese_eq, veorq_u8, aesEncrypt, ← hrk, evalCipher_fold alg rk hl,
-    hl, show nr alg + 1 - 2 = nr alg - 1 by omega, show nr alg + 1 - 1 = nr alg by omega]
-  rfl
+theorem storeBytes_getElem! (v : BitVec 128) {i : Nat} (hi : i < 16) : ((storeBytes v).val[i]!).bv = byte v i := by
+  have h1 : i < (leQuad32ToBytes v).length := by simp [leQuad32ToBytes]; omega
+  rw [storeBytes_val, List.getElem!_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem h1]
+  show (leQuad32ToBytes v)[i] = byte v i
+  rw [← leQuad32ToBytes_getElem! v hi, List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem h1]; rfl
 
 /-! ## The counter -/
 
@@ -121,166 +99,6 @@ theorem counter_eq (j0 : Quad32) (y0 : Std.Array U8 16#usize) (hy : loadBytes y0
     rw [ite_eq_right (by omega)]
     congr 1; omega
 
-/-! ## Partial blocks -/
-
-theorem loadBytes_nil : loadBytes [] = 0 := by
-  apply BitVec.eq_of_getLsbD_eq; intro k hk; rw [getLsbD_loadBytes _ hk]; simp
-
-/-- One of `load`'s moves: `size` more bytes, zero-padded to eight, shifted
-past the `pos` bytes the word holds. -/
-theorem loadParts_step (b : List U8) (pos size : Nat) (hs : size ≤ 8) (hp : pos + size ≤ b.length)
-    (h16 : pos + size ≤ 16) :
-    loadBytes (b.take pos) ||| (loadBytes ((b.drop pos).take size ++ List.replicate (8 - size) 0#u8) <<< (8 * pos)) =
-      loadBytes (b.take (pos + size)) := by
-  rw [loadBytes_append_zeros]
-  apply BitVec.eq_of_getLsbD_eq; intro k hk
-  rw [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, getLsbD_loadBytes _ hk, getLsbD_loadBytes _ hk]
-  simp only [hk, decide_true, Bool.true_and, List.length_take, show min pos b.length = pos by omega,
-    show min (pos + size) b.length = pos + size by omega]
-  by_cases h1 : k < 8 * pos
-  · have h2 : k / 8 < pos := by omega
-    simp [h1, h2, show k / 8 < pos + size by omega, List.getElem!_eq_getElem?_getD]
-  · rw [getLsbD_loadBytes _ (by omega)]
-    have e1 : (k - 8 * pos) / 8 = k / 8 - pos := by omega
-    have e2 : (k - 8 * pos) % 8 = k % 8 := by omega
-    simp only [h1, decide_false, Bool.not_false, Bool.true_and, show ¬ k / 8 < pos by omega, Bool.false_and,
-      Bool.false_or, e1, e2]
-    by_cases h2 : k / 8 < pos + size
-    · simp [h2, show k / 8 - pos < size by omega, List.getElem!_eq_getElem?_getD,
-        show pos + (k / 8 - pos) = k / 8 by omega, show k / 8 - pos < b.length - pos by omega]
-      rw [List.getElem?_eq_getElem (show k / 8 < b.length by omega)]; rfl
-    · simp [h2, show ¬ k / 8 - pos < size by omega]
-
-/-- The sizes `load` and `store` move for a slice of `n` bytes. -/
-abbrev moved (n : Nat) (sizes : List Nat) : Nat := (sizes.filter fun s => decide (n &&& s ≠ 0)).sum
-
-theorem moved_cons (n s : Nat) (sizes : List Nat) :
-    moved n (s :: sizes) = (if n &&& s ≠ 0 then s else 0) + moved n sizes := by
-  by_cases h : n &&& s ≠ 0 <;> simp [moved, h]
-
-theorem moved_all : ∀ n < 16, moved n [8, 4, 2, 1] = n := by decide
-
-theorem loadParts_eq (b : List U8) : ∀ (sizes : List Nat) (pos : Nat), (∀ s ∈ sizes, s ≤ 8) →
-    pos + moved b.length sizes ≤ b.length → pos + moved b.length sizes ≤ 16 →
-    low.aarch64.aes_gcm.loadParts b sizes (loadBytes (b.take pos), pos) =
-      (loadBytes (b.take (pos + moved b.length sizes)), pos + moved b.length sizes)
-  | [], pos, _, _, _ => by simp [low.aarch64.aes_gcm.loadParts, moved]
-  | s :: sizes, pos, hs, h1, h2 => by
-    rw [moved_cons] at h1 h2 ⊢
-    rw [low.aarch64.aes_gcm.loadParts]
-    have hs' : ∀ s ∈ sizes, s ≤ 8 := fun s h => hs s (by simp [h])
-    by_cases hc : b.length &&& s ≠ 0
-    · rw [ite_eq_left hc]
-      rw [ite_eq_left hc] at h1 h2 ⊢
-      dsimp only
-      rw [loadParts_step b pos s (hs s (by simp)) (by omega) (by omega),
-        loadParts_eq b sizes (pos + s) hs' (by omega) (by omega), Nat.add_assoc]
-    · rw [ite_eq_right hc]
-      rw [ite_eq_right hc, Nat.zero_add] at h1 h2 ⊢
-      exact loadParts_eq b sizes pos hs' h1 h2
-
-/-- `load` of up to a block's bytes: them, zero-padded. -/
-theorem load_eq (b : List U8) (h : b.length ≤ 16) : low.aarch64.aes_gcm.load b = ok (loadBytes b) := by
-  unfold low.aarch64.aes_gcm.load
-  by_cases h16 : b.length = 16
-  · rw [ite_eq_left h16]
-  · rw [ite_eq_right h16]
-    have hm := moved_all b.length (by omega)
-    have := loadParts_eq b [8, 4, 2, 1] 0 (by simp) (by omega) (by omega)
-    rw [List.take_zero, loadBytes_nil, Nat.zero_add, hm, List.take_of_length_le (le_refl _)] at this
-    rw [this]
-
-theorem storeBytes_val (v : BitVec 128) : (storeBytes v).val = (leQuad32ToBytes v).map fun b => (⟨b⟩ : U8) := by
-  simp [storeBytes, Std.Array.from_val]
-
-theorem length_storeBytes (v : BitVec 128) : (storeBytes v).val.length = 16 := by simp
-
-theorem storeBytes_getElem! (v : BitVec 128) {i : Nat} (hi : i < 16) : ((storeBytes v).val[i]!).bv = byte v i := by
-  have h1 : i < (leQuad32ToBytes v).length := by simp [leQuad32ToBytes]; omega
-  rw [storeBytes_val, List.getElem!_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem h1]
-  show (leQuad32ToBytes v)[i] = byte v i
-  rw [← leQuad32ToBytes_getElem! v hi, List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem h1]; rfl
-
-/-- One of `store`'s moves: the word's bytes from `pos`, as its shift by
-`pos` bytes lays them out first. -/
-theorem storeBytes_shift (w : BitVec 128) (pos size : Nat) (hs : size ≤ 8) (h16 : pos + size ≤ 16) :
-    ((storeBytes (w >>> (8 * pos))).val.take 8).take size = ((storeBytes w).val.drop pos).take size := by
-  rw [List.take_take, show min size 8 = size by omega]
-  apply List.ext_getElem (by simp; omega)
-  intro j h1 h2
-  simp only [storeBytes_val, List.getElem_take, List.getElem_drop, List.getElem_map, leQuad32ToBytes,
-    List.getElem_range]
-  congr 1
-  apply BitVec.eq_of_getLsbD_eq; intro m hm
-  simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_ushiftRight, hm, decide_true, Bool.true_and]
-  congr 1; omega
-
-theorem storeParts_eq (n : Nat) (w : BitVec 128) (bytes : List U8) (hb : bytes.length = n) :
-    ∀ (sizes : List Nat) (pos : Nat), (∀ s ∈ sizes, s ≤ 8) → pos + moved n sizes ≤ n → pos + moved n sizes ≤ 16 →
-      low.aarch64.aes_gcm.storeParts n w sizes ((storeBytes w).val.take pos ++ bytes.drop pos, pos) =
-        ((storeBytes w).val.take (pos + moved n sizes) ++ bytes.drop (pos + moved n sizes), pos + moved n sizes)
-  | [], pos, _, _, _ => by simp [low.aarch64.aes_gcm.storeParts, moved]
-  | s :: sizes, pos, hs, h1, h2 => by
-    rw [moved_cons] at h1 h2 ⊢
-    rw [low.aarch64.aes_gcm.storeParts]
-    have hs' : ∀ s ∈ sizes, s ≤ 8 := fun s h => hs s (by simp [h])
-    by_cases hc : n &&& s ≠ 0
-    · rw [ite_eq_left hc]
-      rw [ite_eq_left hc] at h1 h2 ⊢
-      have hl : ((storeBytes w).val.take pos).length = pos := by rw [List.length_take, length_storeBytes]; omega
-      have hd : ((storeBytes w).val.take pos ++ bytes.drop pos).drop (pos + s) = bytes.drop (pos + s) := by
-        rw [List.drop_append, List.drop_drop, hl, List.drop_eq_nil_of_le (by rw [hl]; omega), List.nil_append]
-        congr 1; omega
-      dsimp only
-      rw [List.take_left' hl, storeBytes_shift w pos s (hs s (by simp)) (by omega), hd, ← List.take_add]
-      have := storeParts_eq n w bytes hb sizes (pos + s) hs' (by omega) (by omega)
-      rw [Nat.add_assoc] at this
-      exact this
-    · rw [ite_eq_right hc]
-      rw [ite_eq_right hc, Nat.zero_add] at h1 h2 ⊢
-      exact storeParts_eq n w bytes hb sizes pos hs' h1 h2
-
-/-- `store` of a block into up to a block's bytes: its first bytes. -/
-theorem store_eq (b : List U8) (v : BitVec 128) (h : b.length ≤ 16) :
-    low.aarch64.aes_gcm.store b v = ok ((storeBytes v).val.take b.length) := by
-  unfold low.aarch64.aes_gcm.store
-  by_cases h16 : b.length = 16
-  · rw [ite_eq_left h16, h16, List.take_of_length_le (by simp)]
-  · rw [ite_eq_right h16]
-    have hm := moved_all b.length (by omega)
-    have := storeParts_eq b.length v b rfl [8, 4, 2, 1] 0 (by simp) (by omega) (by omega)
-    rw [List.take_zero, List.drop_zero, List.nil_append, Nat.zero_add, hm, List.drop_of_length_le (le_refl _),
-      List.append_nil] at this
-    rw [this]
-
-theorem keep_eq (n : Nat) (h1 : 1 ≤ n) (h16 : n ≤ 16) :
-    (low.aarch64.aes_gcm.KEEP.drop (16 - n)).take 16 = List.replicate n 0xff#u8 ++ List.replicate (16 - n) 0#u8 := by
-  interval_cases n <;> decide
-
-/-- `KEEP`'s mask keeps a block's first `n` bytes. -/
-theorem mask_eq (v : BitVec 128) (n : Nat) (h16 : n ≤ 16) :
-    v &&& loadBytes (List.replicate n 0xff#u8 ++ List.replicate (16 - n) 0#u8) = loadBytes ((storeBytes v).val.take n) := by
-  apply BitVec.eq_of_getLsbD_eq; intro k hk
-  rw [BitVec.getLsbD_and, getLsbD_loadBytes _ hk, getLsbD_loadBytes _ hk]
-  simp only [List.length_append, List.length_replicate, List.length_take, length_storeBytes,
-    show n + (16 - n) = 16 by omega, show min n 16 = n by omega, show k / 8 < 16 by omega, decide_true,
-    Bool.true_and]
-  by_cases h : k / 8 < n
-  · simp only [decide_true, Bool.true_and, List.getElem!_eq_getElem?_getD, List.getElem?_append_left
-      (by simp; omega : k / 8 < (List.replicate n 0xff#u8).length), List.getElem?_replicate, h, ite_true,
-      Option.getD_some, List.getElem?_take]
-    rw [← List.getElem!_eq_getElem?_getD, storeBytes_getElem! _ (by omega), getLsbD_byte _ _ (by omega),
-      show 8 * (k / 8) + k % 8 = k by omega]
-    have : (0xff#u8).bv.getLsbD (k % 8) = true := by
-      have hk8 : k % 8 < 8 := by omega
-      interval_cases (k % 8) <;> decide
-    rw [this, Bool.and_true]
-  · simp only [h, decide_false, Bool.false_and]
-    simp only [List.getElem!_eq_getElem?_getD, List.getElem?_append_right
-      (by simp; omega : (List.replicate n 0xff#u8).length ≤ k / 8), List.getElem?_replicate, List.length_replicate,
-      show k / 8 - n < 16 - n by omega, ite_true, Option.getD_some]
-    simp
-
 /-! ## The length block -/
 
 theorem leQuad32ToBytes_leBytesToQuad32 (M : List (BitVec 8)) (h : M.length = 16) :
@@ -305,169 +123,19 @@ theorem rev_load_be (u : Std.U128) : reverseBytesQuad32 (loadBytes (core.num.U12
   apply BitVec.eq_of_getLsbD_eq; intro k hk
   simp [hk]
 
-/-! ## `Aggregate` -/
+/-- `lengths(aad, msg)`'s bytes: the bit lengths, big-endian, the AAD's
+first. -/
+def lengthsBytes (aad msg : Nat) : List U8 :=
+  (core.num.U128.to_be_bytes
+    ⟨(BitVec.ofNat 128 (aad * 8) <<< 64) ||| BitVec.ofNat 128 (msg * 8)⟩).val
 
-/-- `Aggregate::add` of the block `x`, its bytes already reversed, under the
-key powers `p`: within a group, `x` times the power `power` names, its
-Karatsuba terms added; at a group's start, the last group's terms reduced and
-XORed into `x`, times H^8. -/
-def aggStep (p : List (BitVec 128)) (s : low.aarch64.ghash.Aggregate) (x : BitVec 128) :
-    low.aarch64.ghash.Aggregate :=
-  if s.power = 0 then
-    let a := accum (0, 0, 0) [(x ^^^ reduceModel s.lo s.mi s.hi, p[7]!)]
-    { s with power := 7, lo := a.1, mi := a.2.1, hi := a.2.2 }
-  else
-    let a := accum (s.lo, s.mi, s.hi) [(x, p[s.power - 1]!)]
-    { s with power := s.power - 1, lo := a.1, mi := a.2.1, hi := a.2.2 }
-
-theorem aggStep_table (p : List (BitVec 128)) (s : low.aarch64.ghash.Aggregate) (x : BitVec 128) :
-    (aggStep p s x).table = s.table := by
-  unfold aggStep; split <;> rfl
-
-theorem aggStep_power (p : List (BitVec 128)) (s : low.aarch64.ghash.Aggregate) (x : BitVec 128)
-    (h : s.power ≤ 8) : (aggStep p s x).power ≤ 7 := by
-  unfold aggStep; split <;> dsimp only <;> omega
-
-theorem lane64_dup (a : BitVec 64) : lane64 (a ++ a) 0 = a := by rw [lane64_0, lo_append]
-
-/-- `POWERS` names, for H^(q+1), the table entry of its halves swapped and
-the word of its Karatsuba middle term. -/
-theorem powers_eq (p : List (BitVec 128)) {q : Nat} (hq : q < 8) :
-    low.aarch64.ghash.wordsToV (htableOf p)[(low.aarch64.ghash.Aggregate.POWERS[q]!).1]! = swap p[q]! ∧
-    lane64 ((low.aarch64.ghash.word (htableOf p) (low.aarch64.ghash.Aggregate.POWERS[q]!).2).bv ++
-      (low.aarch64.ghash.word (htableOf p) (low.aarch64.ghash.Aggregate.POWERS[q]!).2).bv) 0 =
-      lo (swap p[q]! ^^^ p[q]!) := by
-  have unpack (x : V) : low.aarch64.ghash.wordsToV (wordsOf x) = x :=
-    BitVec.extractLsb'_append_extractLsb' (w := 64) (len := 64) (x := x)
-  rw [lane64_dup]
-  interval_cases q <;> constructor
-  all_goals first
-    | exact unpack _
-    | simp only [low.aarch64.ghash.Aggregate.POWERS, low.aarch64.ghash.word, htableOf,
-        List.map_cons, List.map_nil, List.getElem!_cons_succ, List.getElem!_cons_zero,
-        wordsOf, Std.Array.make_val, zipm, lo_append, hi_append, Nat.reduceDiv, Nat.reduceMod]
-
-theorem mulStep_pow (p : List (BitVec 128)) {q : Nat} (hq : q < 8) (lo' mi hi' x : V) :
-    low.aarch64.ghash.mulStep lo' mi hi' x
-      (low.aarch64.ghash.wordsToV (htableOf p)[(low.aarch64.ghash.Aggregate.POWERS[q]!).1]!)
-      ((low.aarch64.ghash.word (htableOf p) (low.aarch64.ghash.Aggregate.POWERS[q]!).2).bv ++
-        (low.aarch64.ghash.word (htableOf p) (low.aarch64.ghash.Aggregate.POWERS[q]!).2).bv) false =
-      ok ((karaTerms x p[q]!).1 ^^^ lo', (karaTerms x p[q]!).2.1 ^^^ mi, (karaTerms x p[q]!).2.2 ^^^ hi') := by
-  obtain ⟨h1, h2⟩ := powers_eq p hq
-  rw [h1]
-  exact mulStep_eq _ _ _ _ _ _ false (by simpa using h2)
-
-/-- `Aggregate::add` on a table of the powers `p` is `aggStep`. -/
-theorem add_eq (p : List (BitVec 128)) (s : low.aarch64.ghash.Aggregate) (hp : s.table.htable.val = htableOf p)
-    (hpow : s.power ≤ 8) (b : BitVec 128) :
-    s.add b = ok (aggStep p s (reverseBytesQuad32 b)) := by
-  unfold low.aarch64.ghash.Aggregate.add
-  rw [reverse_eq, bind_ok]
-  by_cases h0 : s.power = 0
-  · have hm := mulStep_pow p (q := 7) (by omega)
-    rw [ite_eq_left h0]
-    simp only [reduce_eq, veorq_u64, rind.aarch64.pmull.zero_eq, bind_ok]
-    show (do
-      let md ← vdupq_n_u64 (low.aarch64.ghash.word s.table.htable.val (low.aarch64.ghash.Aggregate.POWERS[7]!).2)
-      let r ← low.aarch64.ghash.mulStep 0 0 0 (reverseBytesQuad32 b ^^^ reduceModel s.lo s.mi s.hi)
-        (low.aarch64.ghash.wordsToV s.table.htable.val[(low.aarch64.ghash.Aggregate.POWERS[7]!).1]!) md false
-      ok { s with power := 7, lo := r.1, mi := r.2.1, hi := r.2.2 }) = _
-    rw [hp, vdupq_n_u64, bind_tc_ok, hm, bind_tc_ok]
-    simp [aggStep, h0, accum]
-  · have hm := mulStep_pow p (q := s.power - 1) (by omega)
-    rw [ite_eq_right h0, bind_ok]
-    show (do
-      let md ← vdupq_n_u64
-        (low.aarch64.ghash.word s.table.htable.val (low.aarch64.ghash.Aggregate.POWERS[s.power - 1]!).2)
-      let r ← low.aarch64.ghash.mulStep s.lo s.mi s.hi (reverseBytesQuad32 b)
-        (low.aarch64.ghash.wordsToV s.table.htable.val[(low.aarch64.ghash.Aggregate.POWERS[s.power - 1]!).1]!) md false
-      ok { s with power := s.power - 1, lo := r.1, mi := r.2.1, hi := r.2.2 }) = _
-    rw [hp, vdupq_n_u64, bind_tc_ok, hm, bind_tc_ok]
-    simp [aggStep, h0, accum]
-
-/-- What `Aggregate` holds partway through `m` blocks short of the end of a
-GHASH whose Horner value so far is `Y`: its power is at most 8 and
-congruent to the blocks left mod 8, so 8 rather than 0 before a whole first
-group, and its terms are of pairs whose products sum to `Y` times H to that
-power, or `Y` itself at a group's end. -/
-def AggInv (H : P) (s : low.aarch64.ghash.Aggregate) (Y : P) (m : Nat) : Prop :=
-  s.power ≤ 8 ∧ s.power % 8 = m % 8 ∧ ∃ ps : List (BitVec 128 × BitVec 128),
-    (s.lo, s.mi, s.hi) = accum (0, 0, 0) ps ∧
-    (ps.map fun q => toPoly (mulModel q.1 q.2)).sum = if s.power = 0 then Y else gf128MulRev Y (gPower H s.power)
-
-theorem reduce_inv (s : low.aarch64.ghash.Aggregate) (ps : List (BitVec 128 × BitVec 128))
-    (hs : (s.lo, s.mi, s.hi) = accum (0, 0, 0) ps) :
-    toPoly (reduceModel s.lo s.mi s.hi) = (ps.map fun q => toPoly (mulModel q.1 q.2)).sum := by
-  have e1 : s.lo = (accum (0, 0, 0) ps).1 := congrArg Prod.fst hs
-  have e2 : s.mi = (accum (0, 0, 0) ps).2.1 := congrArg (·.2.1) hs
-  have e3 : s.hi = (accum (0, 0, 0) ps).2.2 := congrArg (·.2.2) hs
-  apply reduce_sum
-  rw [e1, e2, e3, kara_accum, kara_zero, zero_add]
-
-section powers
-variable (H : P) (hH : Small H) (p : List (BitVec 128))
-  (hp : ∀ i < 8, toPoly p[i]! = shiftKey1 128 gf128ModulusLowTerms (gPower H (i + 1)))
-include hH hp
-
-theorem aggStep_inv (s : low.aarch64.ghash.Aggregate) (Y : P) (m : Nat) (hs : AggInv H s Y (m + 1))
-    (x : BitVec 128) :
-    AggInv H (aggStep p s x) (gf128MulRev (Y + toPoly x) H) m ∧ (aggStep p s x).power ≤ 7 := by
-  obtain ⟨hle, hmod, ps, hacc, hsum⟩ := hs
-  by_cases h0 : s.power = 0
-  · have hY : toPoly (reduceModel s.lo s.mi s.hi) = Y := by rw [reduce_inv s ps hacc, hsum, ite_eq_left h0]
-    refine ⟨⟨by simp [aggStep, h0], by simp [aggStep, h0]; omega,
-      [(x ^^^ reduceModel s.lo s.mi s.hi, p[7]!)], by simp only [aggStep, h0, ite_true], ?_⟩, by simp [aggStep, h0]⟩
-    simp only [aggStep, h0, ite_true, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero,
-      show (7 : Nat) ≠ 0 by decide, ite_false]
-    rw [mul_data _ _ _ (small_gPower H hH _) (hp 7 (by omega)), toPoly_xor, hY, mulRev_pow _ _ 7 (by omega),
-      add_comm]
-  · obtain ⟨q, hq⟩ : ∃ q, s.power = q + 1 := ⟨s.power - 1, by omega⟩
-    refine ⟨⟨by simp [aggStep, h0]; omega, by simp [aggStep, h0]; omega, ps ++ [(x, p[s.power - 1]!)],
-      by simp only [aggStep, h0, ite_false]; rw [accum_append, ← hacc], ?_⟩, by simp [aggStep, h0]; omega⟩
-    simp only [aggStep, h0, ite_false, List.map_append, List.sum_append, hsum, List.map_cons, List.map_nil,
-      List.sum_cons, List.sum_nil, add_zero]
-    rw [mul_data _ _ _ (small_gPower H hH _) (hp _ (by omega)), hq, show q + 1 - 1 = q by omega,
-      ← mulRev_add_left]
-    by_cases hq0 : q = 0
-    · subst hq0; simp [gPower_one]
-    · rw [ite_eq_right hq0, mulRev_pow _ _ q (by omega)]
-
-theorem aggFold_inv : ∀ (bs : List (BitVec 128)) (s : low.aarch64.ghash.Aggregate) (Y : P) (m : Nat),
-    AggInv H s Y (m + bs.length) →
-      AggInv H (bs.foldl (aggStep p) s) (ghashPoly H Y (bs.map toPoly)) m ∧
-        (bs ≠ [] → (bs.foldl (aggStep p) s).power ≤ 7)
-  | [], s, Y, m, h => ⟨by simpa [ghashPoly_nil] using h, by simp⟩
-  | b :: bs, s, Y, m, h => by
-    have h' : AggInv H s Y ((m + bs.length) + 1) := by
-      simpa [List.length_cons, Nat.add_assoc] using h
-    obtain ⟨h1, h2⟩ := aggStep_inv H hH p hp s Y _ h' b
-    obtain ⟨h3, h4⟩ := aggFold_inv bs _ _ m h1
-    refine ⟨by simpa [List.foldl_cons, ghashPoly_cons] using h3, fun _ => ?_⟩
-    cases bs with
-    | nil => simpa using h2
-    | cons _ _ => exact h4 (by simp)
-
-end powers
-
-theorem aggFold_table (p : List (BitVec 128)) :
-    ∀ (bs : List (BitVec 128)) (s : low.aarch64.ghash.Aggregate), (bs.foldl (aggStep p) s).table = s.table
-  | [], _ => rfl
-  | b :: bs, s => by rw [List.foldl_cons, aggFold_table p bs, aggStep_table]
-
-theorem new_inv (H : P) (t : low.aarch64.ghash.PmullTable) (n : Nat) (hn : 0 < n) :
-    ∃ s, low.aarch64.ghash.Aggregate.new t n = ok s ∧ s.table = t ∧ AggInv H s 0 n := by
-  refine ⟨⟨t, (n - 1) % 8 + 1, 0, 0, 0⟩, by simp [low.aarch64.ghash.Aggregate.new, hn, rind.aarch64.pmull.zero_eq], rfl,
-    by dsimp only; omega, by dsimp only; omega, [], rfl, ?_⟩
-  simp [mulRev_zero_left]
-
-theorem finish_eq (s : low.aarch64.ghash.Aggregate) :
-    s.finish = ok (reverseBytesQuad32 (reduceModel s.lo s.mi s.hi)) := by
-  simp [low.aarch64.ghash.Aggregate.finish, reduce_eq, vreinterpretq_u8_u64, reverse_eq]
-
-theorem finish_inv (H : P) (s : low.aarch64.ghash.Aggregate) (Y : P) (h : AggInv H s Y 0) (h7 : s.power ≤ 7) :
-    toPoly (reduceModel s.lo s.mi s.hi) = Y := by
-  obtain ⟨-, hmod, ps, hacc, hsum⟩ := h
-  rw [reduce_inv s ps hacc, hsum, ite_eq_left (by omega)]
+/-- `lengthsBytes` loads as the length block. -/
+theorem lengthsBytes_load (a m : Nat) (hm : m < 2 ^ 61) :
+    reverseBytesQuad32 (loadBytes (lengthsBytes a m)) =
+      insertNat64 (insertNat64 (mkfour 0 0 0 0) (8 * a) 1) (8 * m) 0 := by
+  rw [lengthsBytes, rev_load_be]
+  show (BitVec.ofNat 128 (a * 8) <<< 64) ||| BitVec.ofNat 128 (m * 8) = _
+  rw [lengths_eq _ _ (by omega), Nat.mul_comm 8 a, Nat.mul_comm 8 m]
 
 /-! ## Chunks -/
 
@@ -493,19 +161,6 @@ theorem chunksUpTo_flatten {α : Type} (L : List (List α)) (R : List α) (hL : 
   rw [chunksUpTo, chunksOf_append (by omega) _ _ _ (length_flatten16 L hL),
     chunksRest_append (by omega) _ _ _ (length_flatten16 L hL), chunksOf_flatten16 L hL, chunksOf_of_lt hR,
     chunksRest_of_lt hR, List.append_nil]
-
-theorem chunksUpTo_mem {α : Type} {l c : List α} (h : c ∈ chunksUpTo 16 l) : 1 ≤ c.length ∧ c.length ≤ 16 := by
-  rw [chunksUpTo, List.mem_append] at h
-  rcases h with h | h
-  · have := chunksOf_length_mem h; omega
-  · split at h
-    · simp at h
-    · rename_i hne
-      rw [List.mem_singleton] at h
-      subst h
-      have h1 := chunksRest_length 16 l
-      have h2 : (chunksRest 16 l).length ≠ 0 := by simpa using hne
-      omega
 
 /-- GHASH's blocks of some bytes are their chunks of up to 16, each loaded
 and reversed. -/
@@ -553,16 +208,6 @@ theorem loopOuts_append : ∀ (A B : List (List U8)) (i : Nat),
     rw [List.cons_append, loopOuts, loopOuts, loopOuts_append A B (i + 1), List.length_cons, List.cons_append,
       Nat.add_assoc, Nat.add_comm 1]
 
-theorem loopOuts_16 : ∀ (C : List (List U8)) (i : Nat), (∀ c ∈ C, c.length = 16) →
-    ∀ o ∈ loopOuts alg kw j0 C i, o.length = 16
-  | [], _, _ => by simp [loopOuts]
-  | c :: C, i, h => by
-    intro o ho
-    rw [loopOuts, List.mem_cons] at ho
-    rcases ho with rfl | ho
-    · rw [length_chunkOut _ _ _ _ _ (by rw [h c (by simp)]), h c (by simp)]
-    · exact loopOuts_16 C (i + 1) (fun c' h' => h c' (by simp [h'])) o ho
-
 theorem loopOuts_whole : ∀ (C : List (List U8)) (k : Nat), (∀ c ∈ C, c.length = 16) →
     (loopOuts alg kw j0 C (k + 1)).flatten.map (·.bv) =
       leSeqQuad32ToBytes (gctrEncryptRecursive (inc32 j0 1) alg kw (C.map loadBytes) k)
@@ -595,165 +240,274 @@ theorem loop_gctr (b : List U8) :
       loadBytes_pad _ (by omega), chunkOut, List.map_take, bv_storeBytes, gctrEncryptBlock, inc32_inc32, hq, hr,
       show (b.length - b.length % 16) / 16 = b.length / 16 by omega]
 
-/-- `short`'s loop over chunks of 1 to 16 bytes from counter `i`: the
-`chunkOut`s, and `Aggregate` stepped over the chunks it hashes, the
-ciphertext's. -/
-theorem short_loop_eq (ENC : Bool) (rk : List (BitVec 128)) (hrk : rk = keyToRoundKeys alg kw)
-    (hl : rk.length = nr alg + 1) (y0 : Std.Array U8 16#usize) (hy : loadBytes y0.val = reverseBytesQuad32 j0)
-    (p : List (BitVec 128)) :
-    ∀ (cs : List (List U8)) (i : Nat) (g : low.aarch64.ghash.Aggregate), (∀ c ∈ cs, 1 ≤ c.length ∧ c.length ≤ 16) →
-      g.table.htable.val = htableOf p → g.power ≤ 8 →
-      low.aarch64.aes_gcm.short_loop ENC rk ⟨y0.val[12]!.bv ++ y0.val[13]!.bv ++ y0.val[14]!.bv ++ y0.val[15]!.bv⟩
-        (loadBytes y0.val) cs i g =
-      ok (((if ENC then loopOuts alg kw j0 cs i else cs).map blockBE).foldl (aggStep p) g,
-        (loopOuts alg kw j0 cs i).flatten)
-  | [], i, g, _, _, _ => by cases ENC <;> rfl
-  | c :: cs, i, g, hc, ht, hpow => by
-    obtain ⟨h1, h16⟩ := hc c (by simp)
-    have hcs : ∀ c ∈ cs, 1 ≤ c.length ∧ c.length ≤ 16 := fun c' h' => hc c' (by simp [h'])
-    have h3 : (3#i32).bv.toNat % 4 = 3 := by decide
-    have hctr := counter_eq j0 y0 hy i
-    simp only at hctr
-    have ih := fun g' (ht' : g'.table.htable.val = htableOf p) (hp' : g'.power ≤ 8) =>
-      short_loop_eq ENC rk hrk hl y0 hy p cs (i + 1) g' hcs ht' hp'
-    rw [low.aarch64.aes_gcm.short_loop]
-    simp only [vsetq_lane_u32, h3, hctr, vreinterpretq_u8_u32, bind_ok, encrypt_eq alg kw rk hrk hl,
-      load_eq c h16, veorq_u8, store_eq c _ h16]
-    cases ENC
-    · have e := ih (aggStep p g (reverseBytesQuad32 (loadBytes c))) (by rw [aggStep_table]; exact ht)
-        (by have := aggStep_power p g (reverseBytesQuad32 (loadBytes c)) hpow; omega)
-      simp only [Bool.not_false, ite_true, Bool.false_eq_true, ite_false, add_eq p g ht hpow, bind_ok, e,
-        uncurry_apply_pair]
-      simp [loopOuts, chunkOut, blockBE]
-    · have e := ih (aggStep p g (reverseBytesQuad32 (loadBytes (chunkOut alg kw j0 c i))))
-        (by rw [aggStep_table]; exact ht)
-        (by have := aggStep_power p g (reverseBytesQuad32 (loadBytes (chunkOut alg kw j0 c i))) hpow; omega)
-      simp only [Bool.not_true, Bool.false_eq_true, ite_false, ite_true, bind_ok, keep_eq c.length h1 h16,
-        load_eq (List.replicate c.length 0xff#u8 ++ List.replicate (16 - c.length) 0#u8) (by simp; omega),
-        vandq_u8, mask_eq _ _ h16, add_eq p g ht hpow]
-      rw [show (storeBytes (loadBytes c ^^^ aesEncrypt alg kw (reverseBytesQuad32 (inc32 j0 i)))).val.take c.length =
-        chunkOut alg kw j0 c i from rfl, e]
-      simp [loopOuts, blockBE, uncurry_apply_pair]
-
-/-- The loop's outputs chunk back to themselves. -/
-theorem loopOuts_chunks (b : List U8) :
-    chunksUpTo 16 (loopOuts alg kw j0 (chunksUpTo 16 b) 1).flatten = loopOuts alg kw j0 (chunksUpTo 16 b) 1 := by
-  have hch : ∀ c ∈ chunksOf 16 b, c.length = 16 := fun c h => chunksOf_length_mem h
-  have h16 := loopOuts_16 alg kw j0 (chunksOf 16 b) 1 hch
-  have hr := chunksRest_length 16 b
-  have e : chunksUpTo 16 b = chunksOf 16 b ++ if chunksRest 16 b = [] then [] else [chunksRest 16 b] := rfl
-  rw [e, loopOuts_append, List.flatten_append]
-  by_cases h : chunksRest 16 b = []
-  · rw [ite_eq_left h]
-    simp only [loopOuts, List.flatten_nil, List.append_nil]
-    simpa using chunksUpTo_flatten _ [] h16 (by simp)
-  · have hlen := length_chunkOut alg kw j0 (chunksRest 16 b) (1 + (chunksOf 16 b).length) (by omega)
-    rw [ite_eq_right h, loopOuts, loopOuts, List.flatten_cons, List.flatten_nil, List.append_nil,
-      chunksUpTo_flatten _ _ h16 (by omega), ite_eq_right]
-    intro h'
-    have := congrArg List.length h'
-    rw [hlen] at this
-    exact h (List.eq_nil_of_length_eq_zero this)
-
 end loop
 
-theorem foldlM_agg (p : List (BitVec 128))
-    (f : low.aarch64.ghash.Aggregate → List U8 → Result low.aarch64.ghash.Aggregate)
-    (hf : ∀ g c, c.length ≤ 16 → g.table.htable.val = htableOf p → g.power ≤ 8 →
-      f g c = ok (aggStep p g (blockBE c))) :
-    ∀ (cs : List (List U8)) (g : low.aarch64.ghash.Aggregate), (∀ c ∈ cs, c.length ≤ 16) →
-      g.table.htable.val = htableOf p → g.power ≤ 8 → cs.foldlM f g = ok ((cs.map blockBE).foldl (aggStep p) g)
-  | [], _, _, _, _ => rfl
-  | c :: cs, g, h, ht, hp => by
-    rw [List.foldlM_cons, hf g c (h c (by simp)) ht hp, bind_tc_ok,
-      foldlM_agg p f hf cs _ (fun c' h' => h c' (by simp [h'])) (by rw [aggStep_table]; exact ht)
-        (by have := aggStep_power p g (blockBE c) hp; omega)]
-    rfl
+/-! ## The assembly's terms -/
 
-/-- `lengthsBytes` loads as the length block. -/
-theorem lengthsBytes_load (a m : Nat) (hm : m < 2 ^ 61) :
-    reverseBytesQuad32 (loadBytes (low.aarch64.aes_gcm.lengthsBytes a m)) =
-      insertNat64 (insertNat64 (mkfour 0 0 0 0) (8 * a) 1) (8 * m) 0 := by
-  rw [low.aarch64.aes_gcm.lengthsBytes, rev_load_be]
-  show (BitVec.ofNat 128 (a * 8) <<< 64) ||| BitVec.ofNat 128 (m * 8) = _
-  rw [lengths_eq _ _ (by omega), Nat.mul_comm 8 a, Nat.mul_comm 8 m]
+open VG rind.aarch64.asm rind.s2n rind.aarch64.gcmShort
+open rind.aarch64.ghashNeon (pair)
+
+theorem rev32_rev32 (x : BitVec 32) : VG.AArch64.rev32 (VG.AArch64.rev32 x) = x := by
+  apply BitVec.eq_of_getLsbD_eq; intro k hk
+  simp only [VG.AArch64.rev32, BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
+  interval_cases k <;> simp
+
+theorem getLsbD_rev32 (x : BitVec 32) {k : Nat} (hk : k < 32) :
+    (VG.AArch64.rev32 x).getLsbD k = x.getLsbD (8 * (3 - k / 8) + k % 8) := by
+  simp only [VG.AArch64.rev32, BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
+  interval_cases k <;> simp
+
+theorem getLsbD_counterBlock (y : BitVec 128) (c : BitVec 32) {k : Nat} (hk : k < 128) :
+    (counterBlock y c).getLsbD k = if k < 96 then y.getLsbD k else (VG.AArch64.rev32 c).getLsbD (k - 96) := by
+  simp only [counterBlock, VG.AArch64.setLane, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not,
+    BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes, hk, decide_true, Bool.true_and]
+  by_cases h : k < 96
+  · simp [h]
+  · simp [h, show k - 96 < 32 by omega, show k - 96 < 128 by omega]
+
+/-- The assembly's counter block `i` is `j0`'s, its low word stepped `i`. -/
+theorem counterBlock_eq (s : S) (j0 : Quad32) (h : first s = reverseBytesQuad32 j0) (i : Nat) :
+    counterBlock (first s) (start s + BitVec.ofNat 32 i) = reverseBytesQuad32 (inc32 j0 i) := by
+  have hs : start s = lane32 j0 0 := by
+    have e : (s.vg.gpr .x1 >>> 32).setWidth 32 = (first s).extractLsb' 96 32 := by
+      apply BitVec.eq_of_getLsbD_eq; intro k hk
+      rw [first, BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb', BitVec.getLsbD_append,
+        BitVec.getLsbD_ushiftRight, ite_eq_right (by omega), show 96 + k - 64 = 32 + k by omega]
+    rw [start, e, h]
+    apply BitVec.eq_of_getLsbD_eq; intro k hk
+    rw [getLsbD_lane32, getLsbD_rev32 _ hk, BitVec.getLsbD_extractLsb', getLsbD_reverseBytesQuad32 _ (by omega)]
+    simp only [hk, show 8 * (3 - k / 8) + k % 8 < 32 by omega, decide_true, Bool.true_and]
+    congr 1; omega
+  rw [hs, h, inc32_eq]
+  generalize lane32 j0 0 + BitVec.ofNat 32 i = c
+  apply BitVec.eq_of_getLsbD_eq; intro k hk
+  rw [getLsbD_counterBlock _ _ hk, getLsbD_reverseBytesQuad32 _ hk, getLsbD_reverseBytesQuad32 _ hk]
+  by_cases h' : k < 96
+  · rw [ite_eq_left h', BitVec.getLsbD_append, ite_eq_right (by omega), BitVec.getLsbD_extractLsb',
+      decide_eq_true (by omega), Bool.true_and]; congr 1; omega
+  · rw [ite_eq_right h', getLsbD_rev32 _ (by omega)]; rw [BitVec.getLsbD_append, ite_eq_left (by omega)]; congr 1; omega
+
+/-- FIPS 197's rounds, as the assembly computes them. -/
+theorem result_eq (alg : Algorithm) (kw : List (BitVec 32)) (rk : List (BitVec 128))
+    (hrk : rk = keyToRoundKeys alg kw) (x : BitVec 128) :
+    aesBlock.result false (nr alg) x rk = aesEncrypt alg kw x := by
+  rw [hrk, aesEncrypt, evalCipher_fold _ _ (by simp [keyToRoundKeys_eq])]; rfl
+
+theorem byteOf_eq (x : BitVec 128) (i : Nat) : byteOf x i = byte x i := rfl
+
+/-- The `k` bytes from byte `j` of `l`, as the assembly reads them. -/
+theorem read_loadBytes {m : Mem} {p : Addr} {l : List U8} (h : Bytes m p l) (j k : Nat) (hk : j + k ≤ l.length)
+    (h16 : k ≤ 16) :
+    (m.read (p + BitVec.ofNat 64 j) k).setWidth 128 = loadBytes ((l.drop j).take k) := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [BitVec.getLsbD_setWidth, getLsbD_loadBytes _ hi]
+  have hl : ((l.drop j).take k).length = k := by simp; omega
+  simp only [hi, decide_true, Bool.true_and, hl]
+  by_cases hik : i / 8 < k
+  · rw [VG.Proof.Mont.Word32.getLsbD_read _ _ _ _ (by omega), BitVec.add_assoc, ← BitVec.ofNat_add, h _ (by omega)]
+    simp only [hik, decide_true, Bool.true_and]
+    congr 2
+    simp [List.getElem!_eq_getElem?_getD, List.getElem?_drop, hik]
+  · rw [BitVec.getLsbD_of_ge _ _ (by omega)]
+    simp [hik]
+
+theorem chunksUpTo_range (l : List U8) :
+    chunksUpTo 16 l = (List.range (count l.length)).map fun i => (l.drop (16 * i)).take 16 := by
+  have hr := chunksRest_length 16 l
+  rw [chunksUpTo, chunksOf]
+  by_cases h : l.length % 16 = 0
+  · rw [ite_eq_left (List.eq_nil_of_length_eq_zero (by omega)), List.append_nil,
+      show count l.length = l.length / 16 by unfold count; omega]
+  · have e : count l.length = l.length / 16 + 1 := by unfold count; omega
+    rw [ite_eq_right (fun e => by rw [e] at hr; simp at hr; omega), e, List.range_succ, List.map_append,
+      List.map_singleton, chunksRest, List.take_of_length_le (by simp; omega)]
+
+/-- The assembly hashes the padded blocks. -/
+theorem blocks_eq {m : Mem} {p : Addr} {l : List U8} (h : Bytes m p l) :
+    blocks m p l.length (count l.length) = padBlocks l := by
+  rw [← padBlocks_chunks, chunksUpTo_range, List.map_map, blocks]
+  refine List.map_congr_left fun i hi => ?_
+  have hi : 16 * i < l.length := by have := List.mem_range.1 hi; unfold count at this; omega
+  simp only [Function.comp_apply, block, blockBE]
+  rw [read_loadBytes h _ _ (by omega) (by omega)]
+  congr 2
+  by_cases h' : l.length - 16 * i ≤ 16
+  · rw [Nat.min_eq_right h', List.take_of_length_le (by simp), List.take_of_length_le (by simp; omega)]
+  · rw [Nat.min_eq_left (by omega)]
+
+/-- Bytes apart from a region are none of its own. -/
+theorem apart {a b : Addr} {n len : Nat} (d : Region.Disjoint ⟨a, n⟩ ⟨b, len⟩) {i : Nat} (hi : i < n)
+    (hn : n < 2 ^ 64) : len ≤ (a + BitVec.ofNat 64 i - b).toNat := by
+  have := d (a + BitVec.ofNat 64 i) (by simp only [Region.Contains]; rw [Mem.sub_ofNat_toNat _ (by omega)]; omega)
+  simp only [Region.Contains] at this
+  omega
 
 /-! ## `short` -/
 
-/-- `short`: Vale's GCTR from the block after `j0`, and the tag GCTR from
-`j0` on `gcm_hash` of the AAD and the ciphertext, for the AAD and message
-lengths `tagged_from` passes it. -/
-theorem short_spec (ENC : Bool) (alg : Algorithm) (kw : List (BitVec 32)) {N : Usize}
-    (rk : Std.Array (Std.Array U8 16#usize) N) (hrk : rk.val.map (fun k => loadBytes k.val) = keyToRoundKeys alg kw) (hN : N.val = nr alg + 1)
+/-- What Vale's GCTR from the block after `j0` and `gcm_hash` make of the AAD
+and the message, sealing if `ENC`. -/
+def ShortPost (ENC : Bool) (alg : Algorithm) (kw : List (BitVec 32)) (j0 : Quad32) (aad inout out : Slice U8)
+    (tag : List (BitVec 8)) : Prop :=
+  out.length = inout.length ∧
+  bvs out.val = gctrEncrypt (inc32 j0 1) (bvs inout.val) alg kw ∧
+  tag = gctrEncrypt j0 (leQuad32ToBytes (gcmHash (aesEncrypt alg kw (mkfour 0 0 0 0)) (bvs aad.val)
+    (bvs (if ENC then out.val else inout.val)))) alg kw
+
+/-- Each adapter returns GCTR of the message, and the tag's bytes the first
+least significant. -/
+theorem adapter_spec {N : Usize} {f : low.aarch64.aes_gcm_short.Adapter N} {ENC : Bool} (hf : Linked f (!ENC))
+    (alg : Algorithm) (kw : List (BitVec 32)) (keys : Keys N)
+    (hrk : keys.val.map (fun k => loadBytes k.val) = keyToRoundKeys alg kw) (hN : N.val = nr alg + 1)
     (t : low.aarch64.ghash.PmullTable) (ht : TableFor (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) t)
-    (j0 : Quad32) (y0 : Std.Array U8 16#usize) (hy : loadBytes y0.val = reverseBytesQuad32 j0)
-    (aad inout : Slice U8) (hshort : (aad.length + 15) / 16 + (inout.length + 15) / 16 ≤ if ENC then 15 else 31) :
-    ∃ tag out, low.aarch64.aes_gcm.short ENC rk t y0 aad inout = ok (tag, out) ∧
-      out.length = inout.length ∧
-      bvs out.val = gctrEncrypt (inc32 j0 1) (bvs inout.val) alg kw ∧
-      bvs tag.val = gctrEncrypt j0 (leQuad32ToBytes (gcmHash (aesEncrypt alg kw (mkfour 0 0 0 0)) (bvs aad.val)
-        (bvs (if ENC then out.val else inout.val)))) alg kw := by
-  have hin : inout.length < 2 ^ 61 := by split at hshort <;> omega
-  have hH : Small (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) := small_toPoly _
-  obtain ⟨p, hp, htab⟩ := ht
-  have ha : aad.length = aad.val.length := rfl
-  have hi : inout.length = inout.val.length := rfl
-  have hl : (rk.val.map fun k => loadBytes k.val).length = nr alg + 1 := by rw [List.length_map, rk.property, hN]
-  have hout := loop_gctr alg kw j0 inout.val
-  have hlen : (loopOuts alg kw j0 (chunksUpTo 16 inout.val) 1).flatten.length = inout.val.length := by
-    have := congrArg List.length hout
-    rwa [List.length_map, length_gctrEncrypt, List.length_map] at this
-  have hhash : (if ENC then loopOuts alg kw j0 (chunksUpTo 16 inout.val) 1 else chunksUpTo 16 inout.val).map blockBE =
-      padBlocks (if ENC then (loopOuts alg kw j0 (chunksUpTo 16 inout.val) 1).flatten else inout.val) := by
+    (j0 : Quad32) (lo hi : U64) (hy : hi.bv ++ lo.bv = reverseBytesQuad32 j0) (aad inout : Slice U8)
+    (ha : aad.length < 2 ^ 61) (hn : inout.length < 2 ^ 61) :
+    f lo hi keys t.htable aad inout ⦃ r =>
+      ShortPost ENC alg kw j0 aad inout r.2 (leQuad32ToBytes r.1.bv) ⦄ := by
+  obtain ⟨H, hH, ht⟩ := ht
+  have hr : nr alg = 10 ∨ nr alg = 12 ∨ nr alg = 14 := by cases alg <;> simp [nr]
+  have e : N.val - 1 = nr alg := by omega
+  refine aapcs64_call.aesgcmshort (.short hf lo hi keys t.htable aad inout ha hn) _ ?_
+  intro s args
+  change ∃ tr u, ArmPilot.Routine.SailRun (Rind.AArch64.AesGcmShort.prog (!ENC) (N.val - 1)) s tr u ∧ _
+  rw [e]
+  have hks : ∀ i ≤ nr alg, (keys.val.map fun k => loadBytes k.val)[i]! = loadBytes keys.val[i]!.val := fun i hi => by
+    have hi : i < keys.val.length := by rw [keys.property]; omega
+    rw [getElem!_pos _ i (by simpa using hi), List.getElem_map, getElem!_pos keys.val i hi]
+  have pre : Pre (nr alg) (keys.val.map fun k => loadBytes k.val) H aad.length inout.length s :=
+    { rounds := hr
+      length := by rw [List.length_map, keys.property, hN]
+      keys := fun i hi => by
+        rw [hks i hi, ← args.keysAt i (by omega)]
+        exact ite_eq_left (InRegions.sub args.keysIn _ _ (by omega))
+      table := fun i hi => ⟨InRegions.sub args.tableIn _ _ (by omega), by
+        rw [args.tableAt i hi, getElem!_pos t.htable.val i (by simpa using hi)]
+        simp only [← ht, List.getElem!_eq_getElem?_getD, List.getElem?_map]
+        rw [List.getElem?_eq_getElem (by simpa using hi)]; rfl⟩
+      aad := args.aadIn
+      data := args.inoutIn
+      x5 := args.aadLen
+      x7 := args.inoutLen
+      alen_lt := by omega
+      len_lt := by omega
+      key_apart := fun i hi => by
+        rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+        exact apart args.keysApart (by omega) (by omega)
+      table_apart := fun i hi => apart args.tableApart hi (by omega) }
+  obtain ⟨tr, u, run, post⟩ := (sail (!ENC) hr).1 ⟨_, H, _, _⟩ s pre
+  have hfirst : first s = reverseBytesQuad32 j0 := by rw [first, args.x0, args.x1, hy]
+  refine ⟨tr, u, run, ⟨vpaes.frame_abi post.frame (by decide) (by decide), post.frame.x29, fun x hx => ?_⟩, ?_⟩
+  · have : inout.length ≤ (x - s.vg.gpr .x6).toNat := Nat.not_lt.1 (hx ⟨s.vg.gpr .x6, inout.length⟩ (by simp))
+    rw [post.mem, after, xorInto, ite_eq_right (Nat.not_lt.2 this)]
+  rintro r ⟨rtag, rlen, rout⟩
+  have hbyte (i : Nat) (hi : i < inout.length) : u.vg.mem (s.vg.gpr .x6 + BitVec.ofNat 64 i) =
+      inout.val[i]!.bv ^^^ ksByte alg kw (inc32 j0 1) i := by
+    have h64 : i < 2 ^ 64 := by omega
+    rw [post.mem, after, xorInto, Mem.sub_ofNat_toNat _ h64, ite_eq_left hi, args.inoutAt i hi, stream,
+      counterBlock_eq s j0 hfirst, result_eq alg kw _ hrk, byteOf_eq, ksByte, inc32_inc32, Nat.add_comm 1]
+  have hout : bvs r.2.val = gctrEncrypt (inc32 j0 1) (bvs inout.val) alg kw := by
+    have g (l : List U8) (i : Nat) (hi : i < l.length) : (bvs l)[i]! = l[i]!.bv := by
+      rw [bvs, getElem!_pos _ i (by simpa using hi), List.getElem_map, getElem!_pos l i hi]
+    have l1 : (bvs r.2.val).length = inout.length := by simpa [bvs] using rlen
+    have l2 : (bvs inout.val).length = inout.length := by simp [bvs]
+    refine eq_gctr _ _ _ _ _ (l1.trans l2.symm) fun i hi => ?_
+    rw [l2] at hi
+    rw [g _ _ (by change i < r.2.length; omega), g _ _ hi, ← rout i (by change i < r.2.length; omega), hbyte i hi]
+  refine ⟨rlen, hout, ?_⟩
+  have hhash : hashed (!ENC) (nr alg) (keys.val.map fun k => loadBytes k.val) aad.length inout.length s =
+      padBlocks aad.val ++ padBlocks (if ENC then r.2.val else inout.val) := by
+    refine congrArg₂ (· ++ ·) (blocks_eq args.aadAt) ?_
     cases ENC
-    · simp only [Bool.false_eq_true, ite_false, padBlocks_chunks]
-    · simp only [ite_true]; rw [← loopOuts_chunks alg kw j0 inout.val, padBlocks_chunks, loopOuts_chunks]
-  have hclen : (if ENC then (loopOuts alg kw j0 (chunksUpTo 16 inout.val) 1).flatten else inout.val).length =
-      inout.val.length := by cases ENC <;> simp [hlen]
-  obtain ⟨s0, hs0, hst0, hinv0⟩ := new_inv (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) t
-    ((aad.length + 15) / 16 + (inout.length + 15) / 16 + 1) (by omega)
-  have ht0 : s0.table.htable.val = htableOf p := by rw [hst0]; exact htab
-  have hpow0 := hinv0.1
-  have e0 : (aad.length + 15) / 16 + (inout.length + 15) / 16 + 1 =
-      ((inout.length + 15) / 16 + 1) + (padBlocks aad.val).length := by rw [length_padBlocks]; omega
-  rw [e0] at hinv0
-  obtain ⟨hinv1, -⟩ := aggFold_inv _ hH p hp (padBlocks aad.val) s0 0 _ hinv0
-  have e1 : (inout.length + 15) / 16 + 1 = 1 + (padBlocks
-      (if ENC then (loopOuts alg kw j0 (chunksUpTo 16 inout.val) 1).flatten else inout.val)).length := by
-    rw [length_padBlocks, hclen]; omega
-  rw [e1] at hinv1
-  obtain ⟨hinv2, -⟩ := aggFold_inv _ hH p hp _ _ _ 1 hinv1
-  obtain ⟨hinv3, h7⟩ := aggStep_inv _ hH p hp _ _ 0 hinv2
-    (reverseBytesQuad32 (loadBytes (low.aarch64.aes_gcm.lengthsBytes aad.length inout.length)))
-  have hY := finish_inv _ _ _ hinv3 h7
-  have ht1 : ((padBlocks aad.val).foldl (aggStep p) s0).table.htable.val = htableOf p := by
-    rw [aggFold_table]; exact ht0
-  have ht2 : ((padBlocks (if ENC then (loopOuts alg kw j0 (chunksUpTo 16 inout.val) 1).flatten else inout.val)).foldl
-      (aggStep p) ((padBlocks aad.val).foldl (aggStep p) s0)).table.htable.val = htableOf p := by
-    rw [aggFold_table]; exact ht1
-  have hxl : reverseBytesQuad32 (loadBytes (low.aarch64.aes_gcm.lengthsBytes aad.length inout.length)) =
-      insertNat64 (insertNat64 (mkfour 0 0 0 0) (8 * aad.val.length) 1)
-        (8 * (if ENC then (loopOuts alg kw j0 (chunksUpTo 16 inout.val) 1).flatten else inout.val).length) 0 := by
-    rw [hclen]; exact lengthsBytes_load _ _ (by simp only [Slice.length] at hin; omega)
+    · exact blocks_eq args.inoutAt
+    · have := blocks_eq rout
+      rw [show r.2.val.length = inout.length from rlen] at this
+      rw [cipher, ← post.mem]; exact this
+  have hz : aesBlock.result false (nr alg) (first s) (keys.val.map fun k => loadBytes k.val) =
+      aesEncrypt alg kw (reverseBytesQuad32 j0) := by rw [hfirst]; exact result_eq alg kw _ hrk _
+  have hl : (if ENC then r.2.val else inout.val).length = inout.length := by cases ENC <;> [rfl; exact rlen]
+  rw [gctr_block, ← gcmHash_eq _ aad.val _ (nistGhash H 0 (hashed (!ENC) (nr alg)
+    (keys.val.map fun k => loadBytes k.val) aad.length inout.length s ++ [lengths aad.length inout.length])) ?_]
+  · exact congrArg leQuad32ToBytes (rtag.trans (post.tag.trans (by rw [hz])))
+  · rw [toPoly_nistGhash, hhash, List.map_append, ghashPoly_append, List.map_singleton, ghashPoly_cons, ghashPoly_nil, hH,
+      hl]
+    refine congrArg₂ gf128MulRev (congrArg₂ (· + ·) (by rw [show toPoly (0 : BitVec 128) = 0 from toPoly_zero]) ?_) rfl
+    rw [← lengths_eq _ _ (by omega)]
+    refine congrArg toPoly ?_
+    apply BitVec.eq_of_getLsbD_eq; intro k hk
+    have hb : (8 * inout.length).testBit k = false ∨ k < 64 := by
+      by_cases h : k < 64
+      · exact .inr h
+      · exact .inl (Nat.testBit_lt_two_pow (lt_of_lt_of_le (by omega : 8 * inout.length < 2 ^ 64)
+          (Nat.pow_le_pow_right (by omega) (by omega))))
+    simp only [lengths, BitVec.getLsbD_append, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ofNat, hk,
+      decide_true, Bool.true_and]
+    change (if k < 64 then _ else _) = _
+    by_cases h : k < 64
+    · simp [h]
+    · rw [hb.resolve_right h]
+      simp [h, show k - 64 < 64 by omega, show k - 64 < 128 by omega]
+
+private theorem exists_ok {α : Type} {m : Result α} {p : α → Prop} (h : m ⦃ r => p r ⦄) : ∃ r, m = ok r ∧ p r := by
+  revert h; cases m <;> simp
+
+/-- `short`: Vale's GCTR from the block after `j0`, and the tag GCTR from
+`j0` on `gcm_hash` of the AAD and the ciphertext. -/
+theorem short_spec (ENC : Bool) (hk : low.aarch64.aes.HwKey) (alg : Algorithm) (kw : List (BitVec 32))
+    (hkey : HwKeyIs alg kw hk) (t : low.aarch64.ghash.PmullTable)
+    (ht : TableFor (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) t)
+    (j0 : Quad32) (y0 : Std.Array U8 16#usize) (hy : loadBytes y0.val = reverseBytesQuad32 j0)
+    (aad inout : Slice U8) (ha : aad.length < 2 ^ 61) (hn : inout.length < 2 ^ 61) :
+    low.aarch64.aes_gcm.short ENC hk t.htable y0 aad inout ⦃ r =>
+      ShortPost ENC alg kw j0 aad inout r.2 (bvs r.1.val) ⦄ := by
+  have hrk (N : Usize) (k : Keys N) (h : k.val = (keyToRoundKeys alg kw).map bytesOf) :
+      k.val.map (fun k => loadBytes k.val) = keyToRoundKeys alg kw := by
+    rw [h, List.map_map]; simp [Function.comp_def, loadBytes_bytesOf]
   unfold low.aarch64.aes_gcm.short
-  simp only [hs0, bind_ok, load_eq y0.val (by simp), encrypt_eq alg kw (rk.val.map (fun k => loadBytes k.val)) hrk hl]
-  rw [foldlM_agg p _ ?hf _ s0 (fun c h => (chunksUpTo_mem h).2) ht0 hpow0]
-  case hf =>
-    intro g c hc ht hp
-    simp only [load_eq c hc, bind_ok, add_eq p g ht hp]
-    rfl
-  simp only [bind_ok, padBlocks_chunks, vreinterpretq_u32_u8,
-    short_loop_eq alg kw j0 ENC (rk.val.map (fun k => loadBytes k.val)) hrk hl y0 hy p _ 1 _ (fun c h => chunksUpTo_mem h) ht1 hinv1.1,
-    uncurry_apply_pair, hhash, load_eq (low.aarch64.aes_gcm.lengthsBytes aad.length inout.length)
-      (by simp [low.aarch64.aes_gcm.lengthsBytes]), add_eq p _ ht2 hinv2.1,
-    finish_eq, veorq_u8, store_eq _ _ (by simp : (List.replicate 16 0#u8).length ≤ 16)]
-  rw [dite_eq_left (by simp), dite_eq_left (by rw [hlen]; exact Slice.length_ineq inout)]
-  refine ⟨_, _, rfl, ?_, ?_, ?_⟩
-  · simp [Slice.from_val, hlen]
-  · rw [Slice.from_val]; exact hout
-  · rw [Array.make_val, Slice.from_val, List.length_replicate, List.take_of_length_le (by rw [length_storeBytes])]
-    show (storeBytes _).val.map (·.bv) = _
-    rw [bv_storeBytes, gctr_block, ← hy, ← gcmHash_eq _ aad.val _ _ ?hx, BitVec.xor_comm]
-    case hx => rw [hY, hxl, List.map_append, ghashPoly_append]
+  simp only [lift, bind_ok, low.aarch64.aes.AesKey128.impl.round_keys, low.aarch64.aes.AesKey192.impl.round_keys,
+    low.aarch64.aes.AesKey256.impl.round_keys]
+  step as ⟨hi, _, hhi⟩
+  have hy0 : (UScalar.cast .U64 hi).bv ++ (UScalar.cast .U64 (core.num.U128.from_le_bytes y0)).bv =
+      reverseBytesQuad32 j0 := by
+    have hb : (core.num.U128.from_le_bytes y0).bv = loadBytes y0.val := by
+      simp only [core.num.U128.from_le_bytes, loadBytes, leBytesToQuad32]
+      apply BitVec.eq_of_getLsbD_eq; intro k hk
+      simp [show k < 128 from hk]
+    rw [← hy, ← hb]
+    generalize core.num.U128.from_le_bytes y0 = y at hhi
+    have h1 : (UScalar.cast .U64 hi).bv = (y.bv >>> 64).setWidth 64 := by rw [← hhi]; rfl
+    have h2 : (UScalar.cast .U64 y).bv = y.bv.setWidth 64 := rfl
+    rw [h1, h2]
+    apply BitVec.eq_of_getLsbD_eq; intro k hk
+    replace hk : k < 128 := hk
+    rw [BitVec.getLsbD_append]
+    by_cases h : k < 64
+    · simp [h]
+    · simp [h, show k - 64 < 64 by omega, show 64 + (k - 64) = k by omega]
+  have done (r : U128 × Slice U8) (h : ShortPost ENC alg kw j0 aad inout r.2 (leQuad32ToBytes r.1.bv)) :
+      ShortPost ENC alg kw j0 aad inout r.2 (bvs (core.num.U128.to_le_bytes r.1).val) := by
+    have e : bvs (core.num.U128.to_le_bytes r.1).val = leQuad32ToBytes r.1.bv := by
+      simp [bvs, core.num.U128.to_le_bytes, toLEBytes_eq]
+    rw [e]; exact h
+  cases hk with
+  | Aes128 k =>
+    obtain ⟨rfl, hkey⟩ := hkey
+    cases ENC
+    · obtain ⟨⟨_, _⟩, e, h⟩ := exists_ok (adapter_spec (ENC := false) .open128 .AES_128 kw _ (hrk _ _ hkey) rfl t ht j0 _ _ hy0 aad inout ha hn)
+      simpa [e] using done _ h
+    · obtain ⟨⟨_, _⟩, e, h⟩ := exists_ok (adapter_spec (ENC := true) .seal128 .AES_128 kw _ (hrk _ _ hkey) rfl t ht j0 _ _ hy0 aad inout ha hn)
+      simpa [e] using done _ h
+  | Aes192 k =>
+    obtain ⟨rfl, hkey⟩ := hkey
+    cases ENC
+    · obtain ⟨⟨_, _⟩, e, h⟩ := exists_ok (adapter_spec (ENC := false) .open192 .AES_192 kw _ (hrk _ _ hkey) rfl t ht j0 _ _ hy0 aad inout ha hn)
+      simpa [e] using done _ h
+    · obtain ⟨⟨_, _⟩, e, h⟩ := exists_ok (adapter_spec (ENC := true) .seal192 .AES_192 kw _ (hrk _ _ hkey) rfl t ht j0 _ _ hy0 aad inout ha hn)
+      simpa [e] using done _ h
+  | Aes256 k =>
+    obtain ⟨rfl, hkey⟩ := hkey
+    cases ENC
+    · obtain ⟨⟨_, _⟩, e, h⟩ := exists_ok (adapter_spec (ENC := false) .open256 .AES_256 kw _ (hrk _ _ hkey) rfl t ht j0 _ _ hy0 aad inout ha hn)
+      simpa [e] using done _ h
+    · obtain ⟨⟨_, _⟩, e, h⟩ := exists_ok (adapter_spec (ENC := true) .seal256 .AES_256 kw _ (hrk _ _ hkey) rfl t ht j0 _ _ hy0 aad inout ha hn)
+      simpa [e] using done _ h
 
 end rind.aarch64.short

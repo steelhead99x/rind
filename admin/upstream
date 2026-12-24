@@ -4,10 +4,11 @@
 # `RIND.md` names, or into .tmp/upstream/<name>@<rev> the revision `rev`,
 # fetching it shallowly unless a clean checkout of it is already there.
 #
-# Usage: admin/upstream <aws-lc | aws-lc-verification | boringssl | openssl | hacl-star | verified-garbage | sail-arm | sail | fiat-crypto | curve25519-dalek | mlkem-native | s2n-bignum | elliptic-curve> [rev]
+# Usage: admin/upstream <aws-lc | aws-lc-verification | boringssl | openssl | hacl-star | verified-garbage | sail-arm | sail | fiat-crypto | curve25519-dalek | mlkem-native | s2n-bignum | elliptic-curve | rattle> [rev]
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+pin=REV
 case "${1:-}" in
 aws-lc) url=https://github.com/aws/aws-lc script=admin/import-aws-lc ;;
 aws-lc-verification) url=https://github.com/awslabs/aws-lc-verification script=admin/import-proof-quotes ;;
@@ -22,8 +23,9 @@ curve25519-dalek) url=https://github.com/Beneficial-AI-Foundation/curve25519-dal
 mlkem-native) url=https://github.com/pq-code-package/mlkem-native script=admin/import-mlkem-native ;;
 s2n-bignum) url=https://github.com/awslabs/s2n-bignum script=thirdparty/s2n-bignum/RIND.md ;;
 elliptic-curve) url=https://github.com/Beneficial-AI-Foundation/elliptic-curve script=proofs/elliptic-curve/RIND.md ;;
+rattle) url=https://github.com/anthropics/rattle script=admin/import-proof-quotes pin=RATTLE_REV ;;
 *)
-    echo "usage: admin/upstream <aws-lc | aws-lc-verification | boringssl | openssl | hacl-star | verified-garbage | sail-arm | sail | fiat-crypto | curve25519-dalek | mlkem-native | s2n-bignum | elliptic-curve> [rev]" >&2
+    echo "usage: admin/upstream <aws-lc | aws-lc-verification | boringssl | openssl | hacl-star | verified-garbage | sail-arm | sail | fiat-crypto | curve25519-dalek | mlkem-native | s2n-bignum | elliptic-curve | rattle> [rev]" >&2
     exit 2
     ;;
 esac
@@ -31,7 +33,7 @@ if [[ -n "${2:-}" ]]; then
     dir=.tmp/upstream/$1@$2 rev=$2
 else
     dir=.tmp/upstream/$1
-    rev=$(sed -n 's/^REV = "\([0-9a-f]\{40\}\)"$/\1/p; s/^Base: `\([0-9a-f]\{40\}\)`$/\1/p' "$script")
+    rev=$(sed -n 's/^'"$pin"' = "\([0-9a-f]\{40\}\)"$/\1/p; s/^Base: `\([0-9a-f]\{40\}\)`$/\1/p' "$script")
 fi
 if [[ -z "$rev" ]]; then
     echo "admin/upstream: $script pins no REV" >&2

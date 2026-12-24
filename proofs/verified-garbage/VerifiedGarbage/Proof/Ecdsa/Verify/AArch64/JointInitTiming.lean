@@ -4,7 +4,6 @@ import VerifiedGarbage.Proof.Ecdsa.Verify.AArch64.AllocatedCall
 import VerifiedGarbage.Proof.Ecdsa.Verify.AArch64.AllocatedLit
 meta import VerifiedGarbage.Proof.Ecdsa.Verify.AArch64.AllocatedLit
 
-import VerifiedGarbage.Proof.Weierstrass.AArch64.JointFixedDigit
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.AllocatedJointDigits
 import VerifiedGarbage.Proof.Ecdsa.Verify.AArch64.AllocatedCached
 public import VerifiedGarbage.Proof.Ecdsa.Verify.AArch64.AllocatedArithmetic
@@ -30,8 +29,6 @@ public import VerifiedGarbage.Proof.Weierstrass.Joint
 import VerifiedGarbage.Proof.Weierstrass.AArch64.Loop
 import VerifiedGarbage.Proof.Framework.Mem
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.P256Bounds
-public import VerifiedGarbage.Proof.Weierstrass.PointOpsContract
-public import VerifiedGarbage.Proof.Weierstrass.InverseContract
 import VerifiedGarbage.Proof.Weierstrass.AArch64.JointLoopTiming
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.JacTiming
 import VerifiedGarbage.Proof.Weierstrass.AArch64.Pow

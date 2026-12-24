@@ -1,9 +1,8 @@
 name: bench
 
-# Weekly, at its own hour: see TESTING.md, "Scheduled workflows".
+# weekly.yml calls it: see TESTING.md, "Scheduled workflows".
 on:
-  schedule:
-    - cron: "23 12 * * 6"
+  workflow_call:
   # A dispatch measures every bench target, unless `benches` names some, such
   # as `-f benches='aes_gcm sha2'`: then each row times only those of them it
   # times at all, and a row left with none skips. Kixel Quest's bisect steps
@@ -25,14 +24,14 @@ permissions:
 # A newer run on a ref replaces an older one, except a bisect step's: each
 # counts its own commit, so none may cancel another or the weekly run.
 concurrency:
-  group: bench-${{ github.ref }}-${{ inputs.benchmarks != '' && github.run_id || 'timed' }}
+  group: bench-${{ github.workflow }}-${{ github.ref }}-${{ inputs.benchmarks != '' && github.run_id || 'timed' }}
   cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Each benchmark's instruction count under Valgrind, from `swole` in
+  # Each benchmark's instruction count under SwoleSim, from `swole` in
   # the flake's `bench` shell, which an agent runs locally to the same count.
   # Kixel Quest reads the `kixel-metrics` artifact and bisects a count that
   # moved through the `benchmarks` input.
@@ -82,10 +81,8 @@ jobs:
           BENCHMARKS: ${{ inputs.benchmarks }}
           # The rows a count would get wrong. rustls's threaded rows count
           # what each thread runs while the others wait, which the scheduler
-          # decides. Graviola's rustls rows exist only where Graviola runs,
-          # and it asserts ADX, which Valgrind hides, when it builds a
-          # provider.
-          UNCOUNTED: '^rind-bench/benches/rustls\.rs::(rustls_(full|resumed)_handshake_threads\[|.*\[[^]]*/graviola[]/])'
+          # decides.
+          UNCOUNTED: '^rind-bench/benches/rustls\.rs::rustls_(full|resumed)_handshake_threads\['
 
       # A bisect step names benchmarks with `--benchmarks`, some of which a
       # commit before one was added, or after a rename, lacks. With
@@ -395,8 +392,7 @@ jobs:
               # CPUID leaf 7's EBX, so both run RSAZ for RSA-2048, and
               # neither the dual AVX-512 RSAZ.
               x86_64-*/generic)
-                RUSTFLAGS=$(grep -v '^#' sh/portable-rustflags)
-                export RUSTFLAGS
+                RUSTFLAGS=$(<sh/portable.rustflags)
                 export AWS_LC_SYS_NO_ASM=1 AWS_LC_SYS_CMAKE_BUILDER=0
                 config=(--config profile.bench.package.aws-lc-sys.opt-level=2)
                 # verified-garbage has no portable code: its baseline assembly.
@@ -443,14 +439,15 @@ jobs:
           filter="(^|/)($libs)(/|\$)"
           # Time RustCrypto where aws-lc-rs and ring offer no baseline.
           # RUSTCRYPTO_ONLY skips Argon2id and SLH-DSA on portable rows.
-          # Keep the portable rind rows for Ed448, X448, X-Wing and HPKE.
+          # Keep the portable rind rows for X-Wing and HPKE.
           if [ "${{ matrix.portable }}" != true ]; then
-            filter+='|^(argon2id|slhdsa|ed448|x448|xwing|hpke)-[^/]+/rustcrypto(/|$)'
+            filter+='|^(argon2id|slhdsa|xwing|hpke)-[^/]+/rustcrypto(/|$)'
           fi
           read -ra args <<<"${{ steps.select.outputs.args }}"
           cargo=("${config[@]}" "${args[@]}" --target ${{ matrix.target }})
           admin/bench-report names --match "$filter" "${cargo[@]}" >"$RUNNER_TEMP/benchmarks"
-          swole bench --benchmarks "$RUNNER_TEMP/benchmarks" --out "$RUNNER_TEMP/times.json" -- -p rind-bench "${cargo[@]}"
+          swole bench --benchmarks "$RUNNER_TEMP/benchmarks" --out "$RUNNER_TEMP/times.json" \
+            --report times.report.json -- -p rind-bench "${cargo[@]}"
 
           times=("$RUNNER_TEMP/times.json")
           read -ra boring <<<"${{ steps.select.outputs.boring }}"
@@ -458,7 +455,8 @@ jobs:
             flags=(--target "$TARGET")
             for name in "${boring[@]}"; do flags+=(--bench "$name"); done
             admin/bench-report names --package rind-bench-boring --match "$filter" "${flags[@]}" >"$RUNNER_TEMP/benchmarks-boring"
-            swole bench --benchmarks "$RUNNER_TEMP/benchmarks-boring" --out "$RUNNER_TEMP/times-boring.json" -- -p rind-bench-boring "${flags[@]}"
+            swole bench --benchmarks "$RUNNER_TEMP/benchmarks-boring" --out "$RUNNER_TEMP/times-boring.json" \
+              --report times-boring.report.json -- -p rind-bench-boring "${flags[@]}"
             times+=("$RUNNER_TEMP/times-boring.json")
           fi
 
@@ -468,7 +466,10 @@ jobs:
           for f in avx512f avx512bw avx512vl vaes vpclmulqdq; do
             grep -m1 '^flags' /proc/cpuinfo | grep -qw "$f" || avx512=false
           done
-          for file in "${times[@]}"; do admin/bench-report results "$file" || exit 1; done | jq -s add |
+          for file in "${times[@]}"; do
+            name=${file##*/}
+            admin/bench-report results "$file" --report "${name%.json}.report.json" || exit 1
+          done | jq -s add |
             jq --arg target "$TARGET" --argjson portable "$PORTABLE" --arg tier "$TIER" \
               --arg cpu "$(lscpu | sed -n 's/^Model name: *//p' | head -n1)" --arg commit "$GITHUB_SHA" \
               --argjson avx512 "$avx512" \
@@ -497,6 +498,7 @@ jobs:
           name: ${{ env.ARTIFACT }}
           path: |
             bench-results.json
+            times*.report.json
             history.json
           overwrite: true
           if-no-files-found: error

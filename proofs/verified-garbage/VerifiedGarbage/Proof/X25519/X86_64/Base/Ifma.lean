@@ -7,7 +7,6 @@ import VerifiedGarbage.Proof.Framework.X86_64.Mxcsr
 import VerifiedGarbage.Proof.Ed25519.X86_64.Ifma.CombLit
 import VerifiedGarbage.Proof.Ed25519.X86_64.Point64.Lit
 import VerifiedGarbage.Proof.Framework.Offset
-import VerifiedGarbage.Proof.X25519.X86_64.Base.Lit
 import VerifiedGarbage.Spec.Weierstrass
 
 /-!

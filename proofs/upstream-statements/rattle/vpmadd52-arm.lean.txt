@@ -1,0 +1,2 @@
+  | .vpmadd52 half v =>
+    runTernary .b64 v fun old a b => old + Bits.zext 64 ((product52 a b).lane 52 half.index)

@@ -7,7 +7,6 @@ public import VerifiedGarbage.Spec.X25519.Contract
 import VerifiedGarbage.Proof.Framework.Contract
 import VerifiedGarbage.Proof.Framework.Sig
 import VerifiedGarbage.Proof.Framework.PowLit
-public import VerifiedGarbage.Proof.X25519.X86_64.Adx.Verified
 public import VerifiedGarbage.Proof.X25519.X86_64.Verified
 import VerifiedGarbage.Proof.X25519.X86_64.Lit
 import VerifiedGarbage.Proof.X25519.X86_64.Adx.Lit
@@ -18,7 +17,6 @@ meta import VerifiedGarbage.Spec.X25519.Contract
 meta import VerifiedGarbage.Proof.Framework.Contract
 meta import VerifiedGarbage.Proof.Framework.Sig
 meta import VerifiedGarbage.Proof.Framework.PowLit
-meta import VerifiedGarbage.Proof.X25519.X86_64.Adx.Verified
 meta import VerifiedGarbage.Proof.X25519.X86_64.Verified
 meta import VerifiedGarbage.Proof.X25519.X86_64.Lit
 meta import VerifiedGarbage.Proof.X25519.X86_64.Adx.Lit
@@ -89,12 +87,6 @@ theorem exchange_baseline :
       (Spec.X25519.exchangeContract X86_64.abi 24) :=
   exchange_verified _ Proof.X25519.X86_64.x25519_verified
     (NoSp.of_inlineOk Proof.X25519.X86_64.x25519_inlineOk) (by lit_decide)
-
-theorem exchange_adx :
-    Verified X86_64.target (Impl.Xdh.X86_64.exchange "vg_x25519_adx" Impl.X25519.X86_64.x25519Adx 32)
-      (Spec.X25519.exchangeContract X86_64.abi 24) :=
-  exchange_verified _ Proof.X25519.X86_64.x25519Adx_verified
-    (NoSp.of_inlineOk Proof.X25519.X86_64.x25519Adx_inlineOk) (by lit_decide)
 
 theorem exchange_ifma :
     Verified X86_64.target (Impl.Xdh.X86_64.exchange "vg_x25519_ifma" Impl.X25519.X86_64.x25519Ifma 32)

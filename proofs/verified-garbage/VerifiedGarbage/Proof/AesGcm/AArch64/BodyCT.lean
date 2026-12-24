@@ -22,7 +22,6 @@ import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.Range
 import VerifiedGarbage.Proof.Framework.RegionsSub
 import VerifiedGarbage.Proof.Gcm.Bits
-meta import VerifiedGarbage.Impl.Aes.AArch64.Alloc
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Contract
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Fn
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Loops

@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Import the pinned excerpts that the Vale, SAW, and NSym axioms quote.
+"""Import the pinned excerpts that the Vale, SAW, and NSym axioms quote, and
+the Rattle definitions that Rind's x86_64 model is compared to.
 
-Usage: admin/import-proof-quotes [--check] [--output-dir <directory>] <hacl-star|aws-lc-verification> [<upstream clone>]
+Usage: admin/import-proof-quotes [--check] [--output-dir <directory>] <hacl-star|aws-lc-verification|rattle> [<upstream clone>]
 
 The clone is required to import or to compare against the original Git
 objects. Without a clone, --check verifies the recorded revision and SHA-256
 of each excerpt and license offline. CI also checks against the owning Git
 repositories. A range includes its first and last lines without rewriting
-whitespace. An omitted range copies the entire file.
+whitespace. Several ranges join in order, and none copies the entire file.
+
+Rattle's definitions are also assembled, unchanged, into the Lean module
+RATTLE_MODULE names, which --check compares to the excerpts.
 """
 
 import argparse
@@ -20,6 +24,7 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 DEST = ROOT / "proofs/upstream-statements"
 REV = "797302470c1703cbb1a3a6fa98daffef0bfd3d80"
+RATTLE_REV = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
 
 VALE = "vale/code/crypto/aes/x64"
 ENCRYPT = f"{VALE}/Vale.AES.X64.GCMencryptOpt.vaf"
@@ -27,8 +32,29 @@ DECRYPT = f"{VALE}/Vale.AES.X64.GCMdecryptOpt.vaf"
 SAW = "SAW/proof/SHA512"
 NSYM = "NSym/proof/proofs/SHA512"
 UNBOUNDED = f"{NSYM}/sha512_block_data_order_unbounded.ml"
+X86 = "x86-model/x86/lean/X86"
 
-# Each name on disk, its upstream path, and the inclusive lines to copy.
+RATTLE_MODULE = ROOT / "proofs/Rind/X86_64/Rattle.lean"
+RATTLE_HEADER = f"""module
+@[expose] public section
+
+/-!
+# Rattle's vpmadd52 and AES round definitions
+
+Written by `admin/import-proof-quotes rattle`: do not edit. This is a modified
+copy of parts of https://github.com/anthropics/rattle at {RATTLE_REV}:
+`proofs/upstream-statements/rattle`'s excerpts, unchanged and in dependency
+order, in one `Rattle` namespace without their module headers. Rind treats it as
+LLM-generated and unaudited, so no proof mark may rest on it.
+-/
+
+namespace Rattle
+
+"""
+
+# Each name on disk, its upstream path, and the inclusive ranges to copy.
+# Rattle's `.lean.txt` keeps the proof tooling from reading an excerpt as a
+# module. Each definition file keeps its licence lines and its namespace.
 EXCERPTS = {
     "hacl-star": [
         ("LICENSE", "vale/LICENSE"),
@@ -57,7 +83,31 @@ EXCERPTS = {
         ("sha512-program-init.ml", f"{NSYM}/sha512_block_data_order_init.ml", 66, 68),
         ("sha512-program.ml", f"{NSYM}/sha512_program.ml", 52, 55),
     ],
+    "rattle": [
+        ("LICENSE", "LICENSE"),
+        ("NOTICE", "NOTICE"),
+        ("vpmadd52-arm.lean.txt", f"{X86}/Insn/Simd/SimdInt.lean", 67, 68),
+        ("runTernary.lean.txt", f"{X86}/Insn/Simd/SimdInt.lean", 27, 30),
+        ("aes-arm.lean.txt", f"{X86}/Insn/Simd/Crypto.lean", 26, 26),
+        ("runBlocks.lean.txt", f"{X86}/Insn/Simd/Crypto.lean", 17, 19),
+    ],
 }
+# What RATTLE_MODULE holds, in order.
+RATTLE_DEFINITIONS = [
+    ("Prelude.lean.txt", f"{X86}/Base/Prelude.lean", 1, 2, 4, 6, 8, 26),
+    ("Bits.lean.txt", f"{X86}/Base/Bits.lean", 1, 2, 8, 93),
+    ("General.lean.txt", f"{X86}/Syntax/General.lean", 1, 2, 10, 11, 13, 14, 140, 140, 298, 299),
+    ("Operand.lean.txt", f"{X86}/Syntax/Operand.lean", 1, 2, 15, 16, 253, 255, 260, 260),
+    ("Simd.lean.txt", f"{X86}/Syntax/Simd.lean", 1, 2, 10, 11, 492, 493, 573, 573),
+    ("VecShape.lean.txt", f"{X86}/Syntax/VecShape.lean", 1, 2, 11, 12, 22, 25, 226, 226),
+    ("Lanes.lean.txt", f"{X86}/Arith/Lanes.lean", 1, 2, 6, 8, 10, 49),
+    ("Scalar.lean.txt", f"{X86}/Arith/Scalar.lean", 1, 2, 11, 13, 39, 45, 88, 91, 103, 105, 204, 204),
+    ("Words.lean.txt", f"{X86}/Arith/Crypto/Words.lean", 1, 2, 10, 22, 48, 48),
+    ("Polynomial.lean.txt", f"{X86}/Arith/Crypto/Polynomial.lean", 1, 2, 7, 10, 12, 35),
+    ("Aes.lean.txt", f"{X86}/Arith/Crypto/Aes.lean", 1, 2, 7, 9, 11, 61),
+    ("Packed.lean.txt", f"{X86}/Arith/Packed.lean", 1, 2, 11, 13, 99, 100, 161, 161),
+]
+EXCERPTS["rattle"] += RATTLE_DEFINITIONS
 
 
 def git(clone, *args):
@@ -67,6 +117,8 @@ def git(clone, *args):
 def revision(name):
     if name == "aws-lc-verification":
         return REV
+    if name == "rattle":
+        return RATTLE_REV
     return re.search(r'^REV = "([a-f0-9]{40})"$', (ROOT / "admin/import-hacl").read_text(), re.M)[1]
 
 
@@ -76,6 +128,11 @@ def digest(data):
 
 def manifest(pin, files):
     return (pin + "\n" + "".join(f"{digest(data)}  {file}\n" for file, data in sorted(files.items()))).encode()
+
+
+def rattle_module(files):
+    body = b"\n".join(files[file] for file, *_ in RATTLE_DEFINITIONS)
+    return RATTLE_HEADER.encode() + body + b"\nend Rattle\n"
 
 
 def from_upstream(name, pin, clone):
@@ -99,7 +156,8 @@ def from_upstream(name, pin, clone):
     for file, path, *lines in EXCERPTS[name]:
         data = git(clone, "show", f"{pin}:{path}")
         if lines:
-            first, last = lines
+            ranges = list(zip(lines[::2], lines[1::2], strict=True))
+            last = lines[-1]
             source = data.splitlines(keepends=True)
             if len(source) < last:
                 raise ValueError(f"{pin}:{path} has no line {last}")
@@ -107,7 +165,7 @@ def from_upstream(name, pin, clone):
             # opens its body, so a shifted range cannot drop a clause.
             if file.endswith(".vaf") and source[last:last + 1] != [b"{\n"]:
                 raise ValueError(f"{pin}:{path}:{last + 1} does not open the procedure's body")
-            data = b"".join(source[first - 1:last])
+            data = b"".join(line for first, last in ranges for line in source[first - 1:last])
         files[file] = data
     return files
 
@@ -130,6 +188,8 @@ def main():
             dest.mkdir(parents=True, exist_ok=True)
             for file, data in {**files, pins.name: manifest(pin, files)}.items():
                 (dest / file).write_bytes(data)
+            if args.name == "rattle":
+                RATTLE_MODULE.write_bytes(rattle_module(files))
         else:
             for file, data in files.items():
                 if (dest / file).read_bytes() != data:
@@ -137,6 +197,8 @@ def main():
     files = {excerpt[0]: (dest / excerpt[0]).read_bytes() for excerpt in EXCERPTS[args.name]}
     if pins.read_bytes() != manifest(pin, files):
         raise ValueError(f"{dest} differs from SHA256SUMS at {pin}; reimport the pinned excerpts")
+    if args.name == "rattle" and RATTLE_MODULE.read_bytes() != rattle_module(files):
+        raise ValueError(f"{RATTLE_MODULE} differs from the excerpts in {dest}; reimport them")
 
 
 if __name__ == "__main__":

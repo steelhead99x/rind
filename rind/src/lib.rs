@@ -78,6 +78,16 @@ mod error;
 #[cfg(feature = "zeroize")]
 mod zeroize_on_drop;
 
+// A 32-bit RISC-V core without the M extension multiplies through
+// `__mulsi3` and `__muldi3`, loops over an operand's bits, so rind's secret
+// arithmetic would run secret-dependent code there (docs/platforms.md). Zmmul
+// cores are refused too, since stable `cfg(target_feature)` cannot see Zmmul
+// (UPSTREAM.md, "Build scripts cannot see Zmmul or ARMv4T and ARMv5TE").
+#[cfg(all(target_arch = "riscv32", not(target_feature = "m")))]
+compile_error!(
+    "rind needs a hardware multiply on 32-bit RISC-V: build for a target with the M extension, such as riscv32imc-unknown-none-elf"
+);
+
 /// Test infrastructure.
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -93,7 +103,7 @@ pub mod doc {
     pub use super::low::inline_assembly_safety;
 }
 
-/// Key agreement: X25519, X448, and ECDH on P-256, P-384, and P-521.
+/// Key agreement: X25519, and ECDH on P-256, P-384, and P-521.
 ///
 /// A shared secret is not uniformly random, so derive keys from it with a KDF
 /// such as [`hkdf`] rather than using its bytes directly.
@@ -130,7 +140,7 @@ pub mod doc {
 pub mod agreement {
     pub use crate::high::agreement::{
         Algorithm, ECDH_P256, ECDH_P384, ECDH_P521, PrivateKey, PublicKey, Scalar, SharedSecret,
-        X448, X25519,
+        X25519,
     };
 }
 
@@ -187,7 +197,7 @@ pub mod kem {
 }
 
 /// Hybrid public key encryption: [RFC 9180]'s base mode and secret export,
-/// over DHKEM with X25519, X448, P-256, P-384, and P-521, and [draft-ietf-hpke-pq]'s
+/// over DHKEM with X25519, P-256, P-384, and P-521, and [draft-ietf-hpke-pq]'s
 /// ML-KEM-512, ML-KEM-768, ML-KEM-1024, and MLKEM768-X25519 (X-Wing).
 ///
 /// A [`hpke::Sender`] encapsulates a fresh secret to a recipient's public
@@ -232,10 +242,10 @@ pub mod kem {
 pub mod hpke {
     pub use crate::high::hpke::{
         AES_128_GCM, AES_256_GCM, Aead, CHACHA20_POLY1305, DHKEM_P256_HKDF_SHA256,
-        DHKEM_P384_HKDF_SHA384, DHKEM_P521_HKDF_SHA512, DHKEM_X448_HKDF_SHA512,
-        DHKEM_X25519_HKDF_SHA256, EncapsulatedKey, Exporter, HKDF_SHA256, HKDF_SHA384, HKDF_SHA512,
-        Kdf, Kem, ML_KEM_512, ML_KEM_768, ML_KEM_1024, MLKEM768_X25519, PrivateKey,
-        PrivateKeyBytes, PublicKey, Recipient, Sender, Suite,
+        DHKEM_P384_HKDF_SHA384, DHKEM_P521_HKDF_SHA512, DHKEM_X25519_HKDF_SHA256, EncapsulatedKey,
+        Exporter, HKDF_SHA256, HKDF_SHA384, HKDF_SHA512, Kdf, Kem, ML_KEM_512, ML_KEM_768,
+        ML_KEM_1024, MLKEM768_X25519, PrivateKey, PrivateKeyBytes, PublicKey, Recipient, Sender,
+        Suite,
     };
 }
 
@@ -389,26 +399,6 @@ pub mod ecdsa {
 /// [RFC 8032]: https://www.rfc-editor.org/rfc/rfc8032.html
 pub mod ed25519 {
     pub use crate::high::signature::ed25519::{KeyPair, PublicKey, Seed, Signature};
-}
-
-/// Ed448 signatures ([RFC 8032], pure with the empty context).
-///
-/// ```
-/// # fn main() -> Result<(), rind::Error> {
-/// use rind::ed448::{KeyPair, PublicKey};
-///
-/// let key_pair = KeyPair::generate()?;
-/// let signature = key_pair.sign(b"hello");
-///
-/// let public_key = PublicKey::new(key_pair.public_key().as_ref())?;
-/// public_key.verify(b"hello", signature.as_ref())?;
-/// # Ok(())
-/// # }
-/// ```
-///
-/// [RFC 8032]: https://www.rfc-editor.org/rfc/rfc8032.html
-pub mod ed448 {
-    pub use crate::high::signature::ed448::{KeyPair, PublicKey, Seed, Signature};
 }
 
 /// ML-DSA signatures (FIPS 204): ML-DSA-44, ML-DSA-65, and ML-DSA-87, pure,
@@ -630,8 +620,10 @@ pub mod pbkdf2 {
 /// [`derive`](argon2::Secret::derive) derives a key from a salt at the memory
 /// and time [`argon2::Params`] sets, and whose
 /// [`verify`](argon2::Secret::verify) checks one derived before, as
-/// [`pbkdf2::Secret`]'s do. This example takes RFC 9106's second
-/// recommendation, 64 MiB over three passes, so it is not run as a test.
+/// [`pbkdf2::Secret`]'s do. Use [`argon2::Config`] with
+/// [`argon2::Params::new`] to set a custom cost. This example takes RFC
+/// 9106's second recommendation, 64 MiB over three passes, so it is not run
+/// as a test.
 ///
 /// ```no_run
 /// use rind::argon2;
@@ -652,7 +644,7 @@ pub mod pbkdf2 {
 /// something about the password. That is the price of its resistance to
 /// trading memory for time, which RFC 9106 accepts.
 pub mod argon2 {
-    pub use super::high::argon2::{Params, Secret};
+    pub use super::high::argon2::{Config, Params, Secret};
 }
 
 /// Authenticated encryption.

@@ -122,6 +122,22 @@ theorem high_refines (d n m : Reg) : Refines execute (.umulh d n m) := by
     ← h.gpr]
   rfl
 
+/-- UMULL is UMADDL with the zero register as its addend. -/
+theorem umull_refines (d n m : Reg) : Refines execute (.umull d n m) := by
+  apply (umull_word d n m).refines rfl
+  intro s a t h _ ok
+  simp only [exec, Option.some.injEq] at ok
+  subst t
+  refine ⟨_, ?_, h.write .x d ((s.read .w n).setWidth 64 * (s.read .w m).setWidth 64)⟩
+  have wide (x y : BitVec 32) :
+      BitVec.ofNat 64 ((0 : BitVec 64).toNat + x.toNat * y.toNat) = x.setWidth 64 * y.setWidth 64 := by
+    simp [BitVec.ofNat_mul, BitVec.ofNat_toNat]
+  rw [← wide]
+  simp only [execute, run, decode_umaddl_aarch64_instrs_integer_arithmetic_mul_widening_32_64,
+    execute_aarch64_instrs_integer_arithmetic_mul_widening_32_64, reg_nat, X_read, X_set, normal,
+    State.read, ← h.gpr]
+  rfl
+
 theorem reverse_refines (d n : Reg) : Refines execute (.rev32 d n) ∧ Refines execute (.rev d n) := by
   obtain ⟨w, x, _⟩ := arithmetic_words d n n d
   refine ⟨w.refines rfl ?_, x.refines rfl ?_⟩

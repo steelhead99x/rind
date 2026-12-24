@@ -12,6 +12,9 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ROOT / "proofs/upstream-statements"
 VALE = SOURCES / "hacl-star"
 AWS = SOURCES / "aws-lc-verification"
+RATTLE = SOURCES / "rattle"
+RATTLE_MODULE = "X86_64/RattleMatch"
+RATTLE_QUOTES = ("vpmadd52-arm.lean.txt", "runTernary.lean.txt", "aes-arm.lean.txt", "runBlocks.lean.txt")
 VALE_MODULE = "X86_64/ValeAesGcm"
 SHA_MODULES = {"x86_64": "X86_64/AwsLc", "aarch64": "Aarch64/AwsLc"}
 SHA_QUOTES = (
@@ -44,10 +47,8 @@ FIAT_OPS = {
     "p384": ("Armv7/Nist/P384/Fiat", FIELD_OPS),
     "p384_scalar": ("Armv7/Nist/P384/Fiat", (*SCALAR_OPS, "set_one")),
 }
-FIAT_P448 = ("X86_64/Curve448Fiat", "Aarch64/Curve448Fiat")
 SOLINAS_OPS = ("add", "sub", "opp", "carry", "relax", "selectznz")
 FIAT_SOLINAS = {
-    "p448": (FIAT_P448, "p448_solinas_64", "low.p448.fiat", (*SOLINAS_OPS, "from_bytes", "to_bytes")),
     "p521": (("Armv7/Nist/P521/Fiat",), "p521_32", "low.generic.limb32.fiat_p521", (*SOLINAS_OPS, "carry_mul", "carry_square")),
 }
 AEAD = [
@@ -64,7 +65,7 @@ GROUPS = {
     "fiat-crypto": [(module, f"fiat_{curve}_{op}_spec") for curve, (module, ops) in FIAT_OPS.items() for op in ops]
     + [(module, f"fiat_{curve}_{op}_spec") for curve, (modules, _, _, ops) in FIAT_SOLINAS.items() for module in modules for op in ops],
 }
-LANGUAGES = {".vaf": "vale", ".saw": "saw", ".ml": "ocaml"}
+LANGUAGES = {".vaf": "vale", ".saw": "saw", ".ml": "ocaml", ".txt": "lean"}
 
 
 def fences(text):
@@ -157,15 +158,9 @@ def comment_depths(text):
     return depth
 
 
-def aarch64_fiat():
-    """Render the same declarations for the AArch64 translation, even on a cold checkout."""
-    source = (ROOT / f"proofs/Rind/{FIAT_P448[0]}.lean").read_text()
-    return source.replace("X86_64", "Aarch64").replace("x86_64", "aarch64")
-
-
 def check_axiom(module, name, call, quotes, citation=None):
     path = ROOT / f"proofs/Rind/{module}.lean"
-    text = aarch64_fiat() if module == FIAT_P448[1] else path.read_text()
+    text = path.read_text()
     depth = comment_depths(text)
     # Only the live declaration counts: one whose `axiom` keyword is code,
     # whose docstring opens at the top level, and which is the file's only
@@ -333,6 +328,22 @@ def check_sha(symbols):
         check_axiom(SHA_MODULES[arch], f"{wrapper}_spec", f"low.{arch}.sha512.{lean} {args}", source_quotes(AWS, entries))
 
 
+def check_rattle():
+    """Rattle's two instruction arms sit in its machine monad, so the module
+    restates the function each applies per lane. It quotes both arms, and the
+    helpers they call, and applies the same functions."""
+    label = f"{RATTLE_MODULE}.lean"
+    text = (ROOT / f"proofs/Rind/{label}").read_text()
+    check_quote(label, fences(text), source_quotes(RATTLE, RATTLE_QUOTES))
+    for name, arm, lanes, args in (
+        ("vpmadd52", RATTLE_QUOTES[0], "zipLanes3 64", "old left right"),
+        ("aes", RATTLE_QUOTES[2], "zipLanes 128", "left right"),
+    ):
+        function = unique(r"fun .*$", (RATTLE / arm).read_text(), arm, re.M)[0]
+        body = re.escape(f"{lanes} ({function}) {args}")
+        unique(rf"^def {name} [^\n]* :=\n  {body}$", text, f"{label}'s {name} applying Rattle's function", re.M)
+
+
 def main():
     match sys.argv[1:]:
         case ["rust", file, output]:
@@ -340,19 +351,18 @@ def main():
             quoted = "".join(text for lang, text in fences(path.read_text()) if lang == "rust")
             check_quote(str(path), [("rust", quoted)], [("rust", sys.stdin.read())])
             Path(output).write_text(quoted)
-        case ["aarch64-fiat"]:
-            sys.stdout.write(aarch64_fiat())
         case ["check"]:
             check_fiat()
             symbols = proof_symbols()
             check_vale(symbols)
             check_sha(symbols)
+            check_rattle()
         case ["list"]:
             for group, axioms in GROUPS.items():
                 for module, name in axioms:
                     print(group, module + ".lean", name)
         case _:
-            sys.exit("usage: admin/proof-quotes check | list | aarch64-fiat | rust <model.lean> <output.rs>")
+            sys.exit("usage: admin/proof-quotes check | list | rust <model.lean> <output.rs>")
 
 
 if __name__ == "__main__":

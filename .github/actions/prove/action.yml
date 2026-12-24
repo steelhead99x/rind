@@ -1,30 +1,33 @@
 name: Prove
-description: Run an `admin/prove` check that the prove workflow caches, and on main save its key once it passes.
+description: Run an `admin/prove` check that the prove workflow caches, unless main passed it, and on main save its key once it passes.
 
 inputs:
   check:
     description: The check's `admin/prove` arguments, `lean`, `hol-light <arch>` or `cosim`, which `admin/prove key` takes too.
     required: true
   key:
-    description: The key the workflow computed for the check, empty where it computed none.
+    description: The key to look up, empty to check regardless of what main passed.
     required: true
+  restore:
+    description: Whether a check whose key main lacks reuses the verdicts under main's last one, checking only what changed since.
+    default: "false"
 
 runs:
   using: composite
   steps:
-    # On a push to main, another run may have saved a HOL Light job's key
-    # since `keys` looked; Lean and cosim look up their keys only here.
+    # Another run may have saved a HOL Light job's key since `keys` looked;
+    # Lean and cosim look up their keys only here.
     - name: Look up
       id: cache
-      if: github.ref == 'refs/heads/main' && github.event_name == 'push' && inputs.key != ''
+      if: inputs.key != ''
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .tmp/prove/keys
         key: ${{ inputs.key }}
         lookup-only: true
 
-    # Start cold even on a reused runner. Only main pushes restore prior
-    # module verdicts. A successful full run seeds the next push.
+    # Start cold even on a reused runner. Only `restore` brings prior module
+    # verdicts back.
     - name: Clear local Lean verdicts
       if: inputs.check == 'lean' && steps.cache.outputs.cache-hit != 'true'
       shell: bash
@@ -32,7 +35,7 @@ runs:
 
     - name: Prefix
       id: prefix
-      if: steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' && (startsWith(inputs.check, 'hol-light ') || inputs.check == 'lean')
+      if: inputs.restore == 'true' && steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' && (startsWith(inputs.check, 'hol-light ') || inputs.check == 'lean')
       shell: bash
       env:
         CHECK: ${{ inputs.check }}
@@ -59,6 +62,10 @@ runs:
         if [[ $CHECK == lean ]]; then
           nix shell --inputs-from . nixpkgs#time --command time -v nix develop .#prove --command admin/prove --verdict-dir .tmp/prove/keys/lean.d lean
         else
+          # A hosted runner has four CPUs. A self-hosted slot sets its own count.
+          if [[ $RUNNER_ENVIRONMENT != self-hosted ]]; then
+            export RIND_PROVE_HOL_JOBS=4
+          fi
           nix develop .#hol-light --command admin/prove $FAST $CHECK
         fi
         key=$(<".tmp/prove/keys/${CHECK// /-}")

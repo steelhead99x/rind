@@ -7,6 +7,7 @@ public import Rind.X86_64.Kraken.Gpr
 public import Rind.X86_64.Kraken.Adx
 public import Rind.X86_64.Kraken.Evex
 public import Rind.X86_64.Kraken.Multiply
+public import Rind.X86_64.Kraken.Scalar
 public import Rind.X86_64.Kraken.Shift
 public import Rind.X86_64.Kraken.Read
 
@@ -21,9 +22,8 @@ def scale (n : Nat) : Option { w : Width // w.bytes = n } :=
   | 8 => some ⟨.W64, rfl⟩
   | _ => none
 
-/-- Only return a Kraken instruction together with the proof about that
-exact AST. No instruction outside the proved subset gets a witness. -/
-def registers : (i : Instr) → Option { j : _root_.Instr // RindRefines i j }
+/-- The general-purpose and legacy SSE register forms. -/
+def legacyRegisters : (i : Instr) → Option { j : _root_.Instr // RindRefines i j }
   | .vg (.alu op d (.reg r)) => some ⟨_, (aluInput true op d (.reg r)).lift⟩
   | .vg (.alu32 op d (.reg r)) => some ⟨_, (aluInput false op d (.reg r)).lift⟩
   | .vg (.alu op d (.imm v)) => some ⟨_, (aluInput true op d (.imm v)).lift⟩
@@ -87,6 +87,22 @@ def registers : (i : Instr) → Option { j : _root_.Instr // RindRefines i j }
   | .vg (.xop (.bin .sha256msg2 d r)) => some ⟨_, (sha256msg2 d r).lift⟩
   | .vg (.xop (.sha256rnds2 d r)) => some ⟨_, (sha256rnds2 d r).lift⟩
   | .vg (.xop (.bin .movdqa d r)) => some ⟨_, (movdqa d r).lift⟩
+  | .vg (.shld d r n) => some ⟨_, (shld d r n).lift⟩
+  | .inc d => some ⟨_, inc d⟩
+  | .dec d => some ⟨_, dec d⟩
+  | .dec32 d => some ⟨_, dec32 d⟩
+  | .rol d n => some ⟨_, rol d n⟩
+  | .rol32 d n => some ⟨_, rol32 d n⟩
+  | .sar d n => some ⟨_, sar d n⟩
+  | .shrd32Self d n => some ⟨_, shrd32Self d n⟩
+  | .lea32 d m => (scale m.scale).map fun w => ⟨_, lea32 d m w.val w.property⟩
+  | .imul32 d r => some ⟨_, imul32 d r⟩
+  | .shift0 op d => some ⟨_, shift0 op d⟩
+  | .vg (.shiftCl op d) => some ⟨_, (shiftClRefines op d).lift⟩
+  | _ => none
+
+/-- The VEX and EVEX register forms. -/
+def avxRegisters : (i : Instr) → Option { j : _root_.Instr // RindRefines i j }
   | .vg (.vop .vzeroupper) => some ⟨_, vzeroupper.lift⟩
   | .vg (.vop (.vbin .vpaddd _ _ _ _)) => some ⟨_, (VexBin.encoded (fun _ _ => ⟨_, .addD⟩) paddd_comm).lift⟩
   | .vg (.vop (.vbin .vpaddq _ _ _ _)) => some ⟨_, (VexBin.encoded (fun _ _ => ⟨_, .addQ⟩) paddq_comm).lift⟩
@@ -117,14 +133,14 @@ def registers : (i : Instr) → Option { j : _root_.Instr // RindRefines i j }
   | .vg (.e5op (.vmovdqa64 d r)) => some ⟨_, (vmovdqa64Z d r).lift⟩
   | .vg (.zop (.vmovdqa64 d r)) => some ⟨_, (zmovdqa64 d r).lift⟩
   | .vg (.e5op (.vinserti64x4 d a b n)) => some ⟨_, (vinserti64x4 d a b n).lift⟩
-  | .vg (.zop (.zbin .vpaddd d a b)) => some ⟨_, (@ZBin.addD d a b).refines.lift⟩
-  | .vg (.zop (.zbin .vpaddq d a b)) => some ⟨_, (@ZBin.addQ d a b).refines.lift⟩
-  | .vg (.zop (.zbin .vpaddw d a b)) => some ⟨_, (@ZBin.addW d a b).refines.lift⟩
-  | .vg (.zop (.zbin .vpshufb d a b)) => some ⟨_, (@ZBin.bytes d a b).refines.lift⟩
-  | .vg (.zop (.zbin .vpunpckldq d a b)) => some ⟨_, (@ZBin.lowD d a b).refines.lift⟩
-  | .vg (.zop (.zbin .vpunpckhdq d a b)) => some ⟨_, (@ZBin.highD d a b).refines.lift⟩
-  | .vg (.zop (.zbin .vpunpcklqdq d a b)) => some ⟨_, (@ZBin.lowQ d a b).refines.lift⟩
-  | .vg (.zop (.zbin .vpunpckhqdq d a b)) => some ⟨_, (@ZBin.highQ d a b).refines.lift⟩
+  | .vg (.zop (.zbin .vpaddd d a b)) => some ⟨_, (@ZBin.addD (.lo d) (.lo a) (.lo b)).zop.lift⟩
+  | .vg (.zop (.zbin .vpaddq d a b)) => some ⟨_, (@ZBin.addQ (.lo d) (.lo a) (.lo b)).zop.lift⟩
+  | .vg (.zop (.zbin .vpaddw d a b)) => some ⟨_, (@ZBin.addW (.lo d) (.lo a) (.lo b)).zop.lift⟩
+  | .vg (.zop (.zbin .vpshufb d a b)) => some ⟨_, (@ZBin.bytes (.lo d) (.lo a) (.lo b)).zop.lift⟩
+  | .vg (.zop (.zbin .vpunpckldq d a b)) => some ⟨_, (@ZBin.lowD (.lo d) (.lo a) (.lo b)).zop.lift⟩
+  | .vg (.zop (.zbin .vpunpckhdq d a b)) => some ⟨_, (@ZBin.highD (.lo d) (.lo a) (.lo b)).zop.lift⟩
+  | .vg (.zop (.zbin .vpunpcklqdq d a b)) => some ⟨_, (@ZBin.lowQ (.lo d) (.lo a) (.lo b)).zop.lift⟩
+  | .vg (.zop (.zbin .vpunpckhqdq d a b)) => some ⟨_, (@ZBin.highQ (.lo d) (.lo a) (.lo b)).zop.lift⟩
   | .vg (.zop (.vshift .vpsllq d r n)) => some ⟨_, (ZShift.left.refines d r n).lift⟩
   | .vg (.zop (.vshift .vpsrlq d r n)) => some ⟨_, (ZShift.right.refines d r n).lift⟩
   | .vg (.zop (.vprorq d r n)) => some ⟨_, (zprorq d r n).lift⟩
@@ -133,16 +149,34 @@ def registers : (i : Instr) → Option { j : _root_.Instr // RindRefines i j }
   | .vg (.eop (.shift .vpsllq d r n)) => some ⟨_, (EShift.left.refines d r n).lift⟩
   | .vg (.eop (.shift .vpsrlq d r n)) => some ⟨_, (EShift.right.refines d r n).lift⟩
   | .vg (.eop (.vprorq d r n)) => some ⟨_, (eprorq d r n).lift⟩
-  | .vg (.e5op (.bin .vpaddq d a b)) => some ⟨_, (@E5Bin.addQ d a b).refines.lift⟩
-  | .vg (.e5op (.bin .vpshufb d a b)) => some ⟨_, (@E5Bin.bytes d a b).refines.lift⟩
+  | .vg (.e5op (.bin .vpaddq d a b)) => some ⟨_, (ZBin.e5op (op' := .vpaddq) rfl (@ZBin.addQ d a b)).lift⟩
+  | .vg (.e5op (.bin .vpshufb d a b)) => some ⟨_, (ZBin.e5op (op' := .vpshufb) rfl (@ZBin.bytes d a b)).lift⟩
   | .vg (.e5op (.shift .vpsllq d r n)) => some ⟨_, (ZShift.left.e5refines d r n).lift⟩
   | .vg (.e5op (.shift .vpsrlq d r n)) => some ⟨_, (ZShift.right.e5refines d r n).lift⟩
   | .vg (.e5op (.vprorq d r n)) => some ⟨_, (e5prorq d r n).lift⟩
   | .vg (.zop (.vpternlogd d a b n)) => some ⟨_, (zpternlogd d a b n).lift⟩
   | .vg (.vop (.vmovdqa l d r)) => some ⟨_, (vmovdqa l d r).lift⟩
+  | .vg (.zop (.zbinH .vpaddd d a b)) =>
+    some ⟨_, (ZBin.zopH (op' := .vpaddd) rfl (@ZBin.addD (.lo d) (.lo a) (.hi b))).lift⟩
+  | .zv (.bin .vpaddd d a b) => some ⟨_, (@ZBin.addD d a b).zv⟩
+  | .zv (.bin .vpaddq d a b) => some ⟨_, (@ZBin.addQ d a b).zv⟩
+  | .zv (.bin .vpaddw d a b) => some ⟨_, (@ZBin.addW d a b).zv⟩
+  | .zv (.bin .vpshufb d a b) => some ⟨_, (@ZBin.bytes d a b).zv⟩
+  | .zv (.bin .vpunpckldq d a b) => some ⟨_, (@ZBin.lowD d a b).zv⟩
+  | .zv (.bin .vpunpckhdq d a b) => some ⟨_, (@ZBin.highD d a b).zv⟩
+  | .zv (.bin .vpunpcklqdq d a b) => some ⟨_, (@ZBin.lowQ d a b).zv⟩
+  | .zv (.bin .vpunpckhqdq d a b) => some ⟨_, (@ZBin.highQ d a b).zv⟩
+  | .zv (.vpternlogd d a b n) => some ⟨_, zvpternlogd d a b n⟩
+  | .vg (.vop (.vperm2i128 d a b n)) => some ⟨_, (vperm2i128 d a b n).lift⟩
+  | .vmovqR d r => some ⟨_, vmovqR d r⟩
   | .vmovdqu d r => some ⟨_, vmovdqu d r⟩
   | .vmovd d r => some ⟨_, vmovd d r⟩
   | _ => none
+
+/-- Only return a Kraken instruction together with the proof about that
+exact AST. No instruction outside the proved subset gets a witness. -/
+def registers (i : Instr) : Option { j : _root_.Instr // RindRefines i j } :=
+  (legacyRegisters i).or (avxRegisters i)
 
 inductive MemoryForm (m : MemOp) (a : AddrExpr) (i : VG.X86_64.Instr) (j : _root_.Instr) : Prop
   | move (form : Move m a i j)
@@ -208,6 +242,14 @@ def translate (i : Instr) : Option { j // Witness i j } :=
     | .vg (.cmov c d (.mem m)) => memory m fun _ => ⟨_, .read (.cmov c d)⟩
     | .vg (.vmovqLoad d m) => memory m fun _ => ⟨_, .read (.vmovq d)⟩
     | .vload .vmovq d m => isaMemory m fun _ => ⟨_, .vload (.vmovq d)⟩
+    | .mulMem m => isaMemory m fun _ => ⟨_, .vload .mul⟩
+    | .imulMem d m => isaMemory m fun _ => ⟨_, .vload (.imul d)⟩
+    | .cmpByteZero m => isaMemory m fun _ => ⟨_, .vload .cmpZero⟩
+    | .sub8Mem d m => isaMemory m fun _ => ⟨_, .vload (.sub8 d)⟩
+    | .mulxD32 hi lo m => isaMemory m fun _ => ⟨_, .vload (.mulxD32 hi lo)⟩
+    | .vmovdquLoadD32 d m => isaMemory m fun _ => ⟨_, .vload (.vmovdquD32 d)⟩
+    | .storeImm m v => isaMemory m fun _ => ⟨_, .move (.imm v)⟩
+    | .vstoreQ false m r => isaMemory m fun _ => ⟨_, .move (.vmovqStore r)⟩
     | .vg (.mov d (.mem m)) => memory m fun _ => ⟨_, .move (.load d)⟩
     | .vg (.mov32 d (.mem m)) => memory m fun _ => ⟨_, .move (.load32 d)⟩
     | .vg (.movzx8 d m) => memory m fun _ => ⟨_, .move (.load8 d)⟩
@@ -236,6 +278,7 @@ def translate (i : Instr) : Option { j // Witness i j } :=
     | .xload .pxor d (.op m) => isaMemory m fun _ => ⟨_, .packed (.xor d)⟩
     | .xload .por d (.op m) => isaMemory m fun _ => ⟨_, .packed (.or d)⟩
     | .xload .pand d (.op m) => isaMemory m fun _ => ⟨_, .packed (.and d)⟩
+    | .xload .pandn d (.op m) => isaMemory m fun _ => ⟨_, .packed (.andn d)⟩
     | .xload .pshufb d (.op m) => isaMemory m fun _ => ⟨_, .packed (.shuffle d)⟩
     | .vg (.vbinLoad .vpaddd l d r m) => isaMemory m fun _ => ⟨_, .packed (.vadd l d r)⟩
     | .vg (.vbinLoad .vpaddq l d r m) => isaMemory m fun _ => ⟨_, .packed (.vaddQ l d r)⟩
@@ -248,6 +291,8 @@ def translate (i : Instr) : Option { j // Witness i j } :=
     | .movdqaStore m r => extension m fun _ => ⟨_, .store r⟩
     | .vmovdqaLoad l d (.op m) => extension m fun _ => ⟨_, .loadV l d⟩
     | .vmovdqaStore l m r => extension m fun _ => ⟨_, .storeV l r⟩
+    | .ps (.movdquLoad d m) => isaMemory m fun _ => ⟨_, .move (.movupsLoad d)⟩
+    | .ps (.movdquStore m r) => isaMemory m fun _ => ⟨_, .move (.movupsStore r)⟩
     | .vmovdStore m r => isaMemory m fun _ => ⟨_, .move (.vmovdStore r)⟩
     | _ => none
 

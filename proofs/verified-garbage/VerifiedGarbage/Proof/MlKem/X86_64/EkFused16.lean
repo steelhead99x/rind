@@ -31,10 +31,8 @@ meta import VerifiedGarbage.Proof.Sha3.Stream
 meta import VerifiedGarbage.Spec.MlKem
 meta import VerifiedGarbage.Proof.Framework.GetElem
 meta import VerifiedGarbage.Proof.Framework.PlainSimp
-import VerifiedGarbage.Proof.Framework.X86_64.InlineCalls
 public import VerifiedGarbage.Impl.MlKem.X86_64.Encaps
 meta import VerifiedGarbage.Proof.MlKem.X86_64.Kg16
-meta import VerifiedGarbage.Proof.Framework.X86_64.InlineCalls
 meta import VerifiedGarbage.Impl.MlKem.X86_64.Encaps
 
 /-! ### `MlKem.X86_64.EkFrag16`, which this module and modules that import it used -/

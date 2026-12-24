@@ -73,7 +73,7 @@ _AVX512 += ["AVX512_ML_KEM", "AVX512_RSA"]
 # Arrow, Lunar, Panther, and Nova Lake, which skip it, and for no other model.
 MODELS = [
     # Prescott, a Pentium 4, lacks SSSE3, so it runs every slowest path:
-    # aws-lc's SSE2 AES and integer GHASH, SHA-1, and SHA-256, HACL*'s ChaCha20
+    # rind's bitsliced AES, aws-lc's integer GHASH, SHA-1, and SHA-256, HACL*'s ChaCha20
     # rounds, the portable ML-KEM arithmetic, s2n-bignum's `_alt` routines,
     # and aws-lc's Montgomery multiplication.
     ("Prescott", "p4p", ["MCDT"]),

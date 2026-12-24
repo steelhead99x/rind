@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests admin/ct-vartime's MXCSR control-flow scan on synthetic x86 code,
-and its 26-bit Poly1305 proofs on synthetic ARMv5TE and RISC-V code.
+its 26-bit Poly1305 proofs on synthetic ARMv5TE and RISC-V code, and its
+secret-branch proof on synthetic Thumb-1 code.
 
 Usage: admin/ct-vartime-test
 """
@@ -233,16 +234,36 @@ class Mul16(unittest.TestCase):
         assert branches(spill + "sb zero, 8(sp)\nlbu a2, 11(sp)\nbnez a2, 0x14") == ["bnez a2, 0x14"]
         assert branches(spill + "sw zero, 8(sp)\nlbu a2, 11(sp)\nbnez a2, 0x14") == []
         # A store through a pointer the frame's address cannot reach leaves
-        # each slot as it was. Through one computed from `sp`, or any once
-        # that address is in memory, a secret makes every slot secret.
+        # each slot as it was. Through one to a frame object, or any once
+        # that address is in memory, a secret makes each slot from the
+        # object's start up secret, and none below it.
         public_slot = "sw a2, 8(sp)\n" + load
         assert branches(public_slot + "sw a1, 4(a0)\nlw a3, 8(sp)\nbnez a3, 0x14") == []
-        assert branches(
-            "addi a4, sp, 12\n" + public_slot + "sw a1, 0(a4)\nlw a3, 8(sp)\nbnez a3, 0x18"
-        ) == ["bnez a3, 0x18"]
-        assert branches(
-            "addi a4, sp, 12\nsw a4, 0(a5)\n" + public_slot + "sw a1, 4(a0)\nlw a3, 8(sp)\nbnez a3, 0x1c"
-        ) == ["bnez a3, 0x1c"]
+        for at, found in ((4, ["bnez a3, 0x18"]), (8, ["bnez a3, 0x18"]), (12, [])):
+            assert branches(
+                "addi a4, sp, {}\n".format(at) + public_slot + "sw a1, 0(a4)\nlw a3, 8(sp)\nbnez a3, 0x18"
+            ) == found, at
+        for at, found in ((4, ["bnez a3, 0x1c"]), (12, [])):
+            assert branches(
+                "addi a4, sp, {}\nsw a4, 0(a5)\n".format(at) + public_slot
+                + "sw a1, 4(a0)\nlw a3, 8(sp)\nbnez a3, 0x1c"
+            ) == found, at
+        # A step down, by an index, a constant, or the store's own offset,
+        # may land anywhere from the lowest object the function takes the
+        # address of, and one from `sp` itself anywhere at all.
+        for objects, step, store, found in (
+            ("addi a4, sp, 12", "add a4, a4, a2", "0(a4)", False),
+            ("addi a5, sp, 4\naddi a4, sp, 12", "add a4, a4, a2", "0(a4)", True),
+            ("addi a5, sp, 4\naddi a4, sp, 12", "addi a4, a4, -8", "0(a4)", True),
+            ("addi a5, sp, 4\naddi a4, sp, 12", "addi a4, a4, 8", "0(a4)", False),
+            ("addi a5, sp, 4\naddi a4, sp, 12", "mv a4, a4", "-4(a4)", True),
+            ("addi a5, sp, 4\naddi a4, sp, 12", "sw a4, 0(a6)", "0(a7)", True),
+            ("addi a5, sp, 12", "add a4, sp, a2", "0(a4)", True),
+            ("addi a5, sp, 12\nadd a4, sp, a2", "addi a4, a4, -4", "0(a4)", True),
+        ):
+            text = "\n".join(("sw a2, 8(sp)", objects, step, "lw a1, 0(a0)", "sw a1, " + store, "lw a3, 8(sp)"))
+            branch = "bnez a3, {:#x}".format(4 * (text.count("\n") + 2))
+            assert branches(text + "\n" + branch) == [branch] * found, (objects, step, store)
         # A call returns secrets in the registers it may write, keeps the
         # callee-saved ones, and writes secrets to every slot when it may
         # reach the frame, as `memcpy` into a stack buffer does.
@@ -265,6 +286,289 @@ class Mul16(unittest.TestCase):
         ):
             with self.assertRaisesRegex(cv.Unproven, "^" + re.escape(why) + "$"):
                 branches(text)
+
+    def test_thumb1_secret_branch_proof(self):
+        """The same proof of Thumb-1 code, through the flags, the carry, a
+        `push`, and stack slots however far `sp` has moved."""
+        def branches(text, entry_secret=False):
+            # Thumb-1's instructions are two bytes, but for `bl`.
+            insns = [(off // 2, m, ops) for off, m, ops in fixture_insns(text + "\nbx lr")]
+            return cv.thumb1_secret_branches(insns, entry_secret)
+
+        load = "ldr r1, [r0]\n"
+        assert branches(load + "lsls r2, r1, #0x1f\nbeq 0x6") == ["beq 0x6"]
+        assert branches(load + "cmp r1, #0x0\nbne 0x6 <f+0x6> @ imm = #0x0") == ["bne 0x6 <f+0x6> @ imm = #0x0"]
+        assert branches(load + "movs r2, #0x1\ntst r2, r1\nbeq 0x8") == ["beq 0x8"]
+        # The carry of an add of two secrets, which `movs` leaves alone and
+        # `adcs` adds to a public value.
+        carry = "ldr r2, [r0, #0x4]\nadds r1, r1, r2\n"
+        assert branches(load + carry + "movs r3, #0x0\nbhs 0xa") == ["bhs 0xa"]
+        assert branches(load + carry + "movs r3, #0x0\nbeq 0xa") == []
+        assert branches(load + carry + "movs r3, #0x0\nadcs r3, r3\ncmp r3, #0x0\nbne 0xe") == ["bne 0xe"]
+        assert branches(load + carry + "cmp r3, #0x0\nbhs 0xa") == []
+        # A rotated loop's body, which only the backward branch after it
+        # reaches, is read.
+        assert branches("b 0x6\nldr r1, [r0]\ncmp r1, #0x0\nbne 0x2") == ["bne 0x2"]
+        # Arguments, constants, and a literal are public, unless handed secrets.
+        assert branches("subs r2, r2, #0x1\nbne 0x0") == []
+        assert branches("ldr r3, [pc, #0x8] @ 0x10 <f+0x10>\ncmp r3, r2\nbhi 0x6") == []
+        assert branches("subs r2, r2, #0x1\nbne 0x0", entry_secret=True) == ["bne 0x0"]
+        assert branches("ldr r3, [sp]\ncmp r3, #0x0\nbne 0x6", entry_secret=True) == ["bne 0x6"]
+        # A slot is the same one before and after `sp` moves, and a `push`
+        # writes it.
+        spill = "push {r4, lr}\nsub sp, #0x8\n" + load + "str r1, [sp, #0x4]\n"
+        close = "\nadd sp, #0x8\npop {r4, pc}"
+        assert branches(spill + "ldr r2, [sp, #0x4]\ncmp r2, #0x0\nbne 0xe" + close) == ["bne 0xe"]
+        assert branches(spill + "str r3, [sp, #0x4]\nldr r2, [sp, #0x4]\ncmp r2, #0x0\nbne 0x10" + close) == []
+        assert branches(load + "push {r1, r2}\nldr r3, [sp]\ncmp r3, #0x0\nbne 0xa\nadd sp, #0x8") == ["bne 0xa"]
+        assert branches(load + "push {r1, r2}\nldr r3, [sp, #0x4]\ncmp r3, #0x0\nbne 0xa\nadd sp, #0x8") == []
+        # Through an address a known distance from `sp`, a store writes the
+        # one slot it names.
+        for at, found in (("", ["bne 0x12"]), (", #0x4", [])):
+            assert branches(
+                "push {r4, lr}\nsub sp, #0x8\nstr r3, [sp]\n" + load + "mov r4, sp\nstr r1, [r4" + at
+                + "]\nldr r2, [sp]\ncmp r2, #0x0\nbne 0x12\nadd sp, #0x8\npop {r4, pc}"
+            ) == found
+        # A register offset's load, and a call's result, are secret.
+        assert branches("ldr r1, [r0, r2]\ncmp r1, #0x0\nbne 0x6") == ["bne 0x6"]
+        assert branches("bl 0x0\ncmp r0, #0x0\nbne 0x6") == ["bne 0x6"]
+        assert branches("push {r4, lr}\nmov r4, r2\nbl 0x4\ncmp r4, #0x0\nbne 0xa\npop {r4, pc}") == []
+        # A literal pool no path reaches is not read as code.
+        assert branches("b 0x6\nff ff ff 03 .word 0x03ffffff\nmov r8, r8\nnop") == []
+        for text, why in (
+            ("mrs r0, apsr", "holds `mrs r0, apsr`, which the branch proof does not model"),
+            # By what no path here made a constant, or an address of the frame.
+            ("add sp, r4", "holds `add sp, r4`, which the branch proof does not model"),
+            ("mov sp, r4", "holds `mov sp, r4`, which the branch proof does not model"),
+            ("ldr r4, [r0]\nadd sp, r4", "holds `add sp, r4`, which the branch proof does not model"),
+            ("mov pc, r0", "holds `mov pc, r0`, which the branch proof does not model"),
+            ("cmp r0, #0x0\nbne 0x100", "jumps out of the function at `beq t5, zero, 0x4000`"),
+            ("cmp r0, #0x0\nbne 0x6\npush {r4}\nnop", "reaches `nop` at two depths of the stack"),
+        ):
+            with self.assertRaisesRegex(cv.Unproven, "^" + re.escape(why) + "$"):
+                branches(text)
+
+    def test_thumb1_frames(self):
+        """LLVM's larger Thumb-1 functions: a frame opened from a literal pool
+        or rounded down to an alignment, and closed from `r7`; a long jump,
+        which `bl` spells; and data after a call that does not return."""
+        def branches(text, entry_secret=False):
+            return cv.thumb1_secret_branches(fixture_insns(text), entry_secret)
+
+        def frame(body, open_="ldr r6, [pc, #0x10] @ 0x40 <f+0x40>\n0x6: add sp, r6"):
+            """`body` at 0xe, in a frame 0x400 deep."""
+            return """
+                0x0: push {r4, r6, r7, lr}
+                0x2: add r7, sp, #0x8
+                0x4: """ + open_ + """
+                0xe: ldr r1, [r0]
+                """ + body + """
+                0x30: subs r6, r7, #0x7
+                0x32: subs r6, #0x1
+                0x34: mov sp, r6
+                0x36: pop {r4, r6, r7, pc}
+                0x40: 00 fc ff ff .word 0xfffffc00
+            """
+        aligned = "ldr r6, [pc, #0x10] @ 0x40 <f+0x40>\n0x6: add sp, r6\n" \
+            "0x8: mov r4, sp\n0xa: lsrs r4, r4, #0x4\n0xc: lsls r4, r4, #0x4\n0xd: mov sp, r4"
+        test = "\n0x14: ldr r2, [sp, #0x20]\n0x16: cmp r2, #0x0\n0x18: bne 0x30"
+        for opened in (frame, lambda body: frame(body, aligned)):
+            assert branches(opened("0x10: str r1, [sp, #0x20]" + test)) == ["bne 0x30"]
+            assert branches(opened("0x10: str r1, [sp, #0x24]" + test)) == []
+            # Through an address the function makes, from the object up.
+            assert branches(opened("0x10: add r3, sp, #0x20\n0x12: str r1, [r3]" + test)) == ["bne 0x30"]
+            assert branches(opened("0x10: add r3, sp, #0x24\n0x12: str r1, [r3, r2]" + test)) == []
+            assert branches(opened("0x10: add r3, sp, #0x10\n0x12: str r1, [r3, r2]" + test)) == ["bne 0x30"]
+        # A stack argument, by `r7` and by `sp`, is the same slot, and is out
+        # of reach of what a frame object's address writes.
+        argument = "\n0x14: ldr r2, [r7, #0x8]\n0x16: cmp r2, #0x0\n0x18: bne 0x30"
+        assert branches(frame("0x10: mov r3, r3" + argument)) == []
+        assert branches(frame("0x10: mov r3, r3" + argument), entry_secret=True) == ["bne 0x30"]
+        assert branches(frame("0x10: add r3, sp, #0x20\n0x12: str r1, [r3, r2]" + argument)) == []
+        assert branches("""
+            0x0: push {r7, lr}
+            0x2: add r7, sp, #0x0
+            0x4: ldr r1, [r0]
+            0x6: str r1, [sp, #0x8]
+            0x8: ldr r2, [r7, #0x8]
+            0xa: cmp r2, #0x0
+            0xc: bne 0xe
+            0xe: pop {r7, pc}
+        """) == ["bne 0xe"]
+        # What a branch's target knows of a register is only what every path
+        # to it does, which the proof takes to be nothing.
+        with self.assertRaisesRegex(cv.Unproven, "^holds `add sp, r6`"):
+            branches("0x0: movs r6, #0x8\n0x2: cmp r2, #0x0\n0x4: bne 0x6\n0x6: add sp, r6\n0x8: bx lr")
+        # `bl` to another offset jumps: what follows it is not run after it.
+        # To the function's start it recurses, and to itself, as a call reads
+        # before linking, it calls.
+        jump = "0x0: ldr r1, [r0]\n0x2: movs r2, #0x0\n0x4: bl {}\n0x8: movs r1, #0x0\n0xa: cmp r1, #0x0\n0xc: bne 0xe\n0xe: bx lr"
+        assert branches(jump.format("0xa")) == ["bne 0xe"]
+        assert branches(jump.format("0x4")) == []
+        assert branches(jump.format("0x0")) == []
+        # A call with data after it, past any padding, does not return.
+        assert branches("""
+            0x0: cmp r2, #0x0
+            0x2: bne 0x10
+            0x4: bl 0x4
+            0x8: mov r8, r8
+            0xa: ff ff ff 03 .word 0x03ffffff
+            0x10: bx lr
+        """) == []
+        with self.assertRaisesRegex(cv.Unproven, "^holds `ff ff ff ff .word 0xffffffff`"):
+            branches("0x0: movs r0, #0x0\n0x2: ff ff ff ff .word 0xffffffff")
+        # An address from `pc` is public, and what it loads is not.
+        assert branches("0x0: add r1, pc\n0x2: cmp r1, #0x0\n0x4: bne 0x6\n0x6: bx lr") == []
+        assert branches("0x0: adr r1, #0x4\n0x2: ldr r1, [r1]\n0x4: cmp r1, #0x0\n0x6: bne 0x8\n0x8: bx lr") == ["bne 0x8"]
+
+    def test_kernels(self):
+        """The `+kernels` row fails on a kernel's branch on any argument or
+        loaded value unless `admin/ct-vartime.toml` lists exactly it."""
+        # Loops over `r1` words, and may test a loaded one or `r3`.
+        loop = """
+            0x0: push {r4, lr}
+            0x2: ldr r4, [r0]
+            0x4: cmp r1, #0x0
+            0x6: beq 0x12
+            0x8: subs r1, r1, #0x1
+            0xa: cmp %s, #0x0
+            0xc: beq 0x4
+            0xe: ldr r3, [sp, #0x8]
+            0x10: b 0x4
+            0x12: pop {r4, pc}
+        """
+        assert cv.branches_on(fixture_insns(loop % "r1")) == "r1"
+        assert cv.branches_on(fixture_insns(loop % "r3")) == "r1, r3, [sp, #0]"
+        assert cv.branches_on(fixture_insns(loop % "r4")) == "r1, 1 loaded"
+        assert cv.branches_on(fixture_insns("0x0: ldr r0, [r0]\n0x2: bx lr")) == ""
+        clean = "ldr r1, [r0]\nbx lr"
+        kernel = "rind::low::generic::bignum::bignum_ctz"
+        planted = "0x0: ldr r2, [r0]\n0x2: lsls r2, r2, #0x1f\n0x4: beq 0x6\n0x6: bx lr"
+
+        def check(body, listed, bodies=None):
+            names = [name + "f" if name.endswith("::") else name for name in cv.KERNELS]
+            names = [name + "P>>::decaps_rind" if name.endswith("<") else name for name in names]
+            bodies = {**dict.fromkeys(names, clean), cv.SECRET_BRANCH: planted, kernel: body, **(bodies or {})}
+            o = object.__new__(cv.Objects)
+            o.names = {}
+            nodes = {name: ("a.o", ".text." + name) for name in bodies if bodies[name]}
+            o.labels = {node: [(0, name)] for name, node in nodes.items()}
+            o.insns = {node: fixture_insns(bodies[name]) for name, node in nodes.items()}
+            lines, failed = cv.check_kernels(o, set(nodes.values()), listed)
+            return "\n".join(lines), failed
+
+        report, failed = check(clean, {})
+        assert not failed and "ok   9 kernels: 9 branch on no argument or loaded value, 0 on" in report, report
+        report, failed = check(loop % "r1", {kernel: "r1"})
+        assert not failed and "8 branch on no argument or loaded value, 1 on" in report, report
+        report, failed = check(loop % "r1", {})
+        assert failed and "FAIL {}: branches on r1".format(kernel) in report, report
+        # A branch on a loaded value, beside those listed.
+        report, failed = check(loop % "r4", {kernel: "r1"})
+        assert failed and "branches on r1, 1 loaded, but listed as branching on r1" in report, report
+        # An entry for what no longer branches, or is not there.
+        report, failed = check(clean, {kernel: "r1"})
+        assert failed and "branches on nothing, but listed as branching on r1" in report, report
+        report, failed = check(clean, {"rind::low::gone": "r1"})
+        assert failed and "rind::low::gone: listed as branching, but not found" in report, report
+        # What the proof cannot read, a group of kernels gone, or no planted
+        # branch found.
+        report, failed = check("mov pc, r0", {})
+        assert failed and "holds `mov pc, r0`" in report, report
+        report, failed = check(clean, {}, {"curve25519_dalek::f": ""})
+        assert failed and "FAIL curve25519_dalek::: no function to read for branches" in report, report
+        report, failed = check(clean, {}, {cv.SECRET_BRANCH: clean})
+        assert failed and "planted secret branch was not found" in report, report
+
+    def test_listed_entry(self):
+        """A name in `admin/ct-vartime.toml` lists itself, and one ending in
+        `*` every function its rest begins, the longest such winning."""
+        listed = {"f": "div", "g::<*": "div x2", "g::<h>::{closure#*": "div"}
+        assert cv.listed_entry(listed, "f") == "f"
+        assert cv.listed_entry(listed, "f::{closure#0}") is None
+        assert cv.listed_entry(listed, "g::<i>::{closure#4}") == "g::<*"
+        assert cv.listed_entry(listed, "g::<h>::{closure#5}") == "g::<h>::{closure#*"
+        assert cv.listed_entry(listed, "g") is None
+
+    def test_routines(self):
+        """`thumbv6m`'s row reads each compiler routine rind calls: a multiply
+        routine that branches fails, as does finding none to read; a shift
+        that branches on the value it shifts, not its count, fails; a
+        routine with no rule fails; and the proof must reject `__clzsi2`'s
+        branch on its operand. The shift and `__clzsi2` are compiler-builtins'
+        own, as `llvm-objdump` prints them."""
+        llsl = """
+            0: push {r4, r5, r7, lr}
+            2: add r7, sp, #0x8
+            4: lsls r3, r2, #0x1a
+            6: bmi 0x22 <__aeabi_llsl+0x22> @ imm = #0x18
+            8: cmp r2, #0x0
+            a: beq 0x20 <__aeabi_llsl+0x20> @ imm = #0x12
+            c: movs r3, #0x1f
+            e: rsbs r4, r2, #0
+            10: ands r2, r3
+            12: mov r5, r1
+            14: lsls r5, r2
+            16: ands r4, r3
+            18: mov r1, r0
+            1a: lsrs r1, r4
+            1c: orrs r1, r5
+            1e: lsls r0, r2
+            20: pop {r4, r5, r7, pc}
+            22: movs r1, #0x1f
+            24: ands r2, r1
+            26: mov r1, r0
+            28: lsls r1, r2
+            2a: movs r0, #0x0
+            2c: pop {r4, r5, r7, pc}
+        """
+        clz = """
+            0: push {r7, lr}
+            2: add r7, sp, #0x0
+            4: movs r2, #0x10
+            6: movs r1, #0x20
+            8: lsrs r3, r0, #0x10
+            a: cmp r3, #0x0
+            c: beq 0x10 <__clzsi2+0x10> @ imm = #0x0
+            e: mov r0, r3
+            10: subs r0, r1, r0
+            12: pop {r7, pc}
+        """
+        mul = "muls r0, r1, r0\nbx lr"
+
+        def check(bodies, calls=None):
+            start = ("a.o", ".text.f")
+            o = object.__new__(cv.Objects)
+            o.names, o.entries, o.local = {}, {}, {}
+            bodies = {"__clzsi2": clz, **bodies}
+            nodes = {name: ("b.o", ".text." + name) for name in bodies}
+            o.labels = {start: [(0, "f")], **{node: [(0, name)] for name, node in nodes.items()}}
+            o.insns = {start: [(0, "nop", "")], **{nodes[name]: fixture_insns(body) for name, body in bodies.items()}}
+            called = [name for name in bodies if name != "__clzsi2"] if calls is None else calls
+            o.relocs = {start: [(0, name) for name in called]}
+            o.defined = nodes
+            lines, failed = cv.check_routines(o, "thumbv6m-none-eabi", [start])
+            return "\n".join(lines), failed
+
+        report, failed = check({"__aeabi_lmul": mul, "__aeabi_llsl": llsl})
+        assert not failed, report
+        assert "ok   __aeabi_lmul: no conditional branch" in report, report
+        assert "ok   __aeabi_llsl: branches on its count alone" in report, report
+        assert "ok   control __clzsi2: beq 0x10 <__clzsi2+0x10>" in report, report
+        report, failed = check({"__aeabi_lmul": "cmp r0, #0x0\nbeq 0x0\nbx lr"})
+        assert failed and "__aeabi_lmul branches on its operands" in report, report
+        assert check({"__aeabi_lmul": mul}, calls=[])[1]
+        # A shift that tests the value's low word, not the count.
+        report, failed = check({"__aeabi_lmul": mul, "__aeabi_llsr": "cmp r0, #0x0\nbeq 0x8\nbx lr"})
+        assert failed and "__aeabi_llsr branches on the value it shifts: beq 0x8" in report, report
+        # A routine with no rule; the division and memory routines have theirs.
+        report, failed = check({"__aeabi_lmul": mul, "__aeabi_lcmp": "bx lr"})
+        assert failed and "FAIL f: calls __aeabi_lcmp, which the scan has no rule to read" in report, report
+        report, failed = check({"__aeabi_lmul": mul, "__aeabi_uidiv": "bx lr", "__aeabi_memcpy4": "bx lr"})
+        assert not failed, report
+        # The control, if the proof stopped seeing it.
+        report, failed = check({"__aeabi_lmul": mul, "__clzsi2": "subs r0, r1, r0\nbx lr"})
+        assert failed and "__clzsi2: its branch on its operand was not rejected" in report, report
 
     def test_secret_branch_budget(self):
         """A taint still moving when the step budget runs out fails the proof

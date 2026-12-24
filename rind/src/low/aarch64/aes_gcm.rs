@@ -1,10 +1,10 @@
 // Written for Graviola by Joe Birr-Pixton, 2024.
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-use core::arch::aarch64::*;
-use core::mem;
-
 use super::aes::{HwKey, RoundKey};
+use super::aes_gcm_short::{
+    aes128_open, aes128_seal, aes192_open, aes192_seal, aes256_open, aes256_seal,
+};
 use super::aes_gcm_vg::VgKey;
 use super::aes128_gcm_dec::aes128_gcm_dec;
 use super::aes128_gcm_dec_alt::aes128_gcm_dec_alt;
@@ -14,7 +14,7 @@ use super::aes256_gcm_dec::aes256_gcm_dec;
 use super::aes256_gcm_dec_alt::aes256_gcm_dec_alt;
 use super::aes256_gcm_enc::aes256_gcm_enc;
 use super::aes256_gcm_enc_alt::aes256_gcm_enc_alt;
-use super::ghash::{Aggregate, PmullTable};
+use super::ghash::PmullTable;
 use crate::low::ghash::{Ghash, GhashTable};
 use crate::low::{AesKey, aes_ctr, ct_equal};
 
@@ -142,10 +142,12 @@ fn tagged<const ENC: bool>(
 
 /// GCM's first counter block for a 96-bit nonce: the nonce, then 1.
 fn counter_block(nonce: &[u8; 12]) -> [u8; 16] {
-    let mut y0 = [0u8; 16];
-    y0[..12].copy_from_slice(nonce);
-    y0[15] = 0x01;
-    y0
+    // In registers, as `short` takes it: a load of the whole block would stall
+    // behind separate stores of its parts.
+    let [a, b, c, d, e, f, g, h, i, j, k, l] = *nonce;
+    let lo = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
+    let hi = u64::from(u32::from_le_bytes([i, j, k, l])) | 1 << 56;
+    (u128::from(lo) | u128::from(hi) << 64).to_le_bytes()
 }
 
 /// GCM's first counter block for `iv`, of any length but zero: the 96-bit
@@ -157,7 +159,7 @@ pub(crate) fn initial_counter(table: &GhashTable, iv: &[u8]) -> [u8; 16] {
     let mut ghash = Ghash::new(table);
     ghash.add(iv);
     ghash.add(&lengths(0, iv.len()));
-    ghash.into_bytes()
+    ghash.current
 }
 
 /// GCM's last GHASH block: the bit lengths of the AAD and the message.
@@ -188,15 +190,7 @@ pub(crate) fn tagged_from<const ENC: bool>(
     if let (AesKey::Hw(key), GhashTable::Pmull(table)) = (key, table)
         && aad.len().div_ceil(16) + cipher_inout.len().div_ceil(16) <= short_blocks
     {
-        // SAFETY: only a `HaveCryptoExt` token builds a `HwKey`, proving the
-        // `aes` cpu feature.
-        return unsafe {
-            match key {
-                HwKey::Aes128(k) => short::<ENC, 11>(k.round_keys(), table, y0, aad, cipher_inout),
-                HwKey::Aes192(k) => short::<ENC, 13>(k.round_keys(), table, y0, aad, cipher_inout),
-                HwKey::Aes256(k) => short::<ENC, 15>(k.round_keys(), table, y0, aad, cipher_inout),
-            }
-        };
+        return short::<ENC>(key, &table.htable, y0, aad, cipher_inout);
     }
 
     let mut ghash = Ghash::new(table);
@@ -204,7 +198,7 @@ pub(crate) fn tagged_from<const ENC: bool>(
     ghash.add(&lengths(aad.len(), cipher_inout.len()));
 
     let mask = u128::from_be_bytes(key.encrypt_block(&y0));
-    (mask ^ u128::from_be_bytes(ghash.into_bytes())).to_be_bytes()
+    (mask ^ u128::from_be_bytes(ghash.current)).to_be_bytes()
 }
 
 /// The most AAD and message blocks [`short`] seals and opens, past which the
@@ -216,141 +210,44 @@ const SHORT_OPEN_BLOCKS: usize = 31;
 const _: () = assert!(2 <= SHORT_SEAL_BLOCKS && SHORT_SEAL_BLOCKS <= SHORT_OPEN_BLOCKS);
 
 /// Encrypts (if `ENC`) or decrypts a short message in one pass, and returns
-/// its tag: its counter blocks and `y0` encrypt together, and one GHASH
-/// reduction per eight blocks hashes the AAD, the message, and the lengths
-/// block, where the kernels' path hashes each of them in a separate call.
-#[expect(
-    clippy::arithmetic_side_effects,
-    clippy::indexing_slicing,
-    reason = "callers cap aad below 2^61 and the message at 2^36 - 32 bytes, so blocks fits in usize; a chunk of \
-              chunks_mut(16) is 1 to 16 bytes, so 16 - chunk.len() is 0 to 15 and 16 more bytes fit in KEEP's 32"
-)]
-#[target_feature(enable = "aes")]
-fn short<const ENC: bool, const ROUND_KEYS: usize>(
-    round_keys: &[RoundKey; ROUND_KEYS],
-    table: &PmullTable,
+/// its tag: one GHASH reduction per eight blocks hashes the AAD, the message,
+/// and the lengths block, where the kernels' path hashes each of them in a
+/// separate call.
+#[inline(always)]
+fn short<const ENC: bool>(
+    key: &HwKey,
+    htable: &[[u64; 2]; 12],
     y0: [u8; 16],
     aad: &[u8],
     cipher_inout: &mut [u8],
 ) -> [u8; 16] {
-    let blocks = aad.len().div_ceil(16) + cipher_inout.len().div_ceil(16) + 1;
-    let mut ghash = Aggregate::new(table, blocks);
-
-    let y0_block = load(&y0);
-    let tag_mask = encrypt(round_keys, y0_block);
-    for chunk in aad.chunks(16) {
-        ghash.add(load(chunk));
-    }
-
-    let y0_ctr = u32::from_be_bytes([y0[12], y0[13], y0[14], y0[15]]);
-    let y0_words = vreinterpretq_u32_u8(y0_block);
-    for (i, chunk) in (1u32..).zip(cipher_inout.chunks_mut(16)) {
-        let counter = vsetq_lane_u32::<3>(y0_ctr.wrapping_add(i).to_be(), y0_words);
-        let keystream = encrypt(round_keys, vreinterpretq_u8_u32(counter));
-        let input = load(chunk);
-        if !ENC {
-            ghash.add(input);
+    let y0 = u128::from_le_bytes(y0);
+    let (lo, hi) = (y0 as u64, (y0 >> 64) as u64);
+    // SAFETY: only a `HaveCryptoExt` token builds a `HwKey`, proving the CPU
+    // has the AES instructions and PMULL.
+    let tag = unsafe {
+        match (key, ENC) {
+            (HwKey::Aes128(k), true) => {
+                aes128_seal(lo, hi, k.round_keys(), htable, aad, cipher_inout)
+            }
+            (HwKey::Aes128(k), false) => {
+                aes128_open(lo, hi, k.round_keys(), htable, aad, cipher_inout)
+            }
+            (HwKey::Aes192(k), true) => {
+                aes192_seal(lo, hi, k.round_keys(), htable, aad, cipher_inout)
+            }
+            (HwKey::Aes192(k), false) => {
+                aes192_open(lo, hi, k.round_keys(), htable, aad, cipher_inout)
+            }
+            (HwKey::Aes256(k), true) => {
+                aes256_seal(lo, hi, k.round_keys(), htable, aad, cipher_inout)
+            }
+            (HwKey::Aes256(k), false) => {
+                aes256_open(lo, hi, k.round_keys(), htable, aad, cipher_inout)
+            }
         }
-        let output = veorq_u8(input, keystream);
-        store(chunk, output);
-        if ENC {
-            // The keystream past a short chunk is no ciphertext.
-            ghash.add(vandq_u8(output, load(&KEEP[16 - chunk.len()..][..16])));
-        }
-    }
-    ghash.add(load(&lengths(aad.len(), cipher_inout.len())));
-
-    let mut tag = [0u8; 16];
-    store(&mut tag, veorq_u8(tag_mask, ghash.finish()));
-    tag
-}
-
-/// Sixteen ones then sixteen zeros: the 16 bytes from `16 - n` keep the
-/// first `n` bytes of a block.
-#[expect(clippy::indexing_slicing, reason = "i < 16 < 32 = keep.len()")]
-static KEEP: [u8; 32] = {
-    let mut keep = [0; 32];
-    let mut i = 0;
-    while i < 16 {
-        keep[i] = 0xff;
-        i += 1;
-    }
-    keep
-};
-
-/// AES of `block` under any key size, by its number of round keys.
-#[target_feature(enable = "aes")]
-#[inline]
-fn encrypt<const N: usize>(round_keys: &[RoundKey; N], mut block: uint8x16_t) -> uint8x16_t {
-    let [rounds @ .., penultimate, last] = round_keys.as_slice() else {
-        unreachable!()
     };
-    for rk in rounds {
-        block = vaesmcq_u8(vaeseq_u8(block, super::aes::load(rk)));
-    }
-    veorq_u8(
-        vaeseq_u8(block, super::aes::load(penultimate)),
-        super::aes::load(last),
-    )
-}
-
-/// Loads up to 16 bytes, zero-padded.
-#[expect(
-    clippy::indexing_slicing,
-    clippy::arithmetic_side_effects,
-    reason = "a short bytes is under 16 long and each size is a distinct bit of its length, so at + size <= \
-              bytes.len() < 16, size <= 8 = part.len(), and 8 * at < 128"
-)]
-#[target_feature(enable = "neon")]
-#[inline]
-fn load(bytes: &[u8]) -> uint8x16_t {
-    if let Ok(block) = <&[u8; 16]>::try_from(bytes) {
-        // SAFETY: `block` is 16 readable bytes.
-        return unsafe { vld1q_u8(block.as_ptr()) };
-    }
-
-    // A shorter one in at most four moves through general registers, as a
-    // `memcpy` call would spill every vector register, and its bytes stored
-    // to the stack would not forward to one vector load.
-    let mut word = 0u128;
-    let mut at = 0;
-    for size in [8, 4, 2, 1] {
-        if bytes.len() & size != 0 {
-            let mut part = [0u8; 8];
-            part[..size].copy_from_slice(&bytes[at..at + size]);
-            word |= u128::from(u64::from_le_bytes(part)) << (8 * at);
-            at += size;
-        }
-    }
-    // SAFETY: u128 and uint8x16_t have the same size, and both are little
-    // endian.
-    unsafe { mem::transmute(word) }
-}
-
-/// Stores the first `bytes.len()` bytes of `block`, up to 16.
-#[expect(
-    clippy::indexing_slicing,
-    clippy::arithmetic_side_effects,
-    reason = "as in load: at + size <= bytes.len() < 16, size <= 8 = part.len(), and 8 * at < 128"
-)]
-#[target_feature(enable = "neon")]
-#[inline]
-fn store(bytes: &mut [u8], block: uint8x16_t) {
-    if let Ok(out) = <&mut [u8; 16]>::try_from(&mut *bytes) {
-        // SAFETY: `out` is 16 writable bytes.
-        return unsafe { vst1q_u8(out.as_mut_ptr(), block) };
-    }
-
-    // SAFETY: as in `load`.
-    let word: u128 = unsafe { mem::transmute(block) };
-    let mut at = 0;
-    for size in [8, 4, 2, 1] {
-        if bytes.len() & size != 0 {
-            let part = ((word >> (8 * at)) as u64).to_le_bytes();
-            bytes[at..at + size].copy_from_slice(&part[..size]);
-            at += size;
-        }
-    }
+    tag.to_le_bytes()
 }
 
 // AES-GCM encrypt (if `ENC` is `true`) or decrypt.
@@ -378,9 +275,7 @@ fn cipher<const ENC: bool>(
 
     let (blocks, remainder) = cipher_inout.as_chunks_mut::<16>();
 
-    let mut tag = ghash.state();
-    stitched::<ENC>(hw_key, table, &mut tag, &mut counter, blocks);
-    ghash.set_state(tag);
+    stitched::<ENC>(hw_key, table, &mut ghash.current, &mut counter, blocks);
 
     partial::<ENC>(key, ghash, &counter, remainder);
 }
@@ -423,14 +318,9 @@ fn partial<const ENC: bool>(
 
 /// Runs the stitched kernel for `key` and `table` over `blocks`, if any, from
 /// the counter block `counter` and the running GHASH `tag`, in
-/// `Ghash::state`'s byte order, and advances both past them. Checking for no
+/// `Ghash::current`'s byte order, and advances both past them. Checking for no
 /// blocks here, not in `cipher`, keeps that `if` out of `cipher`, as
 /// `partial` says.
-#[expect(
-    clippy::arithmetic_side_effects,
-    reason = "a slice is at most isize::MAX bytes, so (1 << 63) - size_of_val(blocks) can't wrap, and callers cap \
-              the message at 2^36 - 32 bytes, so len * 128 bits fits in usize"
-)]
 #[inline(always)]
 fn stitched<const ENC: bool>(
     key: &HwKey,
@@ -443,66 +333,72 @@ fn stitched<const ENC: bool>(
         return;
     }
     let htable = &table.htable;
-    let [htable4 @ .., _, _, _, _, _, _] = htable;
-    let (inout, len) = (blocks.as_mut_ptr(), blocks.len());
-    // s2n-bignum's `_alt` kernels' theorems require `inout` plus its length
-    // to be below 2^63, since the kernels compare their pointers as signed
-    // integers. A pointer tag setting bit 63, as Android's heap tags (`0xB4`
-    // in the top byte) do, breaks that, and the four-way kernels, whose
-    // theorems don't, run instead. A slice is at most `isize::MAX` bytes, so
-    // the subtraction can't wrap.
-    let low = inout.addr() < (1 << 63) - size_of_val(blocks);
+    let fits = in_low_half(blocks);
     // SAFETY: only a `HaveCryptoExt` token builds a `HwKey`, proving the
-    // `aes` cpu feature, `eight_way` proves `sha3`, and `inout` is valid
-    // for reads and writes of `len` blocks. s2n-bignum's kernels' theorems
-    // (`AES*_GCM_*_NOIBT_SUBROUTINE_{CORRECT,SAFE}`) take the input and
-    // output either equal, as here, or disjoint, and every other buffer
-    // is a separate borrow; `low` meets the `_alt` ones' address bound.
+    // `aes` cpu feature, and `eight_way` proves `sha3`. s2n-bignum's kernels'
+    // theorems (`AES*_GCM_*_NOIBT_SUBROUTINE_{CORRECT,SAFE}`) take the input
+    // and output either equal, as here, or disjoint, and every other buffer
+    // is a separate borrow; `fits` meets the `_alt` ones' address bound.
     // The AES-192 copies' Lean theorems (`KernelPre`) take them in place
     // too, with no bound on their address.
     unsafe {
         match (key, ENC, table.eight_way) {
-            (HwKey::Aes128(k), true, Some(_)) if low => {
-                aes128_gcm_enc_alt(inout, len, tag, counter, k.round_keys(), htable)
+            (HwKey::Aes128(k), true, Some(_)) if fits => {
+                aes128_gcm_enc_alt(blocks, tag, counter, k.round_keys(), htable)
             }
-            (HwKey::Aes128(k), false, Some(_)) if low => {
-                aes128_gcm_dec_alt(inout, len, tag, counter, k.round_keys(), htable)
+            (HwKey::Aes128(k), false, Some(_)) if fits => {
+                aes128_gcm_dec_alt(blocks, tag, counter, k.round_keys(), htable)
             }
             (HwKey::Aes128(k), true, _) => {
-                aes128_gcm_enc(inout, len, tag, counter, k.round_keys(), htable4)
+                aes128_gcm_enc(blocks, tag, counter, k.round_keys(), htable)
             }
             (HwKey::Aes128(k), false, _) => {
-                aes128_gcm_dec(inout, len, tag, counter, k.round_keys(), htable4)
+                aes128_gcm_dec(blocks, tag, counter, k.round_keys(), htable)
             }
-            (HwKey::Aes256(k), true, Some(_)) if low => {
-                aes256_gcm_enc_alt(inout, len, tag, counter, k.round_keys(), htable)
+            (HwKey::Aes256(k), true, Some(_)) if fits => {
+                aes256_gcm_enc_alt(blocks, tag, counter, k.round_keys(), htable)
             }
-            (HwKey::Aes256(k), false, Some(_)) if low => {
-                aes256_gcm_dec_alt(inout, len, tag, counter, k.round_keys(), htable)
+            (HwKey::Aes256(k), false, Some(_)) if fits => {
+                aes256_gcm_dec_alt(blocks, tag, counter, k.round_keys(), htable)
             }
             (HwKey::Aes256(k), true, _) => {
-                aes256_gcm_enc(inout, len, tag, counter, k.round_keys(), htable4)
+                aes256_gcm_enc(blocks, tag, counter, k.round_keys(), htable)
             }
             (HwKey::Aes256(k), false, _) => {
-                aes256_gcm_dec(inout, len, tag, counter, k.round_keys(), htable4)
+                aes256_gcm_dec(blocks, tag, counter, k.round_keys(), htable)
             }
             (HwKey::Aes192(k), true, Some(_)) => {
-                let (key, ivec, xi) = (k.round_keys(), counter, tag);
-                asm_call!(unsafe extern "C" aesv8_gcm_8x_enc_192(inout, len * 128, inout, xi, ivec, key, htable));
+                aes192_gcm_enc(blocks, tag, counter, k.round_keys(), htable)
             }
             (HwKey::Aes192(k), false, Some(_)) => {
-                let (key, ivec, xi) = (k.round_keys(), counter, tag);
-                asm_call!(unsafe extern "C" aesv8_gcm_8x_dec_192(inout, len * 128, inout, xi, ivec, key, htable));
+                aes192_gcm_dec(blocks, tag, counter, k.round_keys(), htable)
             }
             (HwKey::Aes192(_), _, None) => unreachable!("composed above"),
         }
     }
 }
 
+/// Whether `blocks` ends below address 2^63.
+///
+/// s2n-bignum's `_alt` kernels' theorems require this, since the kernels
+/// compare their pointers as signed integers. A pointer tag setting bit 63,
+/// as Android's heap tags (`0xB4` in the top byte) do, breaks it, and the
+/// four-way kernels, whose theorems don't, run instead.
+///
+/// Its own function, as Aeneas has no addresses.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "a slice is at most isize::MAX bytes, so (1 << 63) - size_of_val(blocks) can't wrap"
+)]
+#[inline(always)]
+fn in_low_half(blocks: &[[u8; 16]]) -> bool {
+    blocks.as_ptr().addr() < (1 << 63) - size_of_val(blocks)
+}
+
 /// Defines a naked function running rind's structured copy of aws-lc's
 /// stitched AES-192-GCM. From the counter block `ivec`, it encrypts or
 /// decrypts the `bits / 8` bytes at `input` into `output`, hashes the
-/// ciphertext into `xi`, the running GHASH in `Ghash::state`'s byte order,
+/// ciphertext into `xi`, the running GHASH in `Ghash::current`'s byte order,
 /// and advances `ivec` past them. `bits` is a whole number of blocks.
 ///
 /// The copies use unsigned pointer comparisons, duplicate the tail for
@@ -510,10 +406,10 @@ fn stitched<const ENC: bool>(
 /// the same bytes. Give each Apple function its own section so its initial
 /// `.align 4` cannot insert padding between the symbol and the first word.
 macro_rules! gcm_8x {
-    ($name:ident, $file:literal, $section:literal) => {
+    ($asm:ident, $name:ident, $file:literal, $section:literal) => {
         #[unsafe(naked)]
         #[cfg_attr(target_vendor = "apple", unsafe(link_section = $section))]
-        unsafe extern "C" fn $name(
+        unsafe extern "C" fn $asm(
             input: *const [u8; 16],
             bits: usize,
             output: *mut [u8; 16],
@@ -536,11 +432,46 @@ macro_rules! gcm_8x {
                 include_str!(concat!("aes_gcm/", $file, ".apple.s"))
             );
         }
+
+        /// Runs the kernel over `blocks`, at least one, in place.
+        ///
+        /// # Safety
+        ///
+        /// The CPU must have the AES and SHA3 instructions.
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "callers cap the message at 2^36 - 32 bytes, so len * 128 bits fits in usize"
+        )]
+        #[inline(always)]
+        unsafe fn $name(
+            blocks: &mut [[u8; 16]],
+            tag: &mut [u8; 16],
+            ivec: &mut [u8; 16],
+            keys: &[RoundKey; 13],
+            htable: &[[u64; 2]; 12],
+        ) {
+            let (inout, len) = (blocks.as_mut_ptr(), blocks.len());
+            // SAFETY: `inout` is `len` blocks to read and write in place, and
+            // the others are separate borrows.
+            unsafe {
+                asm_call!(unsafe extern "C" $asm(inout, len * 128, inout, tag, ivec, keys, htable));
+            }
+        }
     };
 }
 
-gcm_8x!(aesv8_gcm_8x_enc_192, "enc192", "__TEXT,__text_192_enc");
-gcm_8x!(aesv8_gcm_8x_dec_192, "dec192", "__TEXT,__text_192_dec");
+gcm_8x!(
+    aesv8_gcm_8x_enc_192,
+    aes192_gcm_enc,
+    "enc192",
+    "__TEXT,__text_192_enc"
+);
+gcm_8x!(
+    aesv8_gcm_8x_dec_192,
+    aes192_gcm_dec,
+    "dec192",
+    "__TEXT,__text_192_dec"
+);
 
 /// AES-CTR and GHASH in separate passes over each eight blocks, for keys
 /// without the stitched kernels, as aws-lc composes vpaes and NEON GHASH.
@@ -659,6 +590,48 @@ mod tests {
                         let valid = open(&hw, &pmull, &nonce, &aad, &mut got, &wrong);
                         assert!(!ct::into_public(valid), "{what}, byte {byte}");
                     }
+                }
+            }
+        }
+    }
+
+    // The one-pass short path loads and stores each partial block by its own
+    // length, as overlapping words or single bytes, so every pair of partial
+    // AAD and message lengths runs, alone and after whole blocks, against the
+    // portable model. Bytes around the message must not change.
+    #[test]
+    fn short_partial_blocks() {
+        let Some(token) = HaveCryptoExt::check() else {
+            return;
+        };
+        let bytes = |n: usize, seed: u32| -> Vec<u8> {
+            (0..n as u32)
+                .map(|i| (i.wrapping_add(seed).wrapping_mul(0x9e3779b9) >> 24) as u8)
+                .collect()
+        };
+        for key_len in [16, 24, 32] {
+            let key = AesKey::new(&bytes(key_len, 1));
+            let h = key.encrypt_block(&[0; 16]);
+            let table = GhashTable::Pmull(PmullTable::new(u128::from_be_bytes(h), token));
+            for (aad_blocks, blocks) in [(0, 0), (1, 5), (8, 4)] {
+                for (aad_tail, tail) in (0..16).flat_map(|a| (0..16).map(move |m| (a, m))) {
+                    let (aad_len, len) = (16 * aad_blocks + aad_tail, 16 * blocks + tail);
+                    let what = format!("{key_len} {aad_len} {len}");
+                    let y0 = bytes(16, len as u32).try_into().unwrap();
+                    let aad = bytes(aad_len, 2);
+                    let plain = bytes(len + 32, 3);
+                    let msg = 16..16 + len;
+                    let (cipher, want_tag) =
+                        gcm_model(|b| key.encrypt_block(b), &y0, &aad, &plain[msg.clone()]);
+                    let mut want = plain.clone();
+                    want[msg.clone()].copy_from_slice(&cipher);
+
+                    let mut got = plain.clone();
+                    let tag = tagged_from::<true>(&key, &table, y0, &aad, &mut got[msg.clone()]);
+                    assert_eq!((&got, tag), (&want, want_tag), "{what}");
+
+                    let tag = tagged_from::<false>(&key, &table, y0, &aad, &mut got[msg]);
+                    assert_eq!((&got, tag), (&plain, want_tag), "{what}");
                 }
             }
         }

@@ -50,6 +50,7 @@ theorem pilot (i : Instr) (hc : covered i) (hl : Legal i) :
   · exact (multiply _ _ _ _ .x0).1
   · exact (multiply _ _ _ _ _).2
   · exact high_refines _ _ _
+  · exact umull_refines _ _ _
   · exact clz_refines _ _ _
   · exact (wide_refines _ _ _ _ hl).1
   · exact (wide_refines _ _ _ _ hl).2.1
@@ -116,6 +117,8 @@ theorem pilot (i : Instr) (hc : covered i) (hl : Legal i) :
   · exact perm_refines _ _ _ _ _
   · exact (tables_refine _ _ _).1
   · exact (tables_refine _ _ _).2 _ _ hl
+  · exact (unsigned_long_refines _ _ _ _).1
+  · exact (unsigned_long_refines _ _ _ _).2
   · exact umlalH_refines _ _ _ _
   · exact sqdmulh_refines _ _ _
   · exact (mulH_refines _ _ _ _).1

@@ -14,7 +14,7 @@ from `ChaCha20Poly1305Api.lean` under its entry checks and 32-bit slice bound.
 
 namespace rind.mcu
 
-open chacha20poly1305
+open rind.mcu.symmetric chacha20poly1305
 
 theorem chacha20_poly1305_open_panic_free (he : ∃ e, low.entry.Entry.new_secret = ok e)
     (hheld : low.entry.Entry.assert_held = ok ())

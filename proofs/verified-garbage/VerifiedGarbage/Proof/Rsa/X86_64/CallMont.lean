@@ -1,7 +1,6 @@
 module
 
 public import VerifiedGarbage.Proof.Bignum.X86_64.MontFnAdxMont
-public import VerifiedGarbage.Impl.Bignum.X86_64.MontFnLazy
 
 /-!
 # Montgomery multiplication by calls, on x86-64
@@ -28,21 +27,8 @@ structure CallMont where
 /-- The call of `[o] = [a] [b] R⁻¹ mod m`. -/
 def CallMont.mm (M : CallMont) : Nat → Nat → Nat → Prog isa := Impl.Bignum.X86_64.MontFn.call M.name M.body
 
-/-- By calls of `vg_rsa_mont_mul`. -/
-def CallMont.base : CallMont := ⟨"vg_rsa_mont_mul", Impl.Bignum.X86_64.MontFn.mulBase, Mont.fnBase⟩
-
 /-- By calls of `vg_rsa_mont_mul_adx`. -/
 def CallMont.adx : CallMont := ⟨"vg_rsa_mont_mul_adx", Impl.Bignum.X86_64.MontFn.mulAdx, Mont.fnAdx⟩
-
-/-- The squaring of `aY` by a call of `vg_rsa_lazy_mont_mul`. -/
-def CallMont.lazyBase : Prog isa :=
-  Impl.Bignum.X86_64.MontFn.call "vg_rsa_lazy_mont_mul" Impl.Bignum.X86_64.MontFn.mulBase
-    Impl.Bignum.X86_64.Public.aY Impl.Bignum.X86_64.Public.aY Impl.Bignum.X86_64.Public.aY
-
-/-- The squaring of `aY` by a call of `vg_rsa_lazy_mont_mul_adx`. -/
-def CallMont.lazyAdx : Prog isa :=
-  Impl.Bignum.X86_64.MontFn.call "vg_rsa_lazy_mont_mul_adx" Impl.Bignum.X86_64.MontFn.mulAdxLazy
-    Impl.Bignum.X86_64.Public.aY Impl.Bignum.X86_64.Public.aY Impl.Bignum.X86_64.Public.aY
 
 /-- `Verified.of_inline` for a contract `Sig.contract` builds with 8 bytes
 of stack, from the shared contract `k₀` it implies. -/

@@ -80,12 +80,6 @@ def streamCryptPrepared16Pre (pb : Nat) : Curry (Proof.Gcm.streamCryptPrecompute
       PreparedPowers16Repr m ctx
 
 /-- The existing round-count and length requirements, plus 16 prepared powers. -/
-def sealGatherPrepared16Pre (pb : Nat) : Curry (Proof.Gcm.sealGatherPrecomputedSig.words pb) (Mem → Prop) :=
-  fun ctx rounds _nonce _nonceLen _aad _aadLen src srcCount _dst len _tag m =>
-    (rounds.toNat = 10 ∨ rounds.toNat = 12 ∨ rounds.toNat = 14) ∧
-      gatheredLen pb m src srcCount.toNat = len.toNat ∧ PreparedPowers16Repr m ctx
-
-/-- The existing round-count and length requirements, plus 16 prepared powers. -/
 def openToPrepared16Pre (pb : Nat) : Curry (Proof.Gcm.openToPrecomputedSig.words pb) (Mem → Prop) :=
   fun ctx rounds _nonce _nonceLen _aad _aadLen _src len _dst dstLen _tag _tagLen m =>
     (rounds.toNat = 10 ∨ rounds.toNat = 12 ∨ rounds.toNat = 14) ∧
@@ -109,20 +103,6 @@ def streamDecryptPrepared16Contract {M : ISA} (A : Abi M) (stack : Nat := 0) : C
     (post := streamDecryptPost A.ptrBits)
     (writeArgs := true) (stack := stack)
 
-/-- The unchanged `sealGatherContract` postcondition with 16 prepared powers. -/
-def sealGatherPrepared16Contract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract M :=
-  Proof.Gcm.sealGatherPrecomputedSig.contract A (pre := sealGatherPrepared16Pre A.ptrBits)
-    (post := sealGatherPost A.ptrBits)
-    (writeArgs := true) (stack := stack)
-
-/-- The unchanged `openToContract` postcondition with 16 prepared powers. -/
-def openToPrepared16Contract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract M :=
-  Proof.Gcm.openToPrecomputedSig.contract A (pre := openToPrepared16Pre A.ptrBits)
-    (post := openToPost A.ptrBits)
-    (writeArgs := true) (stack := stack) (leak := some (openToLeak A.ptrBits))
-
-/-! ## All 48 powers -/
-
 /-- Keeps the first 256 bytes, and writes the 48 prepared powers. -/
 def preparePowersPost (pb : Nat) : prepare16Sig.Post pb := fun ctx m m' _ =>
   Aes.bytesAt m' ctx 256 = Aes.bytesAt m ctx 256 ∧ PreparedPowersRepr m' ctx
@@ -142,12 +122,6 @@ def streamCryptPowersPre (pb : Nat) : Curry (Proof.Gcm.streamCryptPrecomputedSig
   fun ctx rounds _state _aadLen _textLen _data _len m =>
     (rounds.toNat = 10 ∨ rounds.toNat = 12 ∨ rounds.toNat = 14) ∧
       PreparedPowersRepr m ctx
-
-/-- The existing round-count and length requirements, plus the 48 prepared powers. -/
-def sealGatherPowersPre (pb : Nat) : Curry (Proof.Gcm.sealGatherPrecomputedSig.words pb) (Mem → Prop) :=
-  fun ctx rounds _nonce _nonceLen _aad _aadLen src srcCount _dst len _tag m =>
-    (rounds.toNat = 10 ∨ rounds.toNat = 12 ∨ rounds.toNat = 14) ∧
-      gatheredLen pb m src srcCount.toNat = len.toNat ∧ PreparedPowersRepr m ctx
 
 /-- The existing round-count and length requirements, plus the 48 prepared powers. -/
 def openToPowersPre (pb : Nat) : Curry (Proof.Gcm.openToPrecomputedSig.words pb) (Mem → Prop) :=
@@ -172,17 +146,5 @@ def streamDecryptPowersContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contr
   Proof.Gcm.streamCryptPrecomputedSig.contract A (pre := streamCryptPowersPre A.ptrBits)
     (post := streamDecryptPost A.ptrBits)
     (writeArgs := true) (stack := stack)
-
-/-- The unchanged contract with the 48 prepared powers. -/
-def sealGatherPowersContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract M :=
-  Proof.Gcm.sealGatherPrecomputedSig.contract A (pre := sealGatherPowersPre A.ptrBits)
-    (post := sealGatherPost A.ptrBits)
-    (writeArgs := true) (stack := stack)
-
-/-- The unchanged contract with the 48 prepared powers. -/
-def openToPowersContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract M :=
-  Proof.Gcm.openToPrecomputedSig.contract A (pre := openToPowersPre A.ptrBits)
-    (post := openToPost A.ptrBits)
-    (writeArgs := true) (stack := stack) (leak := some (openToLeak A.ptrBits))
 
 end VG.Proof.Gcm

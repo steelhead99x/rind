@@ -1655,10 +1655,6 @@ structure R2Impl (M : Mont) where
       Frm B (r2Ranges w) s.mem t.mem ∧ Keep mmRegs s t
   ct : RelCT isa (Two R2Pre) code fun _ _ => True
 
-/-- By word steps and two squarings, or doublings and squarings. -/
-def R2Impl.words (M : Mont) : R2Impl M :=
-  ⟨R2Words.choice M.mm, R2w.choice_ok M, R2w.choice_ct M⟩
-
 /-- By `w` word steps with ADX, or doublings and squarings. -/
 def R2Impl.adx (M : Mont) : R2Impl M :=
   ⟨R2Adx.choice M.mm, R2ax.choice_ok M, R2ax.choice_ct M⟩

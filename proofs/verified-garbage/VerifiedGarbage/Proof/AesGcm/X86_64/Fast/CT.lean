@@ -22,7 +22,6 @@ import VerifiedGarbage.Proof.AesGcm.X86_64.Cmp
 import VerifiedGarbage.Proof.Framework.X86_64.Exec
 meta import VerifiedGarbage.Proof.AesGcm.X86_64.Cmp
 meta import VerifiedGarbage.Proof.Framework.X86_64.Exec
-public import VerifiedGarbage.Proof.AesGcm.X86_64.Split.Run
 import VerifiedGarbage.Proof.AesGcm.X86_64.Absorb
 public import VerifiedGarbage.Proof.AesGcm.X86_64.Short.CT
 import VerifiedGarbage.Proof.Framework.Offset
@@ -30,7 +29,6 @@ meta import VerifiedGarbage.Proof.AesGcm.X86_64.Short.CT
 meta import VerifiedGarbage.Proof.AesGcm.X86_64.Absorb
 public import VerifiedGarbage.Proof.Framework.RelCT
 meta import VerifiedGarbage.Proof.Framework.RelCT
-meta import VerifiedGarbage.Proof.AesGcm.X86_64.Split.Run
 meta import VerifiedGarbage.Proof.Framework.Offset
 
 /-! ### `AesGcm.X86_64.Fast.Mid`, which this module and modules that import it used -/

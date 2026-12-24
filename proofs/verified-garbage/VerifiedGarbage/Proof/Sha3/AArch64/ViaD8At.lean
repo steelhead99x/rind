@@ -10,7 +10,7 @@ public import VerifiedGarbage.Proof.Framework.AArch64.LaneRestore
 import VerifiedGarbage.Proof.Framework.AArch64.RegUpd
 public import VerifiedGarbage.Proof.Framework.AArch64.Call
 public import VerifiedGarbage.Proof.Framework.AArch64.ScrubProved
-public import VerifiedGarbage.Proof.Sha3.AArch64.Entry
+public import VerifiedGarbage.Proof.Framework.AArch64.CallWipeConsts
 
 /-!
 # Calls of a function made calls by its address in `d8`
@@ -796,15 +796,5 @@ theorem sat_withFns {sig : Sig} {pre : Curry (sig.words abi.ptrBits) (Mem → Pr
     {leak : Option (Curry (sig.words abi.ptrBits) (Mem → List Nat))} {n : String}
     (h : ∃ s, (sig.contract abi pre post wa st leak).pre s) :
     ∃ s, (sig.contract (abi.withFns [n]) pre post wa st leak).pre s := h
-
-open VG.AArch64.Scrub in
-/-- `ScrubAllOk` of a contract under `abi.withFns [n]`, from that under
-`abi`. -/
-theorem scrubAllOk_withFns {sig : Sig} {pre : Curry (sig.words abi.ptrBits) (Mem → Prop)}
-    {post : sig.Post abi.ptrBits} {wa : Bool} {st : Nat}
-    {leak : Option (Curry (sig.words abi.ptrBits) (Mem → List Nat))} {W rb : Nat} {n : String}
-    (h : ScrubAllOk (sig.contract abi pre post wa st leak) W rb) :
-    ScrubAllOk (sig.contract (abi.withFns [n]) pre post wa st leak) W rb :=
-  ⟨h.sp, h.post, fun _ _ hp => h.pub _ _ (pub_fns hp).1⟩
 
 end VG.Proof.Sha3.AArch64

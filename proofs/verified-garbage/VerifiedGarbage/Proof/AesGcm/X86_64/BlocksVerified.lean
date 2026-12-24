@@ -1,7 +1,6 @@
 module
 
 public import VerifiedGarbage.Proof.Framework.Contract
-public import VerifiedGarbage.Proof.Gcm.Contract
 public import VerifiedGarbage.Proof.AesGcm.X86_64.BlocksContract
 public import VerifiedGarbage.Proof.AesGcm.X86_64.Callee
 public import VerifiedGarbage.Proof.AesGcm.X86_64.Blocks.Full

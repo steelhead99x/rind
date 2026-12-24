@@ -45,11 +45,6 @@ def finishVec (prepared wide : Bool) : Prog isa :=
     (.ite .e (.block (Short.finLens ++ Short.finGh1 ++ Short.tagK 0))
       (.seq (.block (Short.finTextArgs ++ regs .rbx))
         (.seq (Short.xorText true .rbx) (.block (Short.finLens ++ Short.finGh2 ++ Short.tagK 0)))))))
-/-- The scalar bitsliced AES encryptor evaluates multiple lanes even for a
-single block. Share those rounds between the tag mask and the tail mask. -/
-def maskAES : Fn :=
-  ⟨Impl.Aes.X86_64.Blocks.encScalar.name, Impl.Aes.X86_64.Blocks.encScalar.code⟩
-
 def copyMask (fromOff toOff : Nat) : List Instr :=
   [.movdquLoad .xmm0 (at_ .r14 fromOff), .movdquStore (at_ .r15 toOff) .xmm0]
 
@@ -176,10 +171,6 @@ def framed (record : Prog isa) : Prog isa :=
 
 def one (c : Callees) (vec wide prepared : Bool) (kernel : Prog isa) : Prog isa :=
   framed (body c vec wide prepared kernel)
-
-/-- A preallocated record using bitsliced AES for both payload and tag masks. -/
-def preparedMasks (level : Impl.Scrub.X86_64.VecLevel) (c : Callees) (ctr : Fn) : Prog isa :=
-  Impl.Scrub.X86_64.scrubAll level 0 2640 (framed (softwareBody c ctr maskAES))
 
 /-- One entry per CPU variant. The prepared flag selects whether the key
 already holds enough powers of the hash subkey. Buffer layout has no effect

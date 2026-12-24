@@ -459,11 +459,12 @@ calls it: block `i`, read little-endian, becomes itself XORed with
 `aesv8_encrypt ks (aes_ctr32_block iv i)`, for `iv` the counter block read
 little-endian. -/
 theorem aes_hw_ctr32_spec (k : AesHwKey) (ivec : Std.Array U8 16#usize) (blocks : Slice (Std.Array U8 16#usize))
-    (hk : (hwRoundKeys k).length = 11 ∨ (hwRoundKeys k).length = 13 ∨ (hwRoundKeys k).length = 15) :
+    (hk : (hwRoundKeys k).length = 11 ∨ (hwRoundKeys k).length = 13 ∨ (hwRoundKeys k).length = 15)
+    (hlen : 16 * blocks.length < 2 ^ 32) :
     AesHwKey.ctr32 k ivec blocks ⦃ r => r.length = blocks.length ∧
       ∀ i < blocks.length, loadBytes r.val[i]!.val = loadBytes blocks.val[i]!.val ^^^
         aesv8Encrypt (hwRoundKeys k) (aesCtr32Block (loadBytes ivec.val) i) ⦄ :=
-  aes_hw_ctr32_spec_generated k ivec blocks _ hk (hw_premises _ _).1 (hw_premises _ _).2
+  aes_hw_ctr32_spec_generated k ivec blocks _ hlen hk (hw_premises _ _).1 (hw_premises _ _).2
 
 /-- `AES_HW_SET_DECRYPT_KEY_SUBROUTINE_CORRECT`: the routine stores the
 round count and decryption schedule and returns 0. -/
@@ -489,13 +490,14 @@ buffer. The assembly's next IV is the last output block for a nonempty
 buffer, written to the wrapper's local IV copy. -/
 @[step]
 theorem aes_hw_cbc_encrypt_spec (k : AesHwKey) (iv : Std.Array U8 16#usize)
-    (blocks : Slice (Std.Array U8 16#usize)) (_hn : 16 * blocks.length < 2 ^ 32)
-    (hk : (hwRoundKeys k).length = 11 ∨ (hwRoundKeys k).length = 13 ∨ (hwRoundKeys k).length = 15) :
+    (blocks : Slice (Std.Array U8 16#usize))
+    (hk : (hwRoundKeys k).length = 11 ∨ (hwRoundKeys k).length = 13 ∨ (hwRoundKeys k).length = 15)
+    (hlen : 16 * blocks.length < 2 ^ 32) :
     AesHwKey.cbc_encrypt k iv blocks ⦃ r => r.length = blocks.length ∧
       ∀ i < blocks.length, loadBytes r.val[i]!.val =
         aesv8Encrypt (hwRoundKeys k) (loadBytes blocks.val[i]!.val ^^^
           if i = 0 then loadBytes iv.val else loadBytes r.val[i - 1]!.val) ⦄ := by
-  apply WP.spec_mono (aes_hw_cbc_encrypt_spec_generated k iv blocks _ hk (hw_premises _ _).1 (hw_premises _ _).2)
+  apply WP.spec_mono (aes_hw_cbc_encrypt_spec_generated k iv blocks _ hlen hk (hw_premises _ _).1 (hw_premises _ _).2)
   rintro r ⟨hl, h⟩
   refine ⟨hl, fun i hi => ?_⟩
   rw [h i hi]
@@ -510,13 +512,14 @@ buffer. The assembly's next IV is the last original ciphertext block for a
 nonempty buffer, written to the wrapper's local IV copy. -/
 @[step]
 theorem aes_hw_cbc_decrypt_spec (k : AesHwDecKey) (iv : Std.Array U8 16#usize)
-    (blocks : Slice (Std.Array U8 16#usize)) (_hn : 16 * blocks.length < 2 ^ 32)
-    (hk : (hwDecRoundKeys k).length = 11 ∨ (hwDecRoundKeys k).length = 13 ∨ (hwDecRoundKeys k).length = 15) :
+    (blocks : Slice (Std.Array U8 16#usize))
+    (hk : (hwDecRoundKeys k).length = 11 ∨ (hwDecRoundKeys k).length = 13 ∨ (hwDecRoundKeys k).length = 15)
+    (hlen : 16 * blocks.length < 2 ^ 32) :
     AesHwDecKey.cbc_decrypt k iv blocks ⦃ r => r.length = blocks.length ∧
       ∀ i < blocks.length, loadBytes r.val[i]!.val =
         aesv8Decrypt (hwDecRoundKeys k) (loadBytes blocks.val[i]!.val) ^^^
           if i = 0 then loadBytes iv.val else loadBytes blocks.val[i - 1]!.val ⦄ :=
-  aes_hw_cbc_decrypt_spec_generated k iv blocks _ hk (hw_premises _ _).1 (hw_premises _ _).2
+  aes_hw_cbc_decrypt_spec_generated k iv blocks _ hlen hk (hw_premises _ _).1 (hw_premises _ _).2
 
 /-! ## As Vale's AES -/
 
@@ -554,11 +557,12 @@ counter block `J` reversed, XORs block `i` with Vale's AES of counter block
 `inc32 J i` reversed. -/
 theorem aes_hw_ctr32_vale (alg : Algorithm) (kw : List (BitVec 32)) (k : AesHwKey)
     (hk : hwRoundKeys k = keyToRoundKeys alg kw) (J : Quad32) (ivec : Std.Array U8 16#usize)
-    (hiv : loadBytes ivec.val = reverseBytesQuad32 J) (blocks : Slice (Std.Array U8 16#usize)) :
+    (hiv : loadBytes ivec.val = reverseBytesQuad32 J) (blocks : Slice (Std.Array U8 16#usize))
+    (hlen : 16 * blocks.length < 2 ^ 32) :
     AesHwKey.ctr32 k ivec blocks ⦃ r => r.length = blocks.length ∧
       ∀ i < blocks.length, loadBytes r.val[i]!.val =
         loadBytes blocks.val[i]!.val ^^^ aesEncrypt alg kw (reverseBytesQuad32 (inc32 J i)) ⦄ := by
-  apply WP.spec_mono (aes_hw_ctr32_spec k ivec blocks (hw_length alg kw k hk))
+  apply WP.spec_mono (aes_hw_ctr32_spec k ivec blocks (hw_length alg kw k hk) hlen)
   rintro r ⟨hl, hr⟩
   refine ⟨hl, fun i hi => ?_⟩
   rw [hr i hi, hiv, aesCtr32Block_rev, aesv8Encrypt_eq alg _ (by rw [hk, length_keyToRoundKeys]), hk, aesEncrypt]

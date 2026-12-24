@@ -1,6 +1,5 @@
 module
 
-public import VerifiedGarbage.Proof.Sha3.AArch64.Entry
 public import VerifiedGarbage.Impl.Sha3.AArch64.ViaD8
 public import VerifiedGarbage.Proof.Framework.AArch64.StackArgScratch
 public import VerifiedGarbage.Proof.Sha3.AArch64.ViaD8At

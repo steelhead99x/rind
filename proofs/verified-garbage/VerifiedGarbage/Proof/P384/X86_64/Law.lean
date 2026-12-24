@@ -13,7 +13,6 @@ import VerifiedGarbage.Proof.Divstep.Incl
 import VerifiedGarbage.Proof.Divstep.Iter
 import VerifiedGarbage.Proof.Divstep.Packed
 import VerifiedGarbage.Proof.Divstep.Tc
-import VerifiedGarbage.Proof.Divstep.Word
 import VerifiedGarbage.Proof.Divstep.WordBasic
 import VerifiedGarbage.Proof.Framework.AddrArith
 import VerifiedGarbage.Proof.Framework.BitByte

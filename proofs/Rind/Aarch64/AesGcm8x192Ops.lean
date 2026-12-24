@@ -198,6 +198,15 @@ theorem rev64b_eq (x : BitVec 128) : VRevOp.rev64b.eval x = swap (reverseBytesQu
   congr 1
   interval_cases i <;> omega
 
+/-- EXT by eight and REV64 turn the byte order of the tag around. -/
+theorem rev64b_swap (x : BitVec 128) : VRevOp.rev64b.eval (swap x) = reverseBytesQuad32 x := by
+  rw [rev64b_eq]
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [getLsbD_swap, getLsbD_reverseBytesQuad32 _ (by omega), getLsbD_reverseBytesQuad32 _ hi, getLsbD_swap]
+  simp only [hi, decide_true, Bool.true_and,
+    show 8 * (15 - (i + 64) % 128 / 8) + (i + 64) % 128 % 8 < 128 by omega]
+  congr 1; omega
+
 /-! ## The counter -/
 
 /-- Counter block `c` of `nonce`, as LD1 loads it: `ctr_block` in SP 800-38D's

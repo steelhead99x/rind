@@ -205,12 +205,6 @@ theorem finalize_verified : Verified AArch64.target v.finalize Proof.Sha256.fina
   exact h.of_implies ⟨fun _ h => h, fun _ _ _ h iv m hr hc => h iv m hr trivial hc,
     fun _ _ _ _ h => h, h.2.2⟩
 
-theorem finalize224_verified :
-    Verified AArch64.target v.finalize224 (finKD (P := Impl.Sha256.AArch64.Stream.params224) md 28) :=
-  MdStream.AArch64.Finalize.verifiedD (P := Impl.Sha256.AArch64.Stream.params224)
-    ⟨Stream.dims.1, Stream.dims.2, Stream.dims.3, Stream.dims.4⟩ Stream.shape224
-    (v.callee.withOut _) v.finalize224CT (by rw [v.finalize224Depth]; decide)
-
 /-- The one-shot digest with the digest code `o` (writing `D` bytes), from `iv`. -/
 theorem oneShot_verified {o : List Instr} {D : Nat} {iv : Spec.Sha256.HashValue} (hD : D ≤ 64)
     (hs : ShapeD (P := { Stream.params with out := o }) md D)

@@ -11,10 +11,15 @@ meta import VerifiedGarbage.Proof.AesGcm.AArch64.Stitch.ShortCT
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Stitch.CT
 meta import VerifiedGarbage.Proof.Framework.RelSplit
 meta import VerifiedGarbage.Proof.Framework.AArch64.StackArgScratch
-public import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.SealPw
+public import VerifiedGarbage.Proof.AesGcm.AArch64.Verified
+public import VerifiedGarbage.Proof.AesGcm.AArch64.CalleePw
+public import VerifiedGarbage.Proof.AesGcm.ScratchPowers8
+public import VerifiedGarbage.Impl.StackScratch.AArch64
+meta import VerifiedGarbage.Proof.AesGcm.AArch64.Verified
+meta import VerifiedGarbage.Proof.AesGcm.AArch64.CalleePw
+meta import VerifiedGarbage.Proof.AesGcm.ScratchPowers8
 import VerifiedGarbage.Proof.AesGcm.ScratchPowers8
 meta import VerifiedGarbage.Proof.AesGcm.Rounds
-meta import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.SealPw
 
 /-!
 # AES-GCM on AArch64, interleaved: `vg_aes_gcm_seal_with_powers`

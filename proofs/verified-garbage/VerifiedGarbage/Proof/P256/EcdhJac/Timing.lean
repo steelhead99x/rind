@@ -11,7 +11,8 @@ public import VerifiedGarbage.Proof.Ecdh.AArch64.Prefix
 public import VerifiedGarbage.Proof.Framework.RelCT
 import VerifiedGarbage.Proof.Ecdsa.AArch64.Verified
 import VerifiedGarbage.Proof.Framework.AArch64.Exec
-import VerifiedGarbage.Proof.Ecdh.AArch64.Lit
+import VerifiedGarbage.Proof.Weierstrass.AArch64.P256Literals
+meta import VerifiedGarbage.Proof.Weierstrass.AArch64.P256Literals
 import VerifiedGarbage.Proof.Weierstrass.AArch64.TComb
 meta import VerifiedGarbage.Proof.P256.EcdhJac.Lit
 meta import VerifiedGarbage.Proof.P256.EcdhJac.Prefix
@@ -24,7 +25,6 @@ meta import VerifiedGarbage.Proof.Ecdh.AArch64.Prefix
 meta import VerifiedGarbage.Proof.Framework.RelCT
 meta import VerifiedGarbage.Proof.Ecdsa.AArch64.Verified
 meta import VerifiedGarbage.Proof.Framework.AArch64.Exec
-meta import VerifiedGarbage.Proof.Ecdh.AArch64.Lit
 meta import VerifiedGarbage.Proof.Weierstrass.AArch64.TComb
 
 @[expose] public section

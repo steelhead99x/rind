@@ -6,7 +6,7 @@ Port the SHA extensions' `sha256_shaext_rounds.ml`, `sha256_compress_blocks_shae
 
 ## Plan
 
-Check the tables, padding paths, relocations and block counts against the build. Reuse the shared round proof in the compression and finish routes, and prove the branch and address traces for each entry point. Ground the instructions against `AeneasVerif/kraken`'s audited x86_64 ISA so the port stays on an audited foundation.
+Check the tables, padding paths, relocations and block counts against the build. Reuse the shared round proof in the compression and finish routes, and prove the branch and address traces for each entry point. Ground the instructions against `AeneasVerif/kraken`'s audited x86_64 ISA so the port stays on an audited foundation, bind wrappers via `SysV` `CallDesc` ([generic-abi-descriptor](/quest/m1/foundations/generic-abi-descriptor.md)) with `#check_spec_boundary` satisfiability witnesses rather than bespoke `*Binding.lean` files, and keep empirical CT harnesses running while `X86_OBSERVER` remains unaudited.
 
 ## Required
 

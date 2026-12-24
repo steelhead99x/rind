@@ -7,6 +7,7 @@ public import VerifiedGarbage.TCB.X86_64.Target
 public import VerifiedGarbage.Impl.ChaCha20Poly1305.X86_64.Fn
 public import VerifiedGarbage.Impl.ChaCha20.X86_64.Fn
 public import VerifiedGarbage.Impl.Poly1305.X86_64.Fn
+public import Rind.CallDesc
 public import Rind.Exec.Sha2
 public import Rind.Program
 public import Rind.X86_64.FunsExternal
@@ -153,26 +154,28 @@ def hmacInputs := leakage.inputs VG.X86_64.abi 3136 hmacSig
 noncomputable def vg_hmac_sha384_init_avx512_code : VG.Prog VG.X86_64.isa :=
   specialize_program% whnf (Cosim.ProgsX86_64.hmacInit "sha384" 48 ⟨spec.sha2.sha384Iv.toArray, rfl⟩)
 
-noncomputable def vg_hmac_sha384_init_avx512_call (key : Slice U8) :
-    abi.Call VG.X86_64.isa HmacStates where
-  rust := low.x86_64.hmac_vg.init384 key
+noncomputable def vg_hmac_sha384_init_avx512_call (t : low.x86_64.cpu.HaveFp16ForVgHmac)
+    (inner outer : HmacState) (key : Slice U8) : abi.Call VG.X86_64.isa (HmacState × HmacState) where
+  rust := low.x86_64.hmac_vg.init384 t inner outer key
   code := vg_hmac_sha384_init_avx512_code
   entry := fun s => hmacInputs.pre s ∧ (s.gpr .rcx).toNat = key.length ∧
     memoryBytes s.mem (s.gpr .rdx) key.length = key.val.map (·.bv)
   frame := VG.X86_64.abiPreserved
-  output := fun s u r => r.inner = s.gpr .rdi ∧ r.outer = s.gpr .rsi ∧ r.mem = u.mem
+  output := fun s u r => memoryBytes u.mem (s.gpr .rdi) 192 = abi.bytes r.1 ∧
+    memoryBytes u.mem (s.gpr .rsi) 192 = abi.bytes r.2
 
 noncomputable def vg_hmac_sha512_init_avx512_code : VG.Prog VG.X86_64.isa :=
   specialize_program% whnf (Cosim.ProgsX86_64.hmacInit "sha512" 64 ⟨spec.sha2.sha512Iv.toArray, rfl⟩)
 
-noncomputable def vg_hmac_sha512_init_avx512_call (key : Slice U8) :
-    abi.Call VG.X86_64.isa HmacStates where
-  rust := low.x86_64.hmac_vg.init512 key
+noncomputable def vg_hmac_sha512_init_avx512_call (t : low.x86_64.cpu.HaveFp16ForVgHmac)
+    (inner outer : HmacState) (key : Slice U8) : abi.Call VG.X86_64.isa (HmacState × HmacState) where
+  rust := low.x86_64.hmac_vg.init512 t inner outer key
   code := vg_hmac_sha512_init_avx512_code
   entry := fun s => hmacInputs.pre s ∧ (s.gpr .rcx).toNat = key.length ∧
     memoryBytes s.mem (s.gpr .rdx) key.length = key.val.map (·.bv)
   frame := VG.X86_64.abiPreserved
-  output := fun s u r => r.inner = s.gpr .rdi ∧ r.outer = s.gpr .rsi ∧ r.mem = u.mem
+  output := fun s u r => memoryBytes u.mem (s.gpr .rdi) 192 = abi.bytes r.1 ∧
+    memoryBytes u.mem (s.gpr .rsi) 192 = abi.bytes r.2
 
 inductive VgChaCha20Poly1305Linked : {α : Type} → abi.Call VG.X86_64.isa α → Prop where
   | seal_ifma (t : low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305)
@@ -205,9 +208,9 @@ inductive VgPoly1305Linked : {α : Type} → abi.Call VG.X86_64.isa α → Prop 
       VgPoly1305Linked (poly1305_update_avx2_call t h r count blocks)
 
 inductive VgHmacLinked : {α : Type} → abi.Call VG.X86_64.isa α → Prop where
-  | sha384 (cpu : low.x86_64.hmac_vg.available = true) (key : Slice U8)
-      (hk : key.length < 2 ^ 63) : VgHmacLinked (vg_hmac_sha384_init_avx512_call key)
-  | sha512 (cpu : low.x86_64.hmac_vg.available = true) (key : Slice U8)
-      (hk : key.length < 2 ^ 63) : VgHmacLinked (vg_hmac_sha512_init_avx512_call key)
+  | sha384 (t : low.x86_64.cpu.HaveFp16ForVgHmac) (inner outer : HmacState) (key : Slice U8)
+      (hk : key.length < 2 ^ 63) : VgHmacLinked (vg_hmac_sha384_init_avx512_call t inner outer key)
+  | sha512 (t : low.x86_64.cpu.HaveFp16ForVgHmac) (inner outer : HmacState) (key : Slice U8)
+      (hk : key.length < 2 ^ 63) : VgHmacLinked (vg_hmac_sha512_init_avx512_call t inner outer key)
 
 end rind.x86_64

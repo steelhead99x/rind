@@ -14,6 +14,12 @@ theorem sealer_runs (h : RunsAesGcm) : RunsAes := by
   · exact ⟨h.1, .inl h.aesNi.2⟩
   · exact ⟨h.1, .inr h.2⟩
 
+theorem sealer_entry (h : RunsAesGcm) : ∃ e, low.entry.Entry.new_secret = ok e := (sealer_runs h).1
+
+/-- What the sealer needs of a key: the round keys and hash table of these bytes. -/
+def SealerReady (alg : Algorithm) (key : List (BitVec 8)) (g : mid.aes_gcm.AesGcm) : Prop :=
+  GcmReady alg (seqNat8ToSeqNat32LE key) g ∧ AesIs alg key g.key
+
 /-- Recover the arbitrary-accumulator contract without depending on a fused
 seal or open kernel. VAES-256 uses the low powers of its table. -/
 private theorem resumed {alg kw g} (hg : GcmReady alg kw g) :
@@ -29,8 +35,9 @@ private theorem resumed {alg kw g} (hg : GcmReady alg kw g) :
   · exact ht
 
 /-- Translate each call independently. Both byte reversals are part of the proof. -/
-theorem sealer_methods (d : gcm.Spec) (g : mid.aes_gcm.AesGcm) (hg : GcmReady d.alg d.kw g)
-    (hk : AesIs d.alg d.key g.key) : gcm.Correct d (mid.aes_gcm.AesGcm.ctr g d.nonce) (mid.aes_gcm.AesGcm.ghash g) := by
+theorem sealer_methods (d : gcm.Spec) (g : mid.aes_gcm.AesGcm) (hs : SealerReady d.alg d.key g) :
+    gcm.Correct d (2^63) (mid.aes_gcm.AesGcm.ctr g d.nonce) (mid.aes_gcm.AesGcm.ghash g) := by
+  obtain ⟨hg, hk⟩ := hs
   apply gcm.methods_correct
   · intro c input hl
     exact aes_ctr_apply_spec d.alg d.key _ hk _ c input hl

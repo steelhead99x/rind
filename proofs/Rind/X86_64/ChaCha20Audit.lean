@@ -26,7 +26,6 @@ theorem chacha20_apply_keystream (h : RunsCipher) (k : mid.chacha20.ChaCha20)
       else r = .Err .WrongLength ∧ inout' = inout ⦄ :=
   chacha20_apply_keystream_of_runs streamRuns h k nonce counter inout
 
-open rind.chacha_sealer in
 /-- The public API, from key expansion through any partition and consuming
 finish, computes RFC 8439's ciphertext and tag on the accepted pieces. -/
 theorem chacha20_poly1305_sealer (runs : RunsCipher) (checks : poly_simd.PolyChecks) (key : Slice U8)
@@ -49,11 +48,11 @@ theorem poly_simd.Unbounded.mac_spec (checks : poly_simd.PolyChecks) (k : Std.Ar
       spec.bvs t.val = poly1305.mac (spec.bvs k.val) (spec.bvs (xs.flatMap (·.val))) ⦄ :=
   poly_simd.Unbounded.mac_spec_of_runs ⟨polyRuns, checks⟩ k xs
 
-theorem seals_separate (len : Nat) (h : RunsSeparateSeal len) : ∀ aad, Seals aad len :=
-  seals_separate_of_runs streamRuns len h
+theorem seals_separate (h : RunsCipher) (len : Nat) (hs : SealsSeparately len) : ∀ aad, Seals aad len :=
+  seals_separate_of_runs streamRuns h len hs
 
-theorem opens_separate (len : Nat) (h : RunsSeparateOpen len) : ∀ aad, Opens aad len :=
-  opens_separate_of_runs streamRuns len h
+theorem opens_separate (h : RunsCipher) (len : Nat) (hs : OpensSeparately len) : ∀ aad, Opens aad len :=
+  opens_separate_of_runs streamRuns h len hs
 
 namespace witness
 
@@ -61,47 +60,47 @@ private abbrev empty := (Array.repeat 0#usize 0#u8).to_slice
 private abbrev bytes (n : Usize) := (Array.repeat n 0#u8).to_slice
 private abbrev nonce : aead.Nonce := ⟨Array.repeat 12#usize 0#u8⟩
 
-theorem sealSeparate (he : Entry) (hs : SeparateChecks)
+theorem runsCipherLinux (h : CipherChecks) (hl : LinuxBuild) : hypotheses_of% RunsCipher.linux :=
+  ⟨h, hl, trivial⟩
+
+theorem runsCipherAvx2 (h : CipherChecks) (ha : ∃ t, low.x86_64.cpu.HaveAvx2.check = ok (some t)) :
+    hypotheses_of% RunsCipher.avx2 :=
+  ⟨h, ha, trivial⟩
+
+theorem runsCipherNoSsse3 (h : CipherChecks) (hs : low.x86_64.cpu.HaveSsse3.check = ok none) :
+    hypotheses_of% RunsCipher.no_ssse3 :=
+  ⟨h, hs, trivial⟩
+
+theorem sealSeparate (h : CipherChecks) (h3 : low.x86_64.cpu.HaveSsse3.check = ok none)
+    (h4 : low.x86_64.cpu.HaveSse41.check = ok none)
     (hc : low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305.check_seal 0#usize = ok none) :
     hypotheses_of% seals_separate := by
-  obtain ⟨hu, ⟨a, ha⟩, ⟨b, hb⟩, h3, h4⟩ := hs
-  refine ⟨0, ⟨he, hu, a, b, none, ha, hb, h3, by simp, h4, ?_⟩, empty, trivial⟩
+  refine ⟨.no_ssse3 h h3, 0, ⟨h4, ?_⟩, empty, trivial⟩
   intro l hl
   simpa [UScalar.val_eq_imp l 0#usize hl] using hc
 
-theorem openSeparate (he : Entry) (hh : Held) (hs : SeparateChecks)
+theorem openSeparate (h : CipherChecks) (hh : Held) (h3 : low.x86_64.cpu.HaveSsse3.check = ok none)
+    (h4 : low.x86_64.cpu.HaveSse41.check = ok none)
     (hc : low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305.check_open 0#usize = ok none) :
     hypotheses_of% opens_separate := by
-  obtain ⟨hu, ⟨a, ha⟩, ⟨b, hb⟩, h3, h4⟩ := hs
-  refine ⟨0, ⟨he, hh, hu, a, b, none, ha, hb, h3, by simp, h4, ?_⟩, empty, trivial⟩
+  refine ⟨.no_ssse3 h h3, 0, ⟨hh, h4, ?_⟩, empty, trivial⟩
   intro l hl
   simpa [UScalar.val_eq_imp l 0#usize hl] using hc
 
-theorem chachaCipher (he : Entry) (hu : ∃ s, low.x86_64.chacha20.VgState.uninit = ok s)
-    (hv : ∃ a, low.x86_64.cpu.HaveAvx512Vl.check = ok a)
-    (ha : ∃ b, low.x86_64.cpu.HaveAvx2.check = ok b)
-    (hs : low.x86_64.cpu.HaveSsse3.check = ok none) : hypotheses_of% chacha20_apply_keystream := by
-  obtain ⟨a, hav⟩ := hv
-  obtain ⟨b, hb⟩ := ha
-  have h : RunsCipher := ⟨he, hu, a, b, none, hav, hb, hs, by simp⟩
-  exact ⟨h, ⟨Array.repeat 32#usize 0#u8⟩, Array.repeat 12#usize 0#u8, 0#u32, empty, trivial⟩
+theorem chachaCipher (h : CipherChecks) (hs : low.x86_64.cpu.HaveSsse3.check = ok none) :
+    hypotheses_of% chacha20_apply_keystream :=
+  ⟨.no_ssse3 h hs, ⟨Array.repeat 32#usize 0#u8⟩, Array.repeat 12#usize 0#u8, 0#u32, empty, trivial⟩
 
 theorem polyUnbounded (hi : ∃ o, low.x86_64.cpu.HaveIfmaForVgPoly1305.check = ok o)
     (ha : ∃ o, low.x86_64.cpu.HaveAvx2.check = ok o) :
     hypotheses_of% poly_simd.Unbounded.mac_spec :=
   ⟨⟨hi, ha⟩, Array.repeat 32#usize 0#u8, [bytes 1#usize, bytes 1152#usize], trivial⟩
 
-theorem chachaSealer (he : Entry) (hu : ∃ s, low.x86_64.chacha20.VgState.uninit = ok s)
-    (hv : ∃ a, low.x86_64.cpu.HaveAvx512Vl.check = ok a)
-    (ha : ∃ b, low.x86_64.cpu.HaveAvx2.check = ok (some b))
-    (hs : ∃ s, low.x86_64.cpu.HaveSsse3.check = ok s)
+theorem chachaSealer (h : CipherChecks) (ha : ∃ t, low.x86_64.cpu.HaveAvx2.check = ok (some t))
     (hi : ∃ o, low.x86_64.cpu.HaveIfmaForVgPoly1305.check = ok o) :
-    hypotheses_of% chacha20_poly1305_sealer := by
-  obtain ⟨a,hv⟩ := hv
-  obtain ⟨b,ha⟩ := ha
-  obtain ⟨s,hs⟩ := hs
-  have h : RunsCipher := ⟨he,hu,a,some b,s,hv,ha,hs,by simp⟩
-  exact ⟨h,⟨hi,_,ha⟩,bytes 32#usize,nonce,bytes 13#usize,[bytes 1#usize,bytes 1152#usize],trivial⟩
+    hypotheses_of% chacha20_poly1305_sealer :=
+  ⟨.avx2 h ha, ⟨hi, ha.elim fun t h => ⟨some t, h⟩⟩, bytes 32#usize, nonce, bytes 13#usize,
+    [bytes 1#usize, bytes 1152#usize], trivial⟩
 
 end witness
 

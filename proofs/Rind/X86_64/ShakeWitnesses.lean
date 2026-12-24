@@ -17,22 +17,16 @@ private theorem parts (n : Usize) (hn : 0 < n.val) : keccak4x.Parts (inputs n) :
   subst q
   exact ⟨rfl, by decide⟩
 
-private def roundConstants : Array U64 24#usize :=
-  Array.from (keccakRoundConstants.map fun w => (⟨w⟩ : U64)) (by decide)
-
-private theorem roundConstantsMatch : roundConstants.val.map (·.bv) = keccakRoundConstants := by
-  decide
-
 theorem shake256x4 : hypotheses_of% keccak4x.shake256_spec :=
   ⟨1#usize, inputs 4#usize, parts _ (by decide), by decide,
     Array.repeat 4#usize (Array.repeat 32#usize 0#u8), trivial⟩
 
 theorem shake256x4Vl : hypotheses_of% keccak4x.shake256_vl_spec :=
-  ⟨1#usize, inputs 4#usize, parts _ (by decide), by decide, roundConstants, roundConstantsMatch,
+  ⟨1#usize, inputs 4#usize, parts _ (by decide), by decide,
     Array.repeat 4#usize (Array.repeat 32#usize 0#u8), trivial⟩
 
 theorem shake256x8 : hypotheses_of% keccak8.shake256_spec :=
-  ⟨1#usize, inputs 8#usize, parts _ (by decide), by decide, roundConstants, roundConstantsMatch,
+  ⟨1#usize, inputs 8#usize, parts _ (by decide), by decide,
     Array.repeat 8#usize (Array.repeat 32#usize 0#u8), trivial⟩
 
 end rind.x86_64.witness

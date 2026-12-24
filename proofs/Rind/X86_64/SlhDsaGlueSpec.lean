@@ -1,6 +1,6 @@
 module
 public import Rind.X86_64.SlhDsa.Funs
-public import Rind.X86_64.Generated.Sha256x8
+public import Rind.X86_64.Sha256x8Bridge
 import Rind.Bytes
 import Rind.Loop
 @[expose] public section
@@ -131,7 +131,7 @@ theorem compress_x8_spec (s : Std.Array (Std.Array U32 8#usize) 8#usize)
         sha256.compress ((s[j.val]'(by simp)).val.map UScalar.bv)
           ((b[j.val]'(by simp)).val.map UScalar.bv) ⦄ := by
   unfold low.x86_64.sha256x8.sha256_compress_x8_avx2
-  apply WP.spec_mono (rind.x86_64.sha256x8_compress_generated s b _ table_bv)
+  apply WP.spec_mono (sha256x8.compress_spec s b _ table_bv)
   intro r hr j
   have h := congrArg (·[j.val]!) hr
   rw [map_get! _ (by simp), map_get! _ (by simp), getElem!_pos (List.range 8) j.val (by simp),

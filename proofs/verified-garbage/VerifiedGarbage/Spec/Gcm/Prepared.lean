@@ -1,6 +1,6 @@
 module
 
-public import VerifiedGarbage.Spec.Gcm.OutOfPlace
+public import VerifiedGarbage.Spec.Gcm.Precomputed
 
 /-!
 # AES-GCM with prepared GHASH powers
@@ -302,12 +302,6 @@ def sealGatherPreparedSig (L : Layout := .wide) : Sig where
     ("src", .slices .u8 "src_count"), ("dst", .slice true .u8 "len"),
     ("tag", .array true .u8 16)]
 
-/-- The existing round-count and length requirements, on a prepared key context. -/
-def sealGatherPreparedPre (pb : Nat) (L : Layout := .wide) : Curry ((sealGatherPreparedSig L).words pb) (Mem → Prop) :=
-  fun ctx rounds _nonce _nonceLen _aad _aadLen src srcCount _dst len _tag m =>
-    (rounds.toNat = 10 ∨ rounds.toNat = 12 ∨ rounds.toNat = 14) ∧
-      gatheredLen pb m src srcCount.toNat = len.toNat ∧ PreparedRepr m ctx L
-
 /-- The existing signature with a prepared key context. -/
 def openToPreparedSig (L : Layout := .wide) : Sig where
   params := [("ctx", .array false .u64 L.words), ("rounds", .int .usize true),
@@ -338,11 +332,6 @@ def streamCryptPreparedLeak (pb : Nat) (L : Layout := .wide) : Curry ((streamCry
 /-- What `seal_gather` may leak: how many powers are present. -/
 def sealGatherPreparedLeak (pb : Nat) (L : Layout := .wide) : Curry ((sealGatherPreparedSig L).words pb) (Mem → List Nat) :=
   fun ctx _rounds _nonce _nonceLen _aad _aadLen _src _srcCount _dst _len _tag m => [flagLeak m ctx L]
-
-/-- What `open_to` may leak: how many powers are present, and `openToLeak`. -/
-def openToPreparedLeak (pb : Nat) (L : Layout := .wide) : Curry ((openToPreparedSig L).words pb) (Mem → List Nat) :=
-  fun ctx rounds nonce nonceLen aad aadLen src len dst dstLen tag tagLen m =>
-    flagLeak m ctx L :: openToLeak pb ctx rounds nonce nonceLen aad aadLen src len dst dstLen tag tagLen m
 
 /-- The unchanged `openContract` postcondition on a prepared key context. -/
 def openPreparedContract {M : ISA} (A : Abi M) (stack : Nat := 0) (L : Layout := .wide) :
@@ -394,40 +383,5 @@ def streamDecryptPreparedApi (L : Layout := .wide) : Api where
   contracts := some fun A stack => streamDecryptPreparedContract A stack L
   summary := preparedSummary "vg_aes_gcm_stream_decrypt" "streamDecryptPreparedContract" L
   safety := streamDecryptApi.safety ++ [preparedSafety]
-
-/-- The unchanged `sealGatherContract` postcondition on a prepared key context. -/
-def sealGatherPreparedContract {M : ISA} (A : Abi M) (stack : Nat := 0) (L : Layout := .wide) :
-    Contract M :=
-  (sealGatherPreparedSig L).contract A (pre := sealGatherPreparedPre A.ptrBits L)
-    (post := sealGatherPost A.ptrBits)
-    (writeArgs := true) (stack := stack) (leak := some (sealGatherPreparedLeak A.ptrBits L))
-
-/-- `vg_aes_gcm_seal_gather_prepared` on every target. -/
-def sealGatherPreparedApi (L : Layout := .wide) : Api where
-  module := "gcm"
-  name := "vg_aes_gcm_seal_gather_prepared"
-  sig := sealGatherPreparedSig L
-  writeArgs := true
-  contracts := some fun A stack => sealGatherPreparedContract A stack L
-  summary := preparedSummary "vg_aes_gcm_seal_gather" "sealGatherPreparedContract" L
-  safety := sealGatherApi.safety ++ [preparedSafety]
-
-
-/-- The unchanged `openToContract` postcondition on a prepared key context. -/
-def openToPreparedContract {M : ISA} (A : Abi M) (stack : Nat := 0) (L : Layout := .wide) :
-    Contract M :=
-  (openToPreparedSig L).contract A (pre := openToPreparedPre A.ptrBits L)
-    (post := openToPost A.ptrBits)
-    (writeArgs := true) (stack := stack) (leak := some (openToPreparedLeak A.ptrBits L))
-
-/-- `vg_aes_gcm_open_to_prepared` on every target. -/
-def openToPreparedApi (L : Layout := .wide) : Api where
-  module := "gcm"
-  name := "vg_aes_gcm_open_to_prepared"
-  sig := openToPreparedSig L
-  writeArgs := true
-  contracts := some fun A stack => openToPreparedContract A stack L
-  summary := preparedSummary "vg_aes_gcm_open_to" "openToPreparedContract" L
-  safety := openToApi.safety ++ [preparedSafety]
 
 end VG.Spec.Gcm

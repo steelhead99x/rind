@@ -147,7 +147,7 @@ theorem Placed.liftsDirect {im tables c p r} (h : Placed im tables c p r) :
     intro s a n rel v pc total
     obtain ⟨t,b,xs,l,z,e,path,rb,pz,data,obs,log⟩ := go s a n rel v pc total
     refine ⟨_,_,_,_,_,e, .seq path (.word (pz ▸ (by simpa [Image.direct] using fetch)) (take z)),
-      ⟨rb.gpr, rb.sp, rb.nzcv, rb.dit, rb.low, rb.mem⟩, by simp [target,pz,edge.dest], data, ?_, log⟩
+      ⟨rb.gpr, rb.sp, rb.nzcv, rb.dit, rb.low, rb.mem⟩, by simp [target,pz,edge.dest], data, ?_, ⟨log.trace, log.x18, log.x29⟩⟩
     rw [pz]
     simpa using (Chain.join (E := Fixed [q]) obs (u := []) (k := [q]) (y := []) ⟨rfl,rfl,rfl⟩)
   | call reach fetch dest _ ret b =>

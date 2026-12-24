@@ -5,7 +5,8 @@ import VerifiedGarbage.Impl.NatPairs
 import VerifiedGarbage.Proof.Framework.GetElem
 import VerifiedGarbage.Proof.Framework.Mem
 import VerifiedGarbage.Proof.Framework.PlainSimp
-import VerifiedGarbage.Proof.Weierstrass.PointContract
+import VerifiedGarbage.Impl.Weierstrass.Layout.Point
+import VerifiedGarbage.TCB.Artifact
 import VerifiedGarbage.TCB.AArch64.Simd
 
 @[expose] public section

@@ -89,15 +89,7 @@ asn1_oid! {
 }
 
 asn1_oid! {
-    id_X448 OBJECT IDENTIFIER ::= { 1 3 101 111 }
-}
-
-asn1_oid! {
     id_ed25519 OBJECT IDENTIFIER ::= { 1 3 101 112 }
-}
-
-asn1_oid! {
-    id_ed448 OBJECT IDENTIFIER ::= { 1 3 101 113 }
 }
 
 // RFC 9881's ML-DSA OIDs.

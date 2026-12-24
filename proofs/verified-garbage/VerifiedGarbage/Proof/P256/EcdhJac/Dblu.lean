@@ -1,7 +1,6 @@
 module
 
-public import VerifiedGarbage.Proof.P256.EcdhJac.DbluCertificate
-import VerifiedGarbage.Proof.P256.EcdhJac.ZadduCertificate
+public import VerifiedGarbage.Proof.P256.EcdhJac.FieldCase
 import VerifiedGarbage.Proof.P256.EcdhJac.Frame
 public import VerifiedGarbage.Proof.Weierstrass.PrimeOrder
 public import VerifiedGarbage.Proof.P256.EcdhJac.State

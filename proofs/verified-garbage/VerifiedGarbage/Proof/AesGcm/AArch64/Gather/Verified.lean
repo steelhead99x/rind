@@ -55,23 +55,6 @@ theorem pairFacts_ro (l : List (Region × Bool)) (h : ∀ a ∈ l, a.2 = false) 
     rw [h a List.mem_cons_self, h b (List.mem_cons_of_mem _ hb)]
     rfl
 
-set_option linter.unusedSimpArgs false in
-theorem gatherPre_of_spec {s : State} (h : (Proof.AesGcm.sealGatherRoundsContract AArch64.abi 2592).pre s) :
-    gatherPre .plain s := by
-  sig_pre [Proof.AesGcm.sealGatherRoundsContract, Spec.Gcm.sealGatherSig, Spec.Gcm.sealGatherPre,
-    AArch64.abi, AArch64.argRegs, stackArgs_three, List.append_eq] at h
-  rw [Sig.pairFacts, Sig.pairFacts, Sig.pairFacts, pairFacts_ro _ (by simp)] at h
-  simp only [List.map_append, List.filter_append, List.filter_map, List.map_map, List.filterMap_append,
-    List.filterMap_map, List.map_cons, List.map_nil, List.filter_cons, List.filter_nil, Function.comp_def,
-    Bool.not_false, Bool.false_eq_true, ite_true, ite_false, filter_true', filter_false', filterMap_some',
-    filterMap_none', List.map_id', Sig.conj_cons, Sig.conj_append, Sig.conj_map, Bool.cond_false, Bool.cond_true,
-    List.filterMap_cons, List.filterMap_nil, List.append_nil, List.nil_append, Sig.conj, Bool.true_or, Bool.or_true,
-    Bool.false_or, Bool.or_false, List.cons_append, List.singleton_append, Sig.descRegion] at h
-  obtain ⟨w₁, w₂, rd, wr, ⟨kd, kt, nd, nt, ad, at_, dt, dds, ⟨dl, da⟩, tds, tl, ta⟩,
-    bk, bn, ba, bd, bt, ⟨bds, bl, barg⟩, ok, on, oa, od, ot, ⟨ods, ol⟩, hr, hg⟩ := h
-  exact ⟨rd, wr, kd, kt, nd, nt, ad, at_, dds.symm, tds.symm, fun r hr' => ⟨(dl r hr').symm, (tl r hr').symm⟩,
-    dt, da, ta, bk, bn, ba, bds, bl, barg, bd, bt, ok, on, oa, ods, ol, od, ot, w₁, w₂, hr, hg⟩
-
 /-- A state satisfying the precondition of `vg_aes_gcm_seal_gather`: no
 slices, no nonce, additional data or text; the tag at `0x5000`. -/
 def gatherSat : State where
@@ -81,11 +64,6 @@ def gatherSat : State where
   mem a := if a = 0x9011 then 0x50 else 0
   rd := [⟨0x1000, 256⟩, ⟨0x2000, 0⟩, ⟨0x3000, 0⟩, ⟨0x4000, 0⟩, ⟨0x9000, 24⟩]
   wr := [⟨0, 0⟩, ⟨0x5000, 16⟩]
-
-theorem gatherSat_pre : ∃ s, (Proof.AesGcm.sealGatherRoundsContract AArch64.abi 2592).pre s := by
-  sig_implies_sat [Proof.AesGcm.sealGatherRoundsContract, Spec.Gcm.sealGatherSig, Spec.Gcm.sealGatherPre,
-    AArch64.abi, AArch64.argRegs, stackArgs_three, List.append_eq] [gatherSat, stackArg, stackArgAddr, Mem.readW,
-    Mem.read] using gatherSat
 
 theorem depth_of_noFrames {c : Prog isa} (h : c.noFrames = true) : c.aarch64Depth = 0 := by
   induction c <;> simp_all [Code.noFrames, Code.aarch64Depth]

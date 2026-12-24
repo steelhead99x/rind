@@ -2,7 +2,6 @@ module
 
 public import VerifiedGarbage.Proof.Ecdsa.X86_64.MulFn
 import VerifiedGarbage.Proof.Ecdsa.X86_64.Inv
-import VerifiedGarbage.Proof.Ecdsa.Sign
 import VerifiedGarbage.Proof.Ecdsa.X86_64.Scalar
 
 /-!
@@ -190,69 +189,6 @@ def SignPost (c : Cfg) (s₀ s' : State) : Prop :=
   | none => (s'.gpr .rax).setWidth 32 = 0 ∧
       Spec.Ecdsa.bytesAt s'.mem (s₀.gpr .rdi) (2 * c.C.len) = List.replicate (2 * c.C.len) 0
 
-/-- `s`, its check, and the result. -/
-theorem stage₄ (hc : BaseCfgOk c) (hC : Law c.C) {s₀ : State} (hp : Pre c s₀) {base : Addr} (hb : base = s₀.gpr .r8)
-    {s : State} (hS : St₃ c s₀ base s) :
-    WP isa c.scalar.inline s fun s' => (∀ r ∈ Cfg.saved.map Prod.fst, s'.gpr r = s₀.gpr r) ∧ SignPost c s₀ s' := by
-  have h0 := hc.n0
-  have h7 := hc.n10
-  have hn := hS.scr.nowrap
-  obtain hnR := unitMod_pow_two hc.n_odd (64 * c.n)
-  have F := hS.fixed
-  rw [scalar_eq]
-  refine scalarIn_ok hc hS.scr (modN_of hc F.mn) F.r2n
-    fun s₁₀ hs₁₀ hM₁₀ g₁₀ _ wr₁₀ U₁₀ _ dm em trm tdm tem => ?_
-  obtain F₁₀ := F.unch h7 hn (fixedOk_slW (l := [RM, DM, EM, TT, SM, SS, TMP]) (by decide)) U₁₀
-  refine scalarOut_ok hc hs₁₀ hM₁₀ F₁₀.one dm em
-    fun s₁₁ hs₁₁ g₁₁ _ wr₁₁ U₁₁ ss_lt ss => ?_
-  obtain hF := sl_le c h7 (i := FLAG) (by decide)
-  rw [WP.block_append_iff]
-  refine WP.mono (checkNonzero_ok c hs₁₁ h0 (sl_le c h7 (i := SS) (by decide)) (by omega_using [h0, hF]))
-    fun s₁₂ ⟨f₁₂, k₁₂, O₁₂⟩ => ?_
-  obtain hs₁₂ := hs₁₁.of_keepRegs k₁₂ (by decide)
-  obtain F₁₂ := (F₁₀.unch h7 hn (fixedOk_slW (l := [RM, DM, EM, TT, SM, SS, TMP]) (by decide)) U₁₁).unch
-    h7 hn fixedOk_flag O₁₂.unch
-  obtain acc₁₀ : sv c base s₁₀ ACC = sv c base s ACC := sv_unch U₁₀ h7 hn (by decide) (apart_slW (by decide))
-  obtain rr₁₂ : sv c base s₁₂ RR = sv c base s RR :=
-    ((sv_flag O₁₂ h0 h7 hn (i := RR) (by decide) (by decide)).trans
-      (sv_unch U₁₁ h7 hn (by decide) (apart_slW (by decide)))).trans
-      (sv_unch U₁₀ h7 hn (by decide) (apart_slW (by decide)))
-  obtain ss₁₂ : sv c base s₁₂ SS = sv c base s₁₁ SS := sv_flag O₁₂ h0 h7 hn (by decide) (by decide)
-  -- The flag.
-  obtain hflag : word s₁₂.mem base (c.sl FLAG) =
-      if decide ((((0 < dv c s₀ ∧ dv c s₀ < c.C.n) ∧ (0 < kv c s₀ ∧ kv c s₀ < c.C.n)) ∧
-        sv c base s X % c.C.n ≠ 0) ∧ wordsVal s₁₁.mem base (c.sl SS) c.n ≠ 0) then BitVec.allOnes 64 else 0 := by
-    rw [f₁₂, flag_unch U₁₁ h7 h0 hn (by decide), flag_unch U₁₀ h7 h0 hn (by decide), hS.flag,
-      BitVec.allOnes_and, mask_and, mask_and, mask_and]
-    simp only [mask, decide_eq_true_eq]
-  obtain hrsi : s₁₂.gpr .rsi = s₀.gpr .rdi := by
-    rw [k₁₂.gpr _ (by decide), g₁₁ _ (rsi_not_clob _), g₁₀ _ (rsi_not_clob _), hS.rsi]
-  obtain hw : (⟨s₀.gpr .rdi, 2 * c.C.len⟩ : Region) ∈ s₁₂.wr := by
-    rw [k₁₂.wr, wr₁₁, wr₁₀, hS.wr, hp.wr]; simp
-  refine WP.mono (finish_ok hc hs₁₂ hrsi hw (hb ▸ hp.out_sc) hp.out_fit F₁₂.saved _ hflag)
-    fun s' ⟨bytes, rax, saved, _⟩ => ⟨saved, ?_⟩
-  -- The specification.
-  obtain hsig := signWith_eq_of_pos hC (C := c.C) (d := dv c s₀) (e := ev c s₀) (k := kv c s₀) hS.rep hS.x_lt hS.x
-    (s := wordsVal s₁₁.mem base (c.sl SS) c.n) ss_lt (by
-      rw [ss, trm, tdm, tem, acc₁₀, hS.acc, hS.rr, hS.d, hS.e, Lean.Grind.AddCommMonoid.add_comm])
-  unfold SignPost
-  rw [hashToInt_eq c, hsig]
-  rw [ss₁₂, rr₁₂, hS.rr] at bytes
-  by_cases hP : 1 ≤ dv c s₀ ∧ dv c s₀ < c.C.n ∧ 1 ≤ kv c s₀ ∧ kv c s₀ < c.C.n ∧
-      sv c base s X % c.C.n ≠ 0 ∧ wordsVal s₁₁.mem base (c.sl SS) c.n ≠ 0
-  · have hd : decide ((((0 < dv c s₀ ∧ dv c s₀ < c.C.n) ∧ (0 < kv c s₀ ∧ kv c s₀ < c.C.n)) ∧
-        sv c base s X % c.C.n ≠ 0) ∧ wordsVal s₁₁.mem base (c.sl SS) c.n ≠ 0) = true := by
-      simp only [decide_eq_true_eq]; omega_using [hP]
-    rw [ite_eq_left_of_eq_true _ _ (eq_true hP)]
-    refine ⟨by rw [rax, hd]; rfl, ?_⟩
-    rw [bytes, hd, ite_eq_left_of_eq_true _ _ (eq_true rfl), Spec.Ecdsa.encode]
-  · have hd : decide ((((0 < dv c s₀ ∧ dv c s₀ < c.C.n) ∧ (0 < kv c s₀ ∧ kv c s₀ < c.C.n)) ∧
-        sv c base s X % c.C.n ≠ 0) ∧ wordsVal s₁₁.mem base (c.sl SS) c.n ≠ 0) = false := by
-      simp only [decide_eq_false_iff_not]; omega_using [hP]
-    rw [ite_eq_right_of_eq_false _ _ (eq_false hP)]
-    refine ⟨by rw [rax, hd]; rfl, ?_⟩
-    rw [bytes, hd]; rfl
-
 theorem kBitsIf_inline (c : Cfg) (b : Bool) : (c.kBitsIf b).inline = c.kBitsIf b := by
   cases b <;> rfl
 
@@ -274,23 +210,5 @@ def signI (c : Cfg) : Prog isa := signP c (gMulKCI c)
 /-- Where `vg_<curve>_mul_base` calls nothing, the signature inlined is `signI`. -/
 theorem sign_inline_signI {c : Cfg} (hmb : MulBaseOk c) : c.sign.inline = signI c := by
   rw [sign_inline, gMulKC_inline hmb]; rfl
-
-/-- The signature, with `[k]G` by `P`. -/
-theorem sign_okP (hc : BaseCfgOk c) (hC : Law c.C) {P : Prog isa} {W : List (Nat × Nat)} (hP : GMul c c.callsMul P W)
-    {s₀ : State} (hp : Pre c s₀) :
-    WP isa (signP c P) s₀ fun s' => (∀ r ∈ Cfg.saved.map Prod.fst, s'.gpr r = s₀.gpr r) ∧ SignPost c s₀ s' :=
-  stage₁ hc (Or.inr (Or.inr rfl)) hp.setup fun _ S₁ => stage₂ hc hP hp rfl S₁ fun _ S₂ => stage₃ hc S₂ fun _ S₃ =>
-    stage₄ hc hC hp rfl S₃
-
-theorem sign_okI (hc : BaseCfgOk c) (hC : Law c.C) (hT : CombTbls c) {s₀ : State} (hp : Pre c s₀)
-    (hmb : MulBaseOkI c) :
-    WP isa (signI c) s₀ fun s' => (∀ r ∈ Cfg.saved.map Prod.fst, s'.gpr r = s₀.gpr r) ∧ SignPost c s₀ s' :=
-  sign_okP hc hC (gMulKCI_gMul hc hmb hC hT) hp
-
-theorem sign_ok (hc : BaseCfgOk c) (hC : Law c.C) (hT : CombTbls c) {s₀ : State} (hp : Pre c s₀)
-    (hmb : MulBaseOk c := by exact ⟨fun h => absurd h (by decide), fun h => absurd h (by decide)⟩) :
-    WP isa c.sign.inline s₀ fun s' => (∀ r ∈ Cfg.saved.map Prod.fst, s'.gpr r = s₀.gpr r) ∧ SignPost c s₀ s' := by
-  rw [sign_inline_signI hmb]
-  exact sign_okI hc hC hT hp hmb.toI
 
 end VG.Proof.Ecdsa.X86_64

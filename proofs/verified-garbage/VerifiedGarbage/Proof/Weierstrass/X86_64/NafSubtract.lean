@@ -7,7 +7,6 @@ import VerifiedGarbage.Proof.Framework.X86_64.RegUpd
 import VerifiedGarbage.Proof.Framework.X86_64.Exec
 import VerifiedGarbage.Proof.Framework.Mem
 import VerifiedGarbage.Proof.Framework.PlainSimp
-public import VerifiedGarbage.Proof.Weierstrass.MontContract
 
 /-! The five-, seven- and ten-word subtractions used by signed scalar recoding, and the value of the
 scalar's registers (`nafValN`). -/

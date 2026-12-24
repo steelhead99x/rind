@@ -7,8 +7,8 @@ public import VerifiedGarbage.Spec.Hmac.Generic
 public import VerifiedGarbage.TCB.X86_64.Target
 import all Rind.VgAudit.Artifacts.HmacSha384.X86_64
 import all Rind.VgAudit.Artifacts.HmacSha512.X86_64
-import all VerifiedGarbage.Artifacts.HmacSha384.X86_64
-import all VerifiedGarbage.Artifacts.HmacSha512.X86_64
+import all VgOwned.Artifacts.HmacSha384.X86_64
+import all VgOwned.Artifacts.HmacSha512.X86_64
 public section
 
 /-!

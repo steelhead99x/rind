@@ -110,6 +110,26 @@ theorem resume (k n x y : Bytes) (c : Word) (hk : k.length = 32) (hn : n.length 
     rw [first k n (t ++ y) d hk hn,consume _ _ _ _ _ (by simp only [hb]; omega),short _ _ _ _ ht.le]
     simp [next,hc,show x.drop (x.length/64*64) = t from rfl,hz,d]
 
+/-- Encrypting zeros after `t`, to the end of its last block, encrypts `t` and
+gives the keystream `next` keeps. -/
+theorem padded (k n : Bytes) (c : BitVec 32) (t : Bytes) (hk : k.length = 32) (hn : n.length = 12) :
+    chacha20.encrypt k c n (t ++ List.replicate ((t.length+63)/64*64 - t.length) 0) =
+      chacha20.encrypt k c n t ++ (next k n c t).unused := by
+  have h := resume k n t (List.replicate ((t.length+63)/64*64 - t.length) 0) c hk hn
+  have hu : (next k n c t).unused.length = (t.length+63)/64*64 - t.length := by
+    simp only [next]
+    split
+    · rename_i hz
+      simp only [List.isEmpty_iff,List.drop_eq_nil_iff] at hz
+      simp only [List.length_nil]; omega
+    · rename_i hz
+      simp only [List.isEmpty_iff,List.drop_eq_nil_iff] at hz
+      rw [List.length_drop,s2n.length_block _ _ _ hk hn,List.length_drop]
+      omega
+  rw [h,future,zeros,List.take_of_length_le hu.le,
+    List.drop_eq_nil_of_le (by rw [List.length_replicate]; exact hu.ge)]
+  exact congrArg (chacha20.encrypt k c n t ++ ·) (List.append_nil _)
+
 /-- Counter wrap is harmless after the final block. The unused bytes may
 still be consumed, but there is no space left for another block. -/
 def Ready (s : Cursor) (len : Nat) : Prop :=

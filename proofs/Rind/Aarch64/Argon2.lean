@@ -2,7 +2,7 @@ module
 -- SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 public import Rind.Argon2.Backend
 public import Rind.Argon2Neon.Funs
-public import Rind.Aarch64.Argon2Correct
+public import Rind.Aarch64.Argon2Sail
 public import Rind.Aarch64.Abi
 public import Rind.Aarch64.CtEqual
 @[expose] public section
@@ -42,8 +42,8 @@ theorem compress_spec (sha : Bool) (x y : Argon2Block) (out : Option Argon2Block
   have run : WP.spec (compress sha x y out) (fun r => r = result x y out) := by
     refine rind.aarch64.aapcs64_call.argon2 (.argon2 sha x y out) _ ?_
     intro s hs
-    obtain ⟨tr, t, ex, frame, eq⟩ := correct hs
-    exact ⟨tr, t, ex, frame, fun _ read => unique read eq⟩
+    obtain ⟨tr, t, run, frame, eq⟩ := (sail sha).1 (x, y, out) _ hs
+    exact ⟨tr, t, run, frame, fun _ read => unique read eq⟩
   obtain ⟨r, hr, he⟩ := returned run
   exact hr.trans (congrArg ok he)
 

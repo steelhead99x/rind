@@ -2,14 +2,11 @@ module
 
 public import VerifiedGarbage.Proof.AesGcm.AArch64.Contract
 
-import VerifiedGarbage.Proof.AesGcm.AArch64.Gather.LoopCT
 public import VerifiedGarbage.Proof.AesGcm.AArch64.Gather.Fn
 public import VerifiedGarbage.Proof.AesGcm.AArch64.DirectGather.FragmentLoop
-import VerifiedGarbage.Proof.AesGcm.ScratchGather
 import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.AddrArith
 public import VerifiedGarbage.Proof.AesGcm.AArch64.Gather.Verified
-public import VerifiedGarbage.Proof.AesGcm.AArch64.DirectGather.Guard
 public import VerifiedGarbage.Proof.Framework.AArch64.ScrubProved
 import VerifiedGarbage.Proof.AesGcm.AArch64.Callee
 import VerifiedGarbage.Proof.Framework.AArch64.VecPreserved
@@ -36,7 +33,6 @@ import VerifiedGarbage.Proof.Cmac.Frame
 import VerifiedGarbage.Proof.Cmac.Spec
 public import VerifiedGarbage.Proof.AesGcm.AArch64.DirectGather.FinishSpec
 import VerifiedGarbage.Proof.AesGcm.AArch64.DirectGather.FinishCT
-import VerifiedGarbage.Proof.AesGcm.AArch64.DirectGather.FragmentCT
 import VerifiedGarbage.Proof.AesGcm.AArch64.Stitch.ShortCT
 import VerifiedGarbage.Proof.Framework.RelCTAssoc
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.RelBase
@@ -53,28 +49,6 @@ open VG.Impl.AesGcm.AArch64.DirectGather
 /-- The largest bounded record body uses 752 stack bytes. Input slices may
 be disjoint, or a single descriptor may name the destination itself. -/
 abbrev boundedStack (s : State) : Region := ⟨s.sp - 752,752⟩
-
-structure BoundedLay (s : State) (extraReads : List Region := []) : Prop where
-  rd : s.rd = [kR .plain s,nR s,aR s,dsR s] ++ lsR s ++ (argR s :: extraReads)
-  wr : s.wr = [dR s,tgR s]
-  kd : (kR .plain s).Disjoint (dR s)
-  dsDst : (dsR s).Disjoint (dR s)
-  dt : (dR s).Disjoint (tgR s)
-  da : (dR s).Disjoint (argR s)
-  bk : (boundedStack s).Disjoint (kR .plain s)
-  bn : (boundedStack s).Disjoint (nR s)
-  ba : (boundedStack s).Disjoint (aR s)
-  bds : (boundedStack s).Disjoint (dsR s)
-  bl : ∀ r ∈ lsR s, (boundedStack s).Disjoint r
-  barg : (boundedStack s).Disjoint (argR s)
-  bd : (boundedStack s).Disjoint (dR s)
-  bt : (boundedStack s).Disjoint (tgR s)
-  w₁ : 752 ≤ s.sp.toNat
-  hR : (s.gpr .x1).toNat = 10 ∨ (s.gpr .x1).toNat = 12 ∨ (s.gpr .x1).toNat = 14
-  hgl : gl s (Cnt s) = L s
-  ods : (Src s).toNat + Cnt s*16 ≤ 2^64
-  source : (∀ r ∈ lsR s, r.Disjoint (dR s)) ∨
-    (Cnt s = 1 ∧ sb s.mem (Src s) 0 = Dst s)
 
 theorem stackArg_contains (s : State) (i : Nat) (hi : i < 3) :
     (argR s).Contains (stackArgAddr s i) 8 := by
@@ -112,19 +86,6 @@ theorem LocalMem.read {size : Fin 753} {s t : State} (h : LocalMem size s t) :
   rw [h.rd,h.wr]
   exact Covers.append (Covers.refl _) (Covers.of_mem fun _ hr => List.mem_cons_of_mem _ hr)
 
-theorem LocalMem.arg {size : Fin 753} {s t : State} (h : LocalMem size s t) {extra : List Region} (l : BoundedLay s extra) (i : Nat) (hi : i < 3) :
-    t.mem.readW (base size s + BitVec.ofNat 64 (size.val+8*i)) 64 = stackArg s i := by
-  rw [scratchArg]
-  change t.mem.read _ 8 = s.mem.read _ 8
-  apply h.frame.read (r := argR s)
-  · exact stackArg_contains s i hi
-  · intro q hq
-    simp only [List.mem_singleton] at hq
-    subst q
-    apply Region.Disjoint.sub_right _ (scratch_sub size s)
-    exact l.barg.symm
-  · decide
-
 theorem LocalMem.scratchWr {size : Fin 753} {s t : State} (h : LocalMem size s t) : Covers [scratch size s] t.wr :=
   Covers.of_mem fun r hr => by rw [h.wr]; exact List.mem_cons.mpr (.inl (List.mem_singleton.mp hr))
 
@@ -138,17 +99,6 @@ abbrev scratch_sub := Compact.scratch_sub size
 abbrev scratchArg := Compact.scratchArg size
 abbrev blocks (s : State) := (L s+15)/16
 abbrev textOff (s : State) := authO+112-16*blocks s
-
-theorem descriptors_lt {s : State} {extra : List Region} (l : BoundedLay s extra) : 16 * Cnt s < 2^64 := by
-  have bound := l.ods
-  apply Nat.lt_of_not_ge
-  intro h
-  have eq : Cnt s * 16 = 2^64 := by omega
-  apply l.bds (s.sp-752) (by simp [Region.Contains])
-  change (((s.sp-752) - Src s).toNat + 1 ≤ Cnt s * 16)
-  rw [eq]
-  have := ((s.sp-752) - Src s).isLt
-  omega
 
 structure Cursors (s t : State) : Prop where
   d : t.gpr .x2 = Dst s
@@ -169,13 +119,6 @@ open VG VG.AArch64 VG.Impl.AesGcm.AArch64.DirectGather VG.Proof.AesGcm.AArch64.G
 open VG.AArch64.Scrub VG.Impl.Scrub.AArch64
 
 abbrev recordWithin (limit : Nat) (s : State) := NL s = 12 ∧ AL s ≤ 16 ∧ L s ≤ limit
-
-def layoutRecordContract (pre : State → Prop) (limit : Nat) : Contract isa where
-  pre s := pre s ∧ recordWithin limit s
-  post := gatherPost
-  pub := gatherPub
-
-abbrev boundedRecordContract := layoutRecordContract (gatherPre .plain)
 
 private def shortSat : State :=
   { gatherSat with
@@ -840,26 +783,3 @@ end VG.Proof.AesGcm.AArch64.DirectGather
 /-! The public lengths select the AES round count, the AAD layout, and each
 descriptor's loop bounds. The two traces also share the tag output address. -/
 public section
-namespace VG.Proof.AesGcm.AArch64.DirectGather
-
-open VG VG.AArch64 VG.Impl.AesGcm.AArch64.DirectGather VG.Proof.AesGcm.AArch64.Gather
-open VG.Proof.AesGcm.AArch64 (Eq2 TT rel_seq rel_taint ct_of)
-
-theorem descriptorBytes_agree {a b u v : State} {extra : List Region} (la : BoundedLay a extra)
-    (pub : gatherPub a b) (ds : u.gpr .x6 = Src a) (n : u.gpr .x7 = a.gpr .x7)
-    (left : ∀ {x}, (dsR a).Contains x 1 → u.mem x = a.mem x)
-    (right : ∀ {x}, (dsR b).Contains x 1 → v.mem x = b.mem x) :
-    ∀ i < 16*Fragment.num u, u.mem (Fragment.off (Fragment.ds u) i) =
-      v.mem (Fragment.off (Fragment.ds u) i) := by
-  obtain ⟨_,_,_,_,_,_,q6,q7,_,_,_,_,_,descs⟩ := pub
-  intro i hi
-  have lim := descriptors_lt la
-  have hi' : i < Cnt a * 16 := by simpa only [Fragment.num,n,Cnt,Nat.mul_comm] using hi
-  have A : (dsR a).Contains (Src a + BitVec.ofNat 64 i) 1 := Offset.contains_base (Src a) (by omega : i+1 ≤ Cnt a*16) (by omega)
-  have B : (dsR b).Contains (Src a + BitVec.ofNat 64 i) 1 := by
-    change (dsR a).Contains (Src a + BitVec.ofNat 64 i) 1 at A
-    simpa only [dsR,Src,Cnt,← q7,← q6] using A
-  simp only [Fragment.off,Fragment.ds,ds]
-  exact (left A).trans ((descs i hi').trans (right B).symm)
-
-end VG.Proof.AesGcm.AArch64.DirectGather

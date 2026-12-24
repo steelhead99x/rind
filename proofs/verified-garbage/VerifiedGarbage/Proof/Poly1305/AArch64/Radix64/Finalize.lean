@@ -5,7 +5,6 @@ import VerifiedGarbage.Proof.Poly1305.AArch64.Radix64.Lit
 import VerifiedGarbage.Proof.Poly1305.AArch64.Radix64.Update
 import VerifiedGarbage.Proof.Poly1305.AArch64.Radix64.AddS
 public import VerifiedGarbage.Proof.Poly1305.AArch64.Buffer
-public import VerifiedGarbage.Proof.Poly1305.Contract
 public import VerifiedGarbage.Proof.Poly1305.AArch64.Radix64.Setup
 import VerifiedGarbage.Proof.Poly1305.AArch64.Radix64.Reduce
 import VerifiedGarbage.Proof.Poly1305.Stream
@@ -440,26 +439,5 @@ theorem finalize_ct : ConstantTime isa Proof.Poly1305.finalizeAArch64.pre
   refine ⟨hsp, fun r hr => ?_⟩
   simp only [VG.AArch64.Taint.mem_ofRegs, List.mem_cons, List.not_mem_nil, or_false] at hr
   rcases hr with rfl | rfl | rfl <;> with_reducible assumption
-
-theorem finalize_verified :
-    Verified AArch64.target Impl.Poly1305.AArch64.Radix64.finalize (Proof.Poly1305.finalizeScratchContract
-      AArch64.abi) :=
-  Verified.of_correct finalize_ok finalize_ct
-    { pre := by
-        sig_implies_pre [Proof.Poly1305.finalizeScratchContract, Proof.Poly1305.finalizeScratchSig, Spec.Poly1305.finalizePost,
-          Proof.Poly1305.finalizeAArch64, AArch64.abi, AArch64.argRegs]
-      post := by
-        intro s s' _ h
-        sig_eval [Proof.Poly1305.finalizeScratchContract, Proof.Poly1305.finalizeScratchSig, Spec.Poly1305.finalizePost, AArch64.abi,
-          AArch64.argRegs]
-        intro key msg hb hc
-        exact h key msg hb (count_mod hc)
-      pub := by
-        sig_implies_pub [Proof.Poly1305.finalizeScratchContract, Proof.Poly1305.finalizeScratchSig, Spec.Poly1305.finalizePost,
-          Proof.Poly1305.finalizeAArch64, AArch64.abi, AArch64.argRegs]
-      sat := by
-        sig_implies_sat [Proof.Poly1305.finalizeScratchContract, Proof.Poly1305.finalizeScratchSig, Spec.Poly1305.finalizePost, AArch64.abi,
-          AArch64.argRegs, Proof.Poly1305.AArch64.Radix64.finalizeSat]
-          [Proof.Poly1305.AArch64.Radix64.finalizeSat] using Proof.Poly1305.AArch64.Radix64.finalizeSat }
 
 end VG.Proof.Poly1305.AArch64.Radix64

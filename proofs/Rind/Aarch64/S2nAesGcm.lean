@@ -71,10 +71,10 @@ open rind.s2n rind.simd in
 https://github.com/awslabs/s2n-bignum/blob/aa59eba476b9f08fd1f09b6db5ede656f2f48eb0/arm/proofs/aes128_gcm_enc.ml#L3098 -/
 theorem aes128_gcm_enc_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec : Std.Array U8 16#usize)
     (keys : Std.Array (Std.Array U8 16#usize) 11#usize)
-    (htable : Std.Array (Std.Array U64 2#usize) 6#usize) (tag0 : BitVec 128) (nonce : BitVec 96)
+    (htable : Std.Array (Std.Array U64 2#usize) 12#usize) (tag0 : BitVec 128) (nonce : BitVec 96)
     (c : Nat) (rk : List (BitVec 128)) (inblock : Nat → BitVec 128) (hn : blocks.length < 2 ^ 57)
     (hin : GcmKernelIn blocks tag ivec (keys.val.map (fun k => loadBytes k.val)) tag0 nonce c rk inblock)
-    (hh : htable.val = (htable4 (ghashTwist (aes128Cipher 0#128 rk))).map wordsOf) :
+    (hh : htable.val.take 6 = (htable4 (ghashTwist (aes128Cipher 0#128 rk))).map wordsOf) :
     low.aarch64.aes128_gcm_enc.aes128_gcm_enc blocks tag ivec keys htable ⦃ r =>
       GcmKernelOut aes128Cipher (nistCipherBlock aes128Cipher c nonce rk inblock) blocks.length tag0 nonce c rk
         inblock r ⦄ :=
@@ -86,10 +86,10 @@ open rind.s2n rind.simd in
 https://github.com/awslabs/s2n-bignum/blob/aa59eba476b9f08fd1f09b6db5ede656f2f48eb0/arm/proofs/aes128_gcm_dec.ml#L3393 -/
 theorem aes128_gcm_dec_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec : Std.Array U8 16#usize)
     (keys : Std.Array (Std.Array U8 16#usize) 11#usize)
-    (htable : Std.Array (Std.Array U64 2#usize) 6#usize) (tag0 : BitVec 128) (nonce : BitVec 96)
+    (htable : Std.Array (Std.Array U64 2#usize) 12#usize) (tag0 : BitVec 128) (nonce : BitVec 96)
     (c : Nat) (rk : List (BitVec 128)) (inblock : Nat → BitVec 128) (hn : blocks.length < 2 ^ 57)
     (hin : GcmKernelIn blocks tag ivec (keys.val.map (fun k => loadBytes k.val)) tag0 nonce c rk inblock)
-    (hh : htable.val = (htable4 (ghashTwist (aes128Cipher 0#128 rk))).map wordsOf) :
+    (hh : htable.val.take 6 = (htable4 (ghashTwist (aes128Cipher 0#128 rk))).map wordsOf) :
     low.aarch64.aes128_gcm_dec.aes128_gcm_dec blocks tag ivec keys htable ⦃ r =>
       GcmKernelOut aes128Cipher (nistInputBlock inblock) blocks.length tag0 nonce c rk inblock r ⦄ :=
   aes128_gcm_dec_spec_generated blocks tag ivec keys htable tag0 nonce c rk inblock hn
@@ -131,10 +131,10 @@ open rind.s2n rind.simd in
 https://github.com/awslabs/s2n-bignum/blob/aa59eba476b9f08fd1f09b6db5ede656f2f48eb0/arm/proofs/aes256_gcm_enc.ml#L4070 -/
 theorem aes256_gcm_enc_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec : Std.Array U8 16#usize)
     (keys : Std.Array (Std.Array U8 16#usize) 15#usize)
-    (htable : Std.Array (Std.Array U64 2#usize) 6#usize) (tag0 : BitVec 128) (nonce : BitVec 96)
+    (htable : Std.Array (Std.Array U64 2#usize) 12#usize) (tag0 : BitVec 128) (nonce : BitVec 96)
     (c : Nat) (rk : List (BitVec 128)) (inblock : Nat → BitVec 128) (hn : blocks.length < 2 ^ 57)
     (hin : GcmKernelIn blocks tag ivec (keys.val.map (fun k => loadBytes k.val)) tag0 nonce c rk inblock)
-    (hh : htable.val = (htable4 (ghashTwist (aes256Cipher 0#128 rk))).map wordsOf) :
+    (hh : htable.val.take 6 = (htable4 (ghashTwist (aes256Cipher 0#128 rk))).map wordsOf) :
     low.aarch64.aes256_gcm_enc.aes256_gcm_enc blocks tag ivec keys htable ⦃ r =>
       GcmKernelOut aes256Cipher (nistCipherBlock aes256Cipher c nonce rk inblock) blocks.length tag0 nonce c rk
         inblock r ⦄ :=
@@ -146,10 +146,10 @@ open rind.s2n rind.simd in
 https://github.com/awslabs/s2n-bignum/blob/aa59eba476b9f08fd1f09b6db5ede656f2f48eb0/arm/proofs/aes256_gcm_dec.ml#L3933 -/
 theorem aes256_gcm_dec_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec : Std.Array U8 16#usize)
     (keys : Std.Array (Std.Array U8 16#usize) 15#usize)
-    (htable : Std.Array (Std.Array U64 2#usize) 6#usize) (tag0 : BitVec 128) (nonce : BitVec 96)
+    (htable : Std.Array (Std.Array U64 2#usize) 12#usize) (tag0 : BitVec 128) (nonce : BitVec 96)
     (c : Nat) (rk : List (BitVec 128)) (inblock : Nat → BitVec 128) (hn : blocks.length < 2 ^ 57)
     (hin : GcmKernelIn blocks tag ivec (keys.val.map (fun k => loadBytes k.val)) tag0 nonce c rk inblock)
-    (hh : htable.val = (htable4 (ghashTwist (aes256Cipher 0#128 rk))).map wordsOf) :
+    (hh : htable.val.take 6 = (htable4 (ghashTwist (aes256Cipher 0#128 rk))).map wordsOf) :
     low.aarch64.aes256_gcm_dec.aes256_gcm_dec blocks tag ivec keys htable ⦃ r =>
       GcmKernelOut aes256Cipher (nistInputBlock inblock) blocks.length tag0 nonce c rk inblock r ⦄ :=
   aes256_gcm_dec_spec_generated blocks tag ivec keys htable tag0 nonce c rk inblock hn

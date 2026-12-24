@@ -105,8 +105,8 @@ private theorem s2n_row (N : Std.Usize) (z : Std.Array U64 N) (table : Slice U64
 /-- Row `index` of `table` in a fresh array, by the AVX2 copy. -/
 private theorem avx2_row (N : Std.Usize) (z : Std.Array U64 N) (table : Slice U64) (height idx : U64)
     (token : low.x86_64.cpu.HaveAvx2) (avx : low.x86_64.cpu.HaveAvx2.check = ok (some token))
-    (size : table.length = height.val * N.val) (hw : 8 * N.val < 2 ^ 64)
-    (small : 8 * table.length < 2 ^ 64) (hidx : idx.val < height.val) :
+    (size : table.length = height.val * N.val) (hw : 8 * N.val < 2 ^ 63)
+    (small : 8 * table.length < 2 ^ 63) (hidx : idx.val < height.val) :
     (do
       let s1 ← low.x86_64.bignum_copy_row_from_table_avx2.copy_row (Array.to_slice z) table height idx token
       ok (Array.from_slice z s1)) ⦃ r => r.val = (table.val.drop (idx.val * N.val)).take N.val ⦄ := by
@@ -144,13 +144,13 @@ private theorem mask_spec (N : Std.Usize) (z : Std.Array U64 N) (mask : U64) :
 
 private theorem select_spec (cpu : RunsSelect) (N : Std.Usize) (z : Std.Array U64 N)
     (table : Slice U64) (height : U64) (index : U8) (hh : height = 16#u64 ∨ height = 64#u64)
-    (pos : 0 < N.val) (size : table.length = height.val * N.val) (small : 8 * table.length < 2 ^ 64) :
+    (pos : 0 < N.val) (size : table.length = height.val * N.val) (small : 8 * table.length < 2 ^ 63) :
     low.x86_64.bignum_point_select.select z table height index ⦃ r =>
       r.val = tableRow N.val table.val index.val ⦄ := by
   have nz : 0 < height.val := by rcases hh with rfl | rfl <;> decide
   have bound := Nat.mul_le_mul_right N.val nz
   rw [Nat.one_mul] at bound
-  have hw : 8 * N.val < 2 ^ 64 := by rw [size] at small; omega
+  have hw : 8 * N.val < 2 ^ 63 := by rw [size] at small; omega
   obtain ⟨hm, hs⟩ := masks height hh index.bv
   unfold low.x86_64.bignum_point_select.select
   simp only [lift, bind_ok, core.num.U64.wrapping_neg, low.ct.opaque, U64.Insts.RindLowCtOpaque.opaque,
@@ -195,10 +195,10 @@ private theorem select_spec (cpu : RunsSelect) (N : Std.Usize) (z : Std.Array U6
     fun z1 hz1 => WP.spec_mono (mask_spec N z1 mask) fun r hr => hr.trans (finish z1 hz1)
   obtain ⟨t, check⟩ := cpu
   split
-  · exact WP.spec_bind (s2n_row N z table height safe size hw hidx) rest
+  · exact WP.spec_bind (s2n_row N z table height safe size (by omega) hidx) rest
   · rw [check, bind_ok]
     cases t with
-    | none => exact WP.spec_bind (s2n_row N z table height safe size hw hidx) rest
+    | none => exact WP.spec_bind (s2n_row N z table height safe size (by omega) hidx) rest
     | some token => exact WP.spec_bind (avx2_row N z table height safe token check size hw small hidx) rest
 
 /-- `bignum_aff_point_select_p256` returns row `index` of P-256's table of

@@ -31,13 +31,6 @@ pub static X25519: Algorithm = Algorithm {
     parse_public: x25519_public_key,
 };
 
-pub static X448: Algorithm = Algorithm {
-    id: AlgorithmId::X448,
-    generate: Keyed::<X448Curve>::generate,
-    load: Keyed::<X448Curve>::load,
-    parse_public: x448_public_key,
-};
-
 pub static ECDH_P256: Algorithm = Algorithm {
     id: AlgorithmId::EcdhP256,
     generate: Keyed::<curve::P256>::generate,
@@ -71,8 +64,8 @@ impl PrivateKey {
     }
 
     /// Loads a private key for `algorithm` from its scalar: any 32 bytes
-    /// for X25519 or 56 for X448, or a NIST curve's big-endian scalar, exactly the
-    /// curve's length and refused unless it is from 1 to n - 1.
+    /// for X25519, or a NIST curve's big-endian scalar, exactly the curve's
+    /// length and refused unless it is from 1 to n - 1.
     ///
     /// This suits a JWK's `d`; prefer [`Self::from_pkcs8`] for stored keys.
     pub fn from_scalar(algorithm: &'static Algorithm, scalar: &[u8]) -> Result<Self, Error> {
@@ -81,8 +74,8 @@ impl PrivateKey {
 
     /// Loads a PKCS#8 private key for `algorithm`.
     ///
-    /// X25519 and X448 take RFC 8410 v1 or v2 and check a v2 public key
-    /// against the private key. A NIST curve takes v1 `ECPrivateKey` on its curve, as
+    /// X25519 takes RFC 8410 v1 or v2 and checks a v2 public key against
+    /// the private key. A NIST curve takes v1 `ECPrivateKey` on its curve, as
     /// [`ecdsa::KeyPair::from_pkcs8`](crate::ecdsa::KeyPair::from_pkcs8)
     /// does.
     pub fn from_pkcs8(algorithm: &'static Algorithm, der: &[u8]) -> Result<Self, Error> {
@@ -93,7 +86,7 @@ impl PrivateKey {
     /// [`ecdsa::KeyPair::from_sec1`](crate::ecdsa::KeyPair::from_sec1)
     /// does.
     ///
-    /// X25519 and X448 have no SEC1 encoding and refuse every key.
+    /// X25519 has no SEC1 encoding and refuses every key.
     pub fn from_sec1(algorithm: &'static Algorithm, der: &[u8]) -> Result<Self, Error> {
         (algorithm.load)(algorithm, Source::Sec1(der))
     }
@@ -111,28 +104,26 @@ impl PrivateKey {
     /// Agrees on a secret with the peer's encoded public key.
     ///
     /// The peer's key is parsed for this key's algorithm, and refused if it
-    /// is malformed or off a NIST curve. X25519 and X448 reject all-zero
+    /// is malformed or off a NIST curve. X25519 rejects all-zero
     /// output from small-order points ([RFC 7748 section 6](https://datatracker.ietf.org/doc/html/rfc7748#section-6)).
     /// A NIST curve's key is an uncompressed point, as TLS sends it;
     /// [`PublicKey::new`] decompresses a compressed or hybrid one.
     pub fn agree(&self, peer: &[u8]) -> Result<SharedSecret, Error> {
         Ok(SharedSecret(match &self.private {
             Private::X25519(key) => key.agree(peer),
-            Private::X448(key) => key.agree(peer),
             Private::P256(key) => key.agree(peer),
             Private::P384(key) => key.agree(peer),
             Private::P521(key) => key.agree(peer),
         }?))
     }
 
-    /// Encodes the private key as PKCS#8: v1 for X25519 and X448, and for a NIST
+    /// Encodes the private key as PKCS#8: v1 for X25519, and for a NIST
     /// curve as [`ecdsa::KeyPair::to_pkcs8`](crate::ecdsa::KeyPair::to_pkcs8)
     /// does, with its public key.
     pub fn to_pkcs8(&self) -> Pkcs8 {
         let public = self.public.as_ref();
         Pkcs8::encode::<MAX_CURVE_PKCS8_LEN>(|output| match &self.private {
             Private::X25519(key) => key.to_pkcs8(public, output),
-            Private::X448(key) => key.to_pkcs8(public, output),
             Private::P256(key) => key.to_pkcs8(public, output),
             Private::P384(key) => key.to_pkcs8(public, output),
             Private::P521(key) => key.to_pkcs8(public, output),
@@ -144,7 +135,6 @@ impl PrivateKey {
         let _entry = low::Entry::new_secret();
         Scalar(Buffer::encode(|output| match &self.private {
             Private::X25519(key) => key.to_scalar(output),
-            Private::X448(key) => key.to_scalar(output),
             Private::P256(key) => key.to_scalar(output),
             Private::P384(key) => key.to_scalar(output),
             Private::P521(key) => key.to_scalar(output),
@@ -224,14 +214,13 @@ impl<T> ZeroableRef<T> {
 
 The model departs from the Rust as follows, and adds no axiom:
 
-- `&'static Algorithm` is which of the five statics it is, and its `generate`
+- `&'static Algorithm` is which of the four statics it is, and its `generate`
   and `load` are `Algorithm.generate` and `Algorithm.load`, each a match on
   that static giving the function the static names: `Algorithm`'s fields are
   private to `high::agreement`, which builds no other. `admin/prove` checks
   that the quote holds every `= Algorithm {` there. The separate HPKE setup
   translation models `parse_public` for `PublicKey::new` and `from_spki`.
   Agreement takes the peer's bytes directly.
-/- armv7: - X448's `Agree` implementation is opaque. -/
 - P-256's `random` is `p256::PrivateKey::generate`, which
   `Rind.X86_64.P256Dispatch` models by its draws.
 - `Ops<K::Key>` holds nothing, and `Keyed::agree` calls `K::agree` directly: `Ops`
@@ -306,20 +295,12 @@ def high.agreement.p384Agree : high.agreement.Agree high.curve.P384 mid.p384.Pri
 def high.agreement.p521Agree : high.agreement.Agree high.curve.P521 mid.p521.PrivateKey :=
   { high.curve.P521.Insts.RindHighAgreementAgreePrivateKey with random := mid.p521.PrivateKey.generate }
 
--- BEGIN x86_64
-abbrev high.agreement.x448Agree := high.agreement.X448Curve.Insts.RindHighAgreementAgreePrivateKey
--- END x86_64
--- armv7: /-- Opaque boundary for X448, which none of the other curves' theorems use. -/
--- armv7: opaque high.agreement.x448Agree : high.agreement.Agree high.agreement.X448Curve mid.x448.PrivateKey := by
--- armv7:   constructor <;> exact default
-
 /-- An `Algorithm`'s `generate`, given the static itself, as `PrivateKey::generate`
 passes it. -/
 def high.agreement.Algorithm.generate (algorithm : high.agreement.Algorithm) :
     Result (core.result.Result high.agreement.PrivateKey error.Error) :=
   match algorithm with
   | .X25519 => high.agreement.Keyed.generate high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey algorithm
-  | .X448 => high.agreement.Keyed.generate high.agreement.x448Agree algorithm
   | .ECDH_P256 => high.agreement.Keyed.generate high.agreement.p256Agree algorithm
   | .ECDH_P384 => high.agreement.Keyed.generate high.agreement.p384Agree algorithm
   | .ECDH_P521 => high.agreement.Keyed.generate high.agreement.p521Agree algorithm
@@ -332,16 +313,12 @@ def high.agreement.Algorithm.load (algorithm : high.agreement.Algorithm)
   match algorithm with
   | .X25519 =>
     high.agreement.Keyed.load high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey algorithm source
-  | .X448 => high.agreement.Keyed.load high.agreement.x448Agree algorithm source
   | .ECDH_P256 => high.agreement.Keyed.load high.agreement.p256Agree algorithm source
   | .ECDH_P384 => high.agreement.Keyed.load high.agreement.p384Agree algorithm source
   | .ECDH_P521 => high.agreement.Keyed.load high.agreement.p521Agree algorithm source
 
 /-- The `X25519` static. -/
 def high.agreement.X25519 : high.agreement.Algorithm := .X25519
-
-/-- The `X448` static. -/
-def high.agreement.X448 : high.agreement.Algorithm := .X448
 
 /-- The `ECDH_P256` static. -/
 def high.agreement.ECDH_P256 : high.agreement.Algorithm := .ECDH_P256
@@ -386,7 +363,6 @@ def high.agreement.PrivateKey.agree (self : high.agreement.PrivateKey) (peer : S
   let r ← match self.private with
     | .X25519 key =>
       high.agreement.Keyed.agree high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey key peer
-    | .X448 key => high.agreement.Keyed.agree high.agreement.x448Agree key peer
     | .P256 key => high.agreement.Keyed.agree high.curve.P256.Insts.RindHighAgreementAgreePrivateKey key peer
     | .P384 key => high.agreement.Keyed.agree high.curve.P384.Insts.RindHighAgreementAgreePrivateKey key peer
     | .P521 key => high.agreement.Keyed.agree high.curve.P521.Insts.RindHighAgreementAgreePrivateKey key peer

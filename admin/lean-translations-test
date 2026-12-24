@@ -24,7 +24,7 @@ def leaves(*modules):
     return subprocess.check_output([BASH, "admin/lean-translations", "--leaves", *args], cwd=ROOT, text=True).split()
 
 
-for model in ("AesNohwCbcModel", "AesGcmModel", "GhashNohw"):
+for model in ("AesGcmModel", "GhashNohw"):
     assert "Rind.X86_64.AesOps.Funs" in leaves(model), model
 controls = leaves("P256", "ChaCha20Cipher")
 assert {"Rind.X86_64.Nist.Funs", "Rind.X86_64.ChaCha20.Funs"} <= set(controls), controls
@@ -59,18 +59,16 @@ with TemporaryDirectory(dir=scratch) as directory:
     # all three families even when their outputs are absent from the checkout.
     write(rind / "X86_64/Abi.lean", "module\npublic import Rind.X86_64.Generated.AssemblyLinked\n")
     write(rind / "X86_64/Generated/AssemblyLinked.lean", "module\n"
-          "public import Rind.X86_64.MlDsaPointBinding\n"
-          "public import Rind.X86_64.KeccakPermuteBinding\n"
+          "public import Rind.X86_64.MlDsa.AssemblyExternal\n"
+          "public import Rind.X86_64.SlhDsa.AssemblyExternal\n"
           "public import Rind.X86_64.RsaMontBinding\n")
-    write(rind / "X86_64/MlDsaPointBinding.lean", "module\npublic import Rind.X86_64.MlDsa.AssemblyExternal\n")
-    write(rind / "X86_64/KeccakPermuteBinding.lean", "module\npublic import Rind.X86_64.SlhDsa.AssemblyExternal\n")
     write(rind / "X86_64/RsaMontBinding.lean", "module\npublic import Rind.X86_64.Rsa.AssemblyExternal\n")
     write(rind / "X86_64/MlDsa/AssemblyExternal.lean", "module\npublic import Rind.X86_64.MlDsa.Types\n")
     write(rind / "X86_64/SlhDsa/AssemblyExternal.lean", "module\npublic import Rind.X86_64.SlhDsa.Types\n")
     write(rind / "X86_64/Rsa/AssemblyExternal.lean", "module\npublic import Rind.X86_64.Rsa.Types\n")
     write(rind / "X86_64/Setup/FunsExternal.lean", "module\npublic import Rind.X86_64.Funs\npublic import Rind.X86_64.Setup.Types\n")
     write(rind / "X86_64/Setup/Types.lean", "module\n")
-    assert select("Rind.X86_64.Setup.FunsExternal") == ["Der", "X86_64", "X86_64.Aes", "X86_64.AesOps", "X86_64.ChaCha20", "X86_64.Curve25519", "X86_64.Curve448", "X86_64.Curves", "X86_64.MlDsa", "X86_64.MlKem", "X86_64.Nist", "X86_64.P448", "X86_64.Rsa", "X86_64.Setup", "X86_64.SlhDsa", "X86_64.Symmetric"]
+    assert select("Rind.X86_64.Setup.FunsExternal") == ["Der", "X86_64", "X86_64.Aes", "X86_64.AesOps", "X86_64.ChaCha20", "X86_64.Curve25519", "X86_64.Curves", "X86_64.MlDsa", "X86_64.MlKem", "X86_64.Nist", "X86_64.Rsa", "X86_64.Setup", "X86_64.SlhDsa", "X86_64.Symmetric"]
     write(rind / "ScopedCheck.lean", "module\npublic meta import Rind.X86_64.AesGcmApi\n")
 
     # On a cold checkout, a root outside the translated namespaces still
@@ -85,6 +83,11 @@ with TemporaryDirectory(dir=scratch) as directory:
     write(rind / "Aarch64/X25519.lean", "module\n")
     assert select("Rind.X86_64.AesGcmApi") == ["Der", "X86_64", "X86_64.Aes", "X86_64.AesOps", "X86_64.ChaCha20", "X86_64.Symmetric"]
     assert select("Rind.Aarch64.Spec", "Rind.Der.Spec") == ["Aarch64", "Der"]
+
+    # An earlier run's copy can import a hand-written module since deleted.
+    write(rind / "Aarch64/AeadDispatch.lean", "module\npublic import Rind.DeletedModel\n")
+    assert select("Rind.Aarch64.AeadDispatch") == ["Aarch64", "Aarch64.Aes", "Aarch64.ChaCha20", "Aarch64.Symmetric", "Der"]
+    (rind / "Aarch64/AeadDispatch.lean").unlink()
 
     # The API uses the shared translation's ct_equal and the target's
     # comparison contracts. Only the NEON family owns the Arm constructor.
@@ -135,6 +138,8 @@ with TemporaryDirectory(dir=scratch) as directory:
     write(rind / "X86_64/MlDsaApi.lean", "module\npublic import Rind.X86_64.MlDsaRoutines\n")
     write(rind / "Portable/MlDsaRoutines.lean", "module\npublic import Rind.Portable.MlDsa.Funs\n")
     assert select("Rind.Portable.MlDsaApi") == ["Der", "Portable", "Portable.MlDsa"]
+    assert select("Rind.Armv7.MlDsaApi") == ["Armv7", "Armv7.MlDsa", "Der"]
+    assert select("Rind.Armv7.MlDsaRoutines") == ["Armv7", "Armv7.MlDsa", "Der"]
     assert select("Rind.X86_64.MlDsaRoutines") == ["Der", "X86_64", "X86_64.MlDsa"]
     assert select("Rind.Aarch64.MlDsaRoutines") == ["Aarch64", "Aarch64.MlDsa", "Der"]
 
@@ -146,6 +151,8 @@ with TemporaryDirectory(dir=scratch) as directory:
     assert select("Rind.Aarch64.SlhDsaGlue") == ["Aarch64", "Aarch64.SlhDsa", "Der"]
     assert select("Rind.Portable.SlhDsaGlue") == ["Der", "Portable", "Portable.SlhDsa"]
     assert select("Rind.Portable.SlhDsaAddress") == ["Der", "Portable", "Portable.SlhDsa"]
+    assert select("Rind.Armv7.SlhDsaGlue") == ["Armv7", "Armv7.SlhDsa", "Der"]
+    assert select("Rind.Armv7.SlhDsaAddress") == ["Armv7", "Armv7.SlhDsa", "Der"]
 
     write(rind / "X86_64/RsaMont.lean", "module\npublic import Rind.X86_64.Rsa.Funs\n")
     write(rind / "Armv7/RsaMont.lean", "module\npublic import Rind.Armv7.Bignum\n")
@@ -175,15 +182,10 @@ public import Rind.X86_64.RsaSign
     assert select("Rind.Mcu.Bignum") == ["Der", "Mcu", "Mcu.Rsa"]
     assert select("Rind.Mcu.RsaWitnesses") == ["Der", "Mcu", "Mcu.Rsa"]
 
-    # Agreement and Ed448 share P448. Field equality also imports the target's opaque comparisons.
-    for target in ("X86_64", "Aarch64"):
-        base = [target, "Der"]
-        assert select(f"Rind.{target}.P448.Funs") == sorted([*base, f"{target}.P448"])
-        assert select(f"Rind.{target}.Curve448.Funs") == sorted([*base, f"{target}.Curve448", f"{target}.P448"])
     write(rind / "X86_64/Agreement.lean", "module\npublic import Rind.X86_64.Curves.Funs\n")
     write(rind / "X86_64/EcdsaKeys.lean", "module\npublic import Rind.X86_64.Nist.Funs\n")
     write(rind / "Aarch64/X25519Check.lean", "module\npublic import Rind.Aarch64.Curve25519.Funs\n")
-    assert select("Rind.X86_64.Agreement") == ["Der", "X86_64", "X86_64.Curve25519", "X86_64.Curve448", "X86_64.Curves", "X86_64.Nist", "X86_64.P448"]
+    assert select("Rind.X86_64.Agreement") == ["Der", "X86_64", "X86_64.Curve25519", "X86_64.Curves", "X86_64.Nist"]
     assert select("Rind.X86_64.EcdsaKeys") == ["Der", "X86_64", "X86_64.Nist"]
     write(rind / "Armv7/Nist/Field.lean", "module\npublic import Rind.Armv7.Nist.Funs\n")
     assert select("Rind.Armv7.Nist.Field") == ["Armv7", "Armv7.Nist", "Der"]
@@ -209,6 +211,48 @@ public import Rind.X86_64.RsaSign
     assert select("Rind.Aarch64.X25519Check") == ["Aarch64", "Aarch64.Curve25519", "Der"]
     write(rind / "Aarch64/AesKey.lean", "module\npublic import Rind.Aarch64.Aes.Funs\n")
     write(rind / "X86_64/Hkdf.lean", "module\npublic import Rind.X86_64.Kdf.Funs\n")
+    # armv7's cipher API copy is over AesModes, not x86_64's AesModesLow, and
+    # a cold checkout reaches its families through that hand-written module.
+    write(rind / "X86_64/AesModesLow.lean", "module\npublic import Rind.X86_64.AesOps.Funs\n")
+    write(rind / "X86_64/AesModesApi.lean", "module\npublic import Rind.X86_64.AesModesLow\n")
+    write(rind / "Armv7/AesModes.lean", "module\npublic import Rind.Armv7.Symmetric.Funs\n")
+    assert select("Rind.Armv7.AesModesApi") == ["Armv7", "Armv7.Aes", "Armv7.ChaCha20", "Armv7.Symmetric", "Der"]
+    # Each portable target's bitsliced AES proofs are copies of x86_64's, and
+    # its keys' copies of the portable backend's.
+    write(rind / "X86_64/AesNohwCtr.lean", "module\npublic import Rind.X86_64.Aes.Funs\n")
+    write(rind / "Portable/AesSchedule.lean", "module\npublic import Rind.Portable.AesNohwCtr\n")
+    write(rind / "Portable/AesScheduleWitnesses.lean", "module\npublic import Rind.Portable.AesSchedule\n")
+    for target in ("Portable", "Armv7", "Mcu"):
+        for module in ("AesNohwCtr", "AesSchedule", "AesScheduleWitnesses"):
+            assert select(f"Rind.{target}.{module}") == sorted(["Der", target, f"{target}.Aes"]), (target, module)
+    # The cipher API over those keys is x86_64's, whose own AesKey and
+    # AesModesLow reach other families than the portable modules of those names.
+    write(rind / "X86_64/AesKey.lean", "module\npublic import Rind.X86_64.ChaCha20.Funs\n")
+    write(rind / "X86_64/AesModesLow.lean", "module\npublic import Rind.X86_64.AesKey\n")
+    write(rind / "Portable/AesKey.lean", "module\npublic import Rind.Portable.AesSchedule\n")
+    write(rind / "Portable/AesModesLow.lean", "module\npublic import Rind.Portable.AesKey\n")
+    write(rind / "Portable/AesModesWitnesses.lean", "module\npublic import Rind.Portable.AesModesApi\n")
+    # Key wrap's compares are the portable backend's on the MCUs too.
+    write(rind / "X86_64/CtEqual.lean", "module\npublic import Rind.X86_64.Rsa.Funs\n")
+    write(rind / "Portable/CtEqual.lean", "module\npublic import Rind.Portable.Funs\n")
+    write(rind / "X86_64/AesKw.lean", "module\npublic import Rind.X86_64.AesModesLow\npublic import Rind.X86_64.CtEqual\n")
+    write(rind / "X86_64/KwWitnesses.lean", "module\npublic import Rind.X86_64.AesKw\n")
+    for target in ("Portable", "Mcu"):
+        for module in ("AesKey", "AesModesLow", "AesModesApi", "AesModesWitnesses", "KwWitnesses"):
+            assert select(f"Rind.{target}.{module}") == sorted(["Der", target, f"{target}.Aes"]), (target, module)
+    # The portable backend's AES-GCM is armv7's without its assembly tiers,
+    # and its AEAD API x86_64's over that, whose ChaCha20 the base holds.
+    write(rind / "Armv7/AesGcm.lean", "module\n-- BEGIN armv7\npublic import Rind.Armv7.Curves.Funs\n-- END armv7\n"
+          "public import Rind.Armv7.Aes.Funs\n")
+    write(rind / "X86_64/AesGcmAead.lean", "module\npublic import Rind.X86_64.Rsa.Funs\n")
+    write(rind / "X86_64/AeadDispatch.lean", "module\npublic import Rind.X86_64.Symmetric.Funs\npublic import Rind.X86_64.ChaCha20.Funs\n")
+    write(rind / "X86_64/AesGcmApi.lean", "module\npublic import Rind.X86_64.AesGcmAead\npublic import Rind.X86_64.AeadDispatch\n")
+    write(rind / "Portable/GcmWitnesses.lean", "module\npublic import Rind.Portable.AesGcmApi\n")
+    for target in ("Portable", "Mcu"):
+        cipher = sorted(["Der", target, f"{target}.Aes"])
+        assert select(f"Rind.{target}.AesGcm") == cipher, target
+        for module in ("Symmetric.Funs", "AesGcmApi", "GcmWitnesses"):
+            assert select(f"Rind.{target}.{module}") == sorted([*cipher, f"{target}.Symmetric"]), (target, module)
     write(rind / "Aarch64/Pbkdf2Vg.lean", "module\npublic import Rind.Aarch64.Kdf.Funs\n")
     assert select("Rind.Aarch64.CtrBlocks") == ["Aarch64", "Aarch64.Aes", "Der"]
     assert select("Rind.Aarch64.AesKey") == ["Aarch64", "Aarch64.Aes", "Der"]
@@ -228,7 +272,7 @@ public import Rind.X86_64.RsaSign
         setup = f"Rind.{target}.Setup.Funs"
         expected = sorted(base + ops +
                           [f"{target}.{family}" for family in
-                           ("Aes", "ChaCha20", "Curve25519", "Curve448", "Curves", "MlKem", "Nist", "P448", "Setup", "Symmetric") +
+                           ("Aes", "ChaCha20", "Curve25519", "Curves", "MlKem", "Nist", "Setup", "Symmetric") +
                            (("MlDsa", "Rsa", "SlhDsa") if target == "X86_64" else
                             ("MlDsa", "Rsa") if target == "Aarch64" else ())])
         assert select(setup) == expected

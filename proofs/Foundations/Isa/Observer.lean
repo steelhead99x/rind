@@ -16,28 +16,40 @@ inductive Event where
 
 /-- Information lost by execution. Extend this whitelist only after checking
 the timing policy. In particular there is no masked or compress instruction
-in this revision of Kraken. Vector shifts appear only with immediate counts. -/
+in this revision of Kraken. A shift by CL reveals its masked count. Vector
+shifts, rotates and double shifts appear only with immediate counts. -/
 def before [Kraken.Labels] (k : MachineData) (p : Std.Rco Int64) :
     Instr → Option (List Event)
-  | .regular .W64 _ op =>
+  | .regular .W64 w op =>
     match op with
     | .prefetch .t0 a =>
       some [.word (a.interp (address_size := ⟨.W64⟩) k.regs p)]
     | .popcnt _ (.reg r) => some [.word ((k.regs.get r).zeroExtend 64)]
     | .jrcxz _ => some [.branch (k.regs.get (.low .rcx .W64) == 0)]
     | .jcc cond _ => some [.branch (cond.interp k.status)]
-    | .jmp (.rel _) | .call (.rel _) | .ret | .push .. | .pop ..
+    | .jmp (.rel _) | .call (.rel _) | .ret | .nop _ | .push .. | .pop ..
     | .mov .. | .movzx .. | .lea .. | .cmovcc .. | .not .. | .xchg .. | .bswap ..
-    | .mul .. | .imul .. | .neg .. | .shrd .. | .ror .. | .shl .. | .shr ..
+    | .mul .. | .imul .. | .neg ..
     | .rorx .. | .shlx .. | .shrx .. | .adcx .. | .adox .. | .mulx ..
     | .add .. | .adc .. | .sub .. | .sbb .. | .and .. | .or .. | .xor ..
-    | .cmp .. | .test .. => some []
+    | .cmp .. | .test .. | .inc .. | .dec ..
+    | .shl _ (.imm8 _) | .shr _ (.imm8 _) | .sar _ (.imm8 _) | .rol _ (.imm8 _) | .ror _ (.imm8 _)
+    | .shld _ _ (.imm8 _) | .shrd _ _ (.imm8 _) => some []
+    | .shl _ .cl | .shr _ .cl | .sar _ .cl =>
+      some [.word (.ofNat 64 (ShiftCountExpr.interpMasked .cl k p w))]
     | _ => none
-  | .avx .W64 _ op =>
+  | .avx .W64 w op =>
     match op with
+    -- Like MOVDQU, legacy MOVUPS only transfers bits. The read or write
+    -- address is recorded by `all` from the memory effect.
+    | .movups (.avx _) (.mem _) | .movups (.mem _) (.avx _) =>
+      match w with
+      | .W128 => some []
+      | _ => none
     | .movdqa .. | .movdqu .. | .vmovdqa .. | .vmovdqu .. | .vmovdqu32 .. | .vmovIn .. | .vmovOut .. | .vmovq ..
     | .vpadd .. | .vpshufb .. | .vpternlogd .. | .vinserti64x4 .. | .vzeroupper
     | .vpand .. | .vpandn .. | .vpor .. | .vpxor .. | .vpunpckl .. | .vpunpckh .. | .vpror ..
+    | .vperm2i128 ..
     | .vpsll _ _ _ (.imm8 _) | .vpsrl _ _ _ (.imm8 _)
     | .padd .. | .pshufb .. | .palignr .. | .pblendw .. | .pshufd ..
     | .pand .. | .pandn .. | .por .. | .pxor .. | .punpckl .. | .punpckh ..

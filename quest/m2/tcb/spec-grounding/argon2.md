@@ -2,7 +2,7 @@
 
 ## Goal
 
-`Rind.Argon2.Spec`, `HashSpec`, `BlockSpec`, `MixingSpec` and `TraversalSpec` are proven equal to an audited RFC 9106 spec and leave `SPECS_AWAITING_GROUNDING`.
+`Rind.Argon2.Spec`, `HashSpec`, `BlakeSpec` (`Rind.Argon2.Hashes`), `BlockSpec`, `MixingSpec` and `TraversalSpec` are proven equal to a publicly maintained upstream RFC 9106 spec with named human reviewers (hash-pinned as `transliterated-spec` if non-Lean) and leave `SPECS_AWAITING_GROUNDING`.
 
 ## Waiting
 

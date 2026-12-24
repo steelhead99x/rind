@@ -1,9 +1,8 @@
 module
 public import Rind.Aarch64.Abi
 public import Rind.Aarch64.Aes.Funs
-public import Rind.Aarch64.GhashNeon
-public import Rind.Aarch64.VpaesModes
-public import Rind.Aarch64.VpaesSetKey
+public import Rind.Aarch64.GhashNeonSail
+public import Rind.Aarch64.VpaesCallsSail
 public import Rind.ValeBytes
 @[expose] public section
 
@@ -43,15 +42,24 @@ theorem store_load (b : Block) : storeBytes (loadBytes b.val) = b := by
 theorem eq_store {r : Block} {v : Quad32} (h : loadBytes r.val = v) : r = storeBytes v := by
   rw [← h, store_load]
 
+/-- A proven return is an exit of the machine's own run from the loaded words. -/
+private theorem calls_exit {im : ArmPilot.Routine.Image} {a : ArmPilot.Machine} {s : S} {c : Prog I} {P : S → Prop}
+    (loaded : ArmPilot.Routine.LoadedCalls im c a.pc) (run : ArmPilot.Routine.Paired im.Runs a a P P) :
+    ∃ u, ArmPilot.Routine.CallsRun c ⟨⟨im, a⟩, s⟩ [] u ∧ P u.state := by
+  obtain ⟨pcs, _, x, _, v, _, runs, _, rel, _, post, _, ret, _⟩ := run
+  exact ⟨⟨⟨im, x⟩, v⟩, ⟨loaded, ⟨pcs, runs⟩, rel, ret⟩, post⟩
+
 /-! ## Key setup and single blocks -/
 
 private theorem setup {K : Type} {rust : Result (I32 × K)} {view : K → View} {d : Bool}
     {a : Algorithm} {key : Slice U8} (link : VpaesLinked (keyCall rust view d a key)) :
     rust ⦃ r => r.1 = 0#i32 ∧ Holds (view r.2) d a (seqNat8ToSeqNat32LE (bvs key.val)) ⦄ := by
   refine aapcs64_call.vpaes link _ ?_
-  intro s pre
-  obtain ⟨t, u, run, post⟩ := setKey_run d pre
-  refine ⟨t, u, run, ⟨post.abi, post.fp, fun x hx => post.other x ?_ ?_⟩, ?_⟩
+  rintro ⟨⟨im, z⟩, s⟩ ⟨loaded, rel, syms, pre⟩
+  have pub : taint.Agree [consts] ⟨7, false⟩ s s := ⟨fun _ _ => rfl, fun _ => ⟨rfl, rfl, rfl, rfl⟩, rfl, fun _ _ => rfl⟩
+  obtain ⟨u, run, (post : KeyPost d a _ s _)⟩ := calls_exit (s := s) loaded
+    (ArmPilot.Routine.vpaesSetKeyDirect d loaded rfl pre pre pub rel rel syms syms)
+  refine ⟨[], u, run, ⟨post.abi, post.fp, fun x hx => post.other x ?_ ?_⟩, ?_⟩
   · have := rind.asm.outside (hx ⟨stackKey s, 48⟩ (by simp)); omega
   · have := rind.asm.outside (hx ⟨baseKey s, 244⟩ (by simp)); omega
   · rintro r ⟨ret, count, rows⟩
@@ -88,9 +96,10 @@ private theorem block_sound {rust : Result Block} {d a kw b}
     (link : VpaesLinked (blockCall rust d a kw b)) :
     rust ⦃ r => r = storeBytes (aes d a (keyToRoundKeys a kw) (loadBytes b.val)) ⦄ := by
   refine aapcs64_call.vpaes link _ ?_
-  rintro s ⟨pre, input⟩
-  obtain ⟨t, u, run, post⟩ := block_run pre
-  refine ⟨t, u, run, ⟨post.abi, post.fp, fun x hx => post.mem x ?_ ?_⟩, fun r hr => eq_store ?_⟩
+  rintro ⟨⟨im, z⟩, s⟩ ⟨loaded, rel, syms, pre, input⟩
+  obtain ⟨u, run, (post : BlockPost d a _ s _)⟩ := calls_exit (s := s) loaded
+    (block_direct loaded rfl pre pre ⟨⟨rfl, rfl, rfl, rfl⟩, rfl, rfl⟩ rel rel syms syms)
+  refine ⟨[], u, run, ⟨post.abi, post.fp, fun x hx => post.mem x ?_ ?_⟩, fun r hr => eq_store ?_⟩
   · have := rind.asm.outside (hx ⟨dst s, 16⟩ (by simp)); omega
   · have := rind.asm.outside (hx ⟨frame s, 16⟩ (by simp)); omega
   · rw [hr, post.result, input]
@@ -144,12 +153,13 @@ private theorem mode_sound {α : Type} {rust : Result α} {blocksOf : α → Sli
           (fun i => loadBytes blocks.val[i]!.val) i) → Q r) :
     rust ⦃ Q ⦄ := by
   refine aapcs64_call.vpaes link _ ?_
-  intro s pre
-  simp only [modeCall] at pre ⊢
+  rintro ⟨⟨im, z⟩, s⟩ ⟨loaded, rel, syms, pre⟩
+  simp only [modeCall, ArmPilot.Routine.callsCall] at loaded pre ⊢
   split at pre
   · next e =>
-    obtain ⟨u, run, abi, fp, mem⟩ := empty_run m pre
-    refine ⟨_, u, run, ⟨abi, fp, fun x hx => mem x fun hm => ?_⟩,
+    obtain ⟨u, run, abi, fp, mem⟩ := calls_exit (s := s) loaded
+      (ArmPilot.Routine.vpaesEmptyDirect loaded rfl pre pre (fun _ => rfl) rel rel syms syms)
+    refine ⟨[], u, run, ⟨abi, fp, fun x hx => mem x fun hm => ?_⟩,
       fun r ⟨hl, _⟩ => done r hl fun i hi => by omega⟩
     subst hm
     have := rind.asm.outside (hx _ (List.mem_cons_self ..))
@@ -157,9 +167,9 @@ private theorem mode_sound {α : Type} {rust : Result α} {blocksOf : α → Sli
     omega
   · next e =>
     obtain ⟨j, rfl, hm, ha, hks, hn, hiv, hb, hp⟩ := pre
-    obtain ⟨u, run, post⟩ := hp.run
-    rw [hm] at run
-    refine ⟨_, u, run, ⟨post.abi, post.fp, fun x hx => post.mem x ?_ ?_ ?_⟩,
+    obtain ⟨u, run, (post : ModePost j _)⟩ := calls_exit (s := j.start) loaded
+      (ArmPilot.Routine.vpaesModeDirect (l := j.toLayout) (hm ▸ loaded) rfl hp hp rel rel syms syms)
+    refine ⟨[], u, run, ⟨post.abi, post.fp, fun x hx => post.mem x ?_ ?_ ?_⟩,
       fun r ⟨hl, hr⟩ => done r hl fun i hi => ?_⟩
     · have := rind.asm.outside (hx _ (List.mem_cons_self ..))
       rw [← hp.sp, hm]
@@ -249,8 +259,8 @@ theorem new_spec (h : Block) : NeonTable.new h ⦃ t => pair t = ghashTwist (blo
     ↓reduceIte, lift, bind_ok]
   refine aapcs64_call.ghashneon (.init _) _ ?_
   rintro s ⟨pre, key⟩
-  obtain ⟨u, run, post, f⟩ := init_correct s pre
-  refine ⟨_, u, run, ⟨frame_abi f (by decide) (by decide), f.x29, fun x hx => ?_⟩, fun r hr => ?_⟩
+  obtain ⟨t, u, run, post, f⟩ := init_sail.1 () s pre
+  refine ⟨t, u, run, ⟨frame_abi f (by decide) (by decide), f.x29, fun x hx => ?_⟩, fun r hr => ?_⟩
   · rw [post]
     exact rind.asm.write_other _ _ _ _ _ (rind.asm.outside (hx ⟨s.vg.gpr .x0, 16⟩ (by simp)))
   · rw [hr, post, read_write_self, key]
@@ -289,7 +299,7 @@ theorem ghash_spec (H : BitVec 128) (t : NeonTable) (ht : pair t = ghashTwist H)
         m1 := args.m1, m2 := args.m2, input := args.input,
         nonempty := by simpa [Slice.length] using Nat.pos_iff_ne_zero.mp hne,
         count := by simpa [Slice.length] using args.count }
-    obtain ⟨t', u, run, post, f⟩ := gcm_ghash_neon_correct s H _ pre
+    obtain ⟨t', u, run, post, f⟩ := ghash_sail.1 (H, _) s pre
     refine ⟨t', u, run, ⟨frame_abi f (by decide) (by decide), f.x29, fun x hx => ?_⟩, fun r hr => ?_⟩
     · rw [post]
       exact rind.asm.write_other _ _ _ _ _ (rind.asm.outside (hx ⟨s.vg.gpr .x0, 16⟩ (by simp)))

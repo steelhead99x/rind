@@ -1,7 +1,7 @@
 module
 -- SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
-public import Rind.Abi
 public import Rind.Aarch64.AsmLayout
+public import Rind.Aarch64.SailCallLayout
 public import Rind.Argon2.Types
 public import RindIsa.AArch64.Argon2
 public import VerifiedGarbage.TCB.AArch64.Target
@@ -33,7 +33,8 @@ structure Layout (sha : Bool) (x y : Argon2Block) (out : Option Argon2Block) (s 
 opaque compress (sha : Bool) (x y : Argon2Block) (out : Option Argon2Block) :
   Aeneas.Std.Result Argon2Block
 
-def invocation (sha : Bool) (x y : Argon2Block) (out : Option Argon2Block) : abi.Call I Argon2Block where
+def invocation (sha : Bool) (x y : Argon2Block) (out : Option Argon2Block) :
+    ArmPilot.Routine.SailCall Argon2Block where
   rust := compress sha x y out
   code := prog sha
   entry := Layout sha x y out

@@ -5,14 +5,12 @@ public import VerifiedGarbage.Proof.EcKey.AArch64.Contract
 import VerifiedGarbage.Proof.Ecdsa.AArch64.Verified
 import VerifiedGarbage.Proof.Ecdsa.AArch64.Abi
 import VerifiedGarbage.Proof.Framework.AArch64.TaintSym
-import VerifiedGarbage.Proof.EcKey.AArch64.Lit
 public import VerifiedGarbage.Impl.EcKey.P256.AArch64
 meta import VerifiedGarbage.Proof.EcKey.AArch64.Main
 meta import VerifiedGarbage.Proof.EcKey.AArch64.Contract
 meta import VerifiedGarbage.Proof.Ecdsa.AArch64.Verified
 meta import VerifiedGarbage.Proof.Ecdsa.AArch64.Abi
 meta import VerifiedGarbage.Proof.Framework.AArch64.TaintSym
-meta import VerifiedGarbage.Proof.EcKey.AArch64.Lit
 meta import VerifiedGarbage.Impl.EcKey.P256.AArch64
 
 /-!

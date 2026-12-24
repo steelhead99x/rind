@@ -99,6 +99,59 @@ actual=$(GITHUB_ACTIONS='' RIND_SUBSHELL_MEMORY_MAX=0 \
     exit 1
 }
 
+# In a `quest gate` scope, sh/memory-cap.sh lowers each limit above the proof's and
+# raises none, at once and after a daemon-reload applies the drop-ins in name order.
+gate_scope() {
+    local LC_ALL=C fake=$stubs/host when=$1 want="$5 $6 $7" property value dropin
+    local scope=$fake/sys/fs/cgroup/quest-gate-1.scope overrides=$fake/quest-gate-1.scope.d
+    local -A knob=([MemoryMax]=memory.max [MemoryHigh]=memory.high [MemorySwapMax]=memory.swap.max)
+    apply() {
+        while IFS='=' read -r property value; do
+            if [ -n "$value" ]; then echo "$value" >"$scope/${knob[$property]}"; fi
+        done
+    }
+    systemctl() {
+        case $2 in
+        show) echo "${overrides%.d}" ;;
+        set-property)
+            for property in "${@:5}"; do
+                echo "$property" | tee "$overrides/50-${property%%=*}.conf" | apply
+            done
+            ;;
+        esac
+    }
+    expect_limits() {
+        local got
+        got=$(cat "$scope"/memory.{max,high,swap.max} | numfmt --to-unit=Gi --invalid=ignore | xargs)
+        [ "$got" = "$want" ] || {
+            echo "sh/memory-cap.sh took a scope with $when to $got GiB $1, not $want" >&2
+            exit 1
+        }
+    }
+    rm -rf "$fake"
+    mkdir -p "$fake/proc/self" "$scope" "$overrides"
+    echo 0::/quest-gate-1.scope >"$fake/proc/self/cgroup"
+    printf '%s\n' "MemoryMax=$2" "MemoryHigh=$3" "MemorySwapMax=$4" |
+        numfmt --delimiter== --field=2 --from-unit=Gi --invalid=ignore |
+        tee "$overrides/memory-guard.conf" | apply
+    # shellcheck source=sh/memory-cap.sh
+    source "$root/sh/memory-cap.sh"
+    cap_gate_scope "$fake"
+    expect_limits "at once"
+    for dropin in "$overrides"/*.conf; do apply <"$dropin"; done
+    expect_limits "after a daemon-reload"
+}
+# A scope's memory.max, memory.high and memory.swap.max in GiB, then what they become.
+while IFS='|' read -r when limits; do
+    # shellcheck disable=SC2086 # Six words.
+    (unset "${!RIND_SUBSHELL_@}" && gate_scope "$when" $limits)
+done <<EOF
+no limits|max max max 40 32 8
+looser memory and tighter swap|113 110 4 40 32 4
+tighter memory and looser swap|20 18 16 20 18 8
+tighter memory and swap|20 18 4 20 18 4
+EOF
+
 for bad in "-s390x -- true" "ct-vartime" "ct-vartime cargo" "ct-vartime --" ".#x -- true" "-- true"; do
     # shellcheck disable=SC2086 # Split each case into its arguments.
     if PATH="$stubs/with" "$bash" "$root/sh/subshell.sh" $bad 2>/dev/null; then

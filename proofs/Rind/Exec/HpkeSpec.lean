@@ -113,12 +113,6 @@ def deriveX25519 (prf : List Byte → List Byte → List Byte) (ikm : List Byte)
   let prk := labeledExtract prf suite [] (ascii ['d','k','p','_','p','r','k']) ikm
   labeledExpand prf 32 suite prk (ascii ['s','k']) [] 32
 
-/-- RFC 9180 §7.1.3 and erratum 7121. Serialize all 56 bytes before X448 clamps them. -/
-def deriveX448 (prf : List Byte → List Byte → List Byte) (ikm : List Byte) : List Byte :=
-  let suite := kemSuiteId 33
-  let prk := labeledExtract prf suite [] (ascii ['d','k','p','_','p','r','k']) ikm
-  labeledExpand prf 64 suite prk (ascii ['s','k']) [] 56
-
 /-- The big-endian integer represented by a candidate scalar. -/
 def scalarValue (sk : List Byte) : Nat :=
   sk.foldl (fun a b => 256 * a + b.toNat) 0

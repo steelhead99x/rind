@@ -156,8 +156,8 @@ theorem vg_aes_gcm_prepare_aes_spec (c : low.aarch64.aes_gcm_vg.LazyVgKey)
     rfl))
   rintro vk ⟨m, hctx, post⟩
   refine ⟨⟨_, ?_, post.1.trans hctx⟩, post.2.1⟩
-  rw [low.aarch64.aes.AesKey192.encrypt_block, low.aarch64.aes.aes192_block_asm,
-    aes_block_eq (N := 13#usize) .AES_192 rfl]
+  rw [low.aarch64.aes.AesKey192.encrypt_block, aes192_block_eq]
+  rfl
 
 theorem vg_aes_gcm_seal_contiguous_prepared_aes_spec (vk : low.aarch64.aes_gcm_vg.VgKey)
     (key : List (BitVec 8)) (hr : vgKeyRepr vk key) (nonce : Std.Array U8 12#usize)
@@ -241,8 +241,7 @@ theorem vgKeyRepr_of (vk : low.aarch64.aes_gcm_vg.VgKey) (k : low.aarch64.aes.Ae
     vgKeyRepr vk (vg.key192 kw) := by
   obtain ⟨-, hrk⟩ := hk
   obtain ⟨h, hh, hc⟩ := hctx
-  rw [low.aarch64.aes.AesKey192.encrypt_block, low.aarch64.aes.aes192_block_asm,
-    aes_block_eq (N := 13#usize) .AES_192 rfl, ok.injEq] at hh
+  rw [low.aarch64.aes.AesKey192.encrypt_block, aes192_block_eq, ok.injEq, aesFfi.keyList] at hh
   rw [roundKeyBytes] at hc
   have hl : (leSeqQuad32ToBytes (k.round_keys.val.map (fun rk => loadBytes rk.val))).length = 208 := by
     rw [length_leSeqQuad32ToBytes]

@@ -13,7 +13,6 @@ public import VerifiedGarbage.Impl.Sha1.AArch64.Sha2
 public import VerifiedGarbage.Impl.Sha1.AArch64.Stream
 public import VerifiedGarbage.Impl.Sha256.AArch64.Sha2
 public import VerifiedGarbage.Impl.Sha256.AArch64.Stream
-public import VerifiedGarbage.Impl.Sha3.AArch64.Scalar.Core
 public import VerifiedGarbage.Impl.Sha3.AArch64.Sha3.Vector
 public import VerifiedGarbage.Impl.Sha512.AArch64.Sha3
 public import VerifiedGarbage.Impl.Sha512.AArch64.Stream
@@ -63,10 +62,6 @@ def aarch64Routines : List (String × Prog AArch64.isa) :=
    ("vg_ecdsa_p256_verify", Ecdsa.Verify.AArch64.P256Allocated.Fn.verifyHash),
    ("vg_ecdsa_p384_verify", Ecdsa.Verify.AArch64.Fn.verifyHashP384),
    ("vg_mlkem768_check_ek", MlKem.AArch64.Fn.checkEk),
-   ("vg_mlkem768_encaps_x2_sha3",
-    MlKem.AArch64.Fn.encaps "_x2_sha3" true Sha3.AArch64.Scalar.callee),
-   ("vg_mlkem768_encaps_h_x2_sha3",
-    MlKem.AArch64.Fn.encapsH "_x2_sha3" true Sha3.AArch64.Scalar.callee),
    ("vg_mlkem768_encaps_x2_sha3_keccak_sha3",
     MlKem.AArch64.Fn.encaps "_x2_sha3_keccak_sha3" true Sha3.AArch64.Sha3.Vector.callee),
    ("vg_mlkem768_encaps_h_x2_sha3_keccak_sha3",

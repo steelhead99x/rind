@@ -78,4 +78,27 @@ theorem vec_extend (v : alloc.vec.Vec U8) (s : Slice U8) :
   · rw [dite_eq_left h, dite_eq_left (by simpa [Slice.length] using h), bind_tc_ok]
   · rw [dite_eq_right h, dite_eq_right (by simpa [Slice.length] using h)]
 
+/-- `Vec<u8>`'s `extend` appends the tag to the ciphertext. -/
+theorem vec_extend_tag (ct : Slice U8) (tag : Std.Array U8 16#usize) (n : Nat)
+    (hct : ct.length = n) (hroom : n + 16 ≤ Usize.max) :
+    VecExtend.extend (SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter U8) ⟨ct⟩ tag.to_slice ⦃ out =>
+      out.length = n + 16 ∧ out.val.take n = ct.val ∧ out.val.drop n = tag.val ⦄ := by
+  have hct : ct.val.length = n := hct
+  have htag : tag.to_slice.val = tag.val := by simp [Std.Array.to_slice]
+  have htl : tag.val.length = 16 := by simp
+  rw [vec_extend]
+  unfold alloc.vec.Vec.extend_from_slice
+  have hfit : (⟨ct⟩ : alloc.vec.Vec U8).length + tag.to_slice.length ≤ Usize.max := by
+    change ct.val.length + tag.to_slice.val.length ≤ Usize.max
+    rw [htag, htl, hct]; exact hroom
+  rw [dite_eq_left hfit]
+  apply WP.spec_bind (List.clone_spec fun _ _ => rfl)
+  rintro s' ⟨hs', -⟩
+  have hv : ∀ h, (alloc.vec.Vec.from ((⟨ct⟩ : alloc.vec.Vec U8).val ++ s'.val) h).val = ct.val ++ tag.val := by
+    intro h; rw [alloc.vec.Vec.from_val, hs', htag]; rfl
+  refine (WP.spec_ok _).2 ⟨?_, ?_, ?_⟩
+  · rw [alloc.vec.Vec.length, hv, List.length_append, hct, htl]
+  · rw [hv, List.take_left' hct]
+  · rw [hv, List.drop_left' hct]
+
 end rind.x86_64

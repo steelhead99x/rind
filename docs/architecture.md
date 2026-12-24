@@ -8,7 +8,7 @@ run time. [docs/migrating/guide.md][migrating] maps each ring and aws-lc-rs item
   type per role. KEMs and signing key pairs instead take a type per
   parameter set, such as `kem::DecapsulationKey<MlKem768>`, so a ciphertext or
   key of one set fails to compile against another's.
-- Each signature algorithm is a module of its own, `ecdsa`, `ed25519`, `ed448`,
+- Each signature algorithm is a module of its own, `ecdsa`, `ed25519`,
   `ml_dsa`, `rsa`, and `slh_dsa`, with a `KeyPair`, a `PublicKey`, and a
   `Signature`, so a key of one algorithm cannot reach another's call, and a
   program links only the algorithms it names. A caller that picks the
@@ -52,11 +52,11 @@ The modules:
 - `key_wrap`: AES key wrap (RFC 3394), for WebCrypto's AES-KW and JWE's
   `A128KW` and `A256KW`, and with padding (RFC 5649), for keys of any length:
   one KEK serves both, and each call names its mode.
-- `agreement`: X25519, X448, and ECDH on P-256, P-384, and P-521. All load
+- `agreement`: X25519 and ECDH on P-256, P-384, and P-521. All load
   and export scalars and PKCS#8, and parse raw keys or `SubjectPublicKeyInfo`.
   The NIST curves also load SEC1 and decompress peer points.
 - `kem`: ML-KEM-512, ML-KEM-768, ML-KEM-1024, and X-Wing.
-- `hpke`: RFC 9180's base mode and secret export, over DHKEM with X25519, X448,
+- `hpke`: RFC 9180's base mode and secret export, over DHKEM with X25519,
   P-256, P-384, and P-521, draft-ietf-hpke-pq's ML-KEM-512, ML-KEM-768,
   ML-KEM-1024, and MLKEM768-X25519 (X-Wing), HKDF, and the AEADs: a
   recipient's keys, and sender, recipient, and export-only contexts.
@@ -72,8 +72,6 @@ The modules:
   and export as PKCS#8, SEC1, and a scalar.
 - `ed25519`: Ed25519 key pairs, from a seed or PKCS#8, and public keys,
   which refuse a point of small order.
-- `ed448`: Pure Ed448 (RFC 8032, empty context) key pairs, from a seed or
-  PKCS#8, and public keys, which refuse a point of small order.
 - `ml_dsa`: ML-DSA-44, ML-DSA-65, and ML-DSA-87 (pure, under a
   context string), whose parameter set is a type, so a key of one set fails to
   compile where another's is expected and a signature is a fixed-size

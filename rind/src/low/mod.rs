@@ -93,8 +93,6 @@ mod generic {
     pub(super) mod ct_copy;
     pub(super) mod ct_equal;
     pub(super) mod ctr;
-    pub(crate) mod curve448;
-    pub(crate) mod curve448_tables;
     // SLH-DSA's one-block SHAKE256 hashes, four or eight at once.
     #[cfg(feature = "slh-dsa")]
     pub(super) mod keccak4x;
@@ -205,7 +203,12 @@ mod generic {
         test
     ))]
     pub(crate) mod poly1305_32;
+    // `ReuseCache` keeps a value by compare-and-swap on a 32-bit word, and
+    // where the target has none, keeps nothing.
+    #[cfg(target_has_atomic = "32")]
     pub(super) mod reuse_cache;
+    #[cfg(any(not(target_has_atomic = "32"), test))]
+    pub(super) mod reuse_none;
     // One SplitMix64, for the tests that need a reproducible stream.
     #[cfg(test)]
     pub(crate) mod splitmix;
@@ -330,7 +333,6 @@ pub(crate) const fn cpu_enabled(enabled: u32, wanted: u32) -> bool {
     path = "mcdt_none.rs"
 )]
 mod mcdt;
-pub(crate) mod p448;
 mod posint;
 
 pub(crate) use entry::Entry;
@@ -350,7 +352,10 @@ pub(crate) use generic::keccak4x::{
 };
 pub(crate) use generic::md5::md5_compress_blocks;
 pub(crate) use generic::naf::public_naf;
+#[cfg(target_has_atomic = "32")]
 pub(crate) use generic::reuse_cache::ReuseCache;
+#[cfg(not(target_has_atomic = "32"))]
+pub(crate) use generic::reuse_none::ReuseCache;
 #[cfg(rind_lazy_der)]
 pub(crate) use generic::wait_once::WaitOnce;
 pub(crate) use generic::zeroise::{
@@ -613,10 +618,6 @@ cfg_if::cfg_if! {
         pub(crate) use x86_64::sha3_keccak4_f1600_shim::sha3_keccak4_f1600;
         pub(crate) use x86_64::sha3_keccak_nof4_f1600::sha3_keccak_nof4_f1600;
         pub(crate) use x86_64::sha3_keccak8_f1600::sha3_keccak_nof8_f1600;
-        pub(crate) use x86_64::curve448_ifma::{
-            ed448_base_mul_compress, ed448_base_mul_keypair, ed448_verify_vartime,
-        };
-        pub(crate) use generic::curve448;
 
     } else if #[cfg(rind_backend = "aarch64")] {
         pub(in crate::low) use aarch64::cpu::{enter_cpu_state, zero_bytes, ct_compare_bytes, ct_compare_16, leave_cpu_state};
@@ -741,9 +742,6 @@ cfg_if::cfg_if! {
         pub(crate) use aarch64::poly1305;
         pub(crate) use aarch64::mlkem::{mlkem_compress_d4, mlkem_compress_d5, mlkem_compress_d10, mlkem_compress_d11};
         pub(crate) use generic::mlkem::{mlkem_frombytes, mlkem_unpack};
-        pub(crate) use generic::curve448::{
-            self, ed448_base_mul_compress, ed448_base_mul_keypair, ed448_verify_vartime,
-        };
     } else if #[cfg(rind_backend = "arm")] {
         pub(in crate::low) use arm::cpu::{enter_cpu_state, zero_bytes, ct_compare_bytes, ct_compare_16, leave_cpu_state};
         pub(crate) use arm::aes::{AesDecKey, AesKey};
@@ -776,9 +774,6 @@ cfg_if::cfg_if! {
         pub(crate) use generic::rsa_vg;
         #[cfg(feature = "slh-dsa")]
         pub(crate) use generic::sha256x8::sha256_finish_x8;
-        pub(crate) use generic::curve448::{
-            self, ed448_base_mul_compress, ed448_base_mul_keypair, ed448_verify_vartime,
-        };
     } else if #[cfg(rind_backend = "portable")] {
         pub(in crate::low) use portable::cpu::{enter_cpu_state, zero_bytes, ct_compare_bytes, ct_compare_16, leave_cpu_state};
         pub(crate) use portable::aes::{AesDecKey, AesKey};
@@ -803,9 +798,6 @@ cfg_if::cfg_if! {
         pub(crate) use generic::rsa_vg;
         #[cfg(feature = "slh-dsa")]
         pub(crate) use generic::sha256x8::sha256_finish_x8;
-        pub(crate) use generic::curve448::{
-            self, ed448_base_mul_compress, ed448_base_mul_keypair, ed448_verify_vartime,
-        };
     } else {
         compile_error!("build.rs sets rind_backend");
     }

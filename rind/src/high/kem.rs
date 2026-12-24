@@ -745,7 +745,7 @@ mod tests {
             #[cfg(rind_backend = "x86_64")]
             let tier = low::mlkem768_vg::cctv_tier();
             #[cfg(rind_backend = "aarch64")]
-            let tier = if low::mlkem768_vg::Encaps::check().is_some() {
+            let tier = if low::mlkem_keygen_interleaves() {
                 "sha3"
             } else {
                 "neon"

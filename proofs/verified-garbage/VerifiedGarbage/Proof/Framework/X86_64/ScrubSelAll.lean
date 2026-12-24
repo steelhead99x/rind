@@ -1,6 +1,6 @@
 module
 
-public import VerifiedGarbage.Proof.Framework.X86_64.ScrubSel
+public import VerifiedGarbage.Proof.Framework.X86_64.ScrubProved
 public meta import Lean.Elab.Tactic.Basic
 import VerifiedGarbage.Proof.Framework.TaintBatch
 public meta import VerifiedGarbage.Proof.Framework.TaintBatch

@@ -18,18 +18,17 @@ meta import VerifiedGarbage.Proof.Framework.AddrArith
 meta import VerifiedGarbage.Proof.Aes.AArch64.CodeLit
 meta import VerifiedGarbage.Proof.Framework.Contract
 meta import VerifiedGarbage.Proof.Framework.RegionsSub
-public import VerifiedGarbage.Proof.Gcm.Contract
+public import VerifiedGarbage.Proof.Framework.AArch64.Straight
+public import VerifiedGarbage.Proof.Aes.Bitsliced
+public import VerifiedGarbage.Impl.Tbl.AArch64
+meta import VerifiedGarbage.Proof.Framework.AArch64.Straight
+meta import VerifiedGarbage.Proof.Aes.Bitsliced
 public import VerifiedGarbage.Spec.Gcm.Contract
-meta import VerifiedGarbage.Proof.Gcm.Contract
 public import VerifiedGarbage.Proof.Framework.AArch64.Spill
 import VerifiedGarbage.Proof.Framework.AArch64.Reduce
 meta import VerifiedGarbage.Spec.Gcm.Contract
 meta import VerifiedGarbage.Proof.Framework.AArch64.Spill
-public import VerifiedGarbage.Proof.Aes.AArch64.Encrypt
-public import VerifiedGarbage.Proof.Framework.Bitslice.Sym
 public import VerifiedGarbage.Proof.Aes.Blocks
-meta import VerifiedGarbage.Proof.Aes.AArch64.Encrypt
-meta import VerifiedGarbage.Proof.Framework.Bitslice.Sym
 meta import VerifiedGarbage.Proof.Aes.Blocks
 meta import VerifiedGarbage.Proof.Framework.AArch64.Reduce
 
@@ -361,65 +360,9 @@ def sreg : Nat → Reg
   | 0 => .x19 | 1 => .x20 | 2 => .x21 | 3 => .x22 | 4 => .x23 | 5 => .x24 | 6 => .x25
   | 7 => .x26 | 8 => .x27 | _ => .x28
 
-/-- `savedRegs` at their offsets in bytes. -/
-abbrev savedSlots : List (Reg × Nat) := savedRegs.map fun (r, k) => (r, 8 * k)
-
-theorem savedSlots_eq : savedSlots = (List.range 10).map fun i => (sreg i, 8 * (48 + i)) := rfl
-
-theorem slots_idx {p : Reg × Nat} (hp : p ∈ savedSlots) : ∃ i < 10, p = (sreg i, 8 * (48 + i)) := by
-  rw [savedSlots_eq] at hp
-  obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hp
-  exact ⟨i, List.mem_range.mp hi, rfl⟩
-
-theorem slots_mem {i : Nat} (hi : i < 10) : (sreg i, 8 * (48 + i)) ∈ savedSlots := by
-  rw [savedSlots_eq]; exact List.mem_map_of_mem (List.mem_range.mpr hi)
-
-theorem slots_fits : Spill.Fits savedSlots := by decide
-
-theorem slots_restorable : Spill.Restorable sb savedSlots := by decide
-
-theorem slots_end : ∀ p ∈ savedSlots, p.2 + 8 ≤ 8 * 59 := by decide
-
-theorem saveRegs_eq : saveRegs = Spill.saveCode sb savedSlots := rfl
-
-theorem restoreRegs_eq : restoreRegs = Spill.restoreCode sb savedSlots := rfl
-
 /-- The saved registers are in slots 48–57. -/
 def Saved (s₀ : State) (b : Addr) (m : Mem) : Prop :=
   ∀ i < 10, m.readW (wordAddr b (48 + i)) 64 = s₀.gpr (sreg i)
-
-theorem save_ok {s : State} {b : Addr} {n : Nat} (hw : (⟨b, n⟩ : Region) ∈ s.wr) (hb : s.gpr sb = b)
-    (hn : 8 * 59 ≤ n) :
-    WP isa (.block saveRegs) s fun s' => Saved s b s'.mem ∧ s'.gpr = s.gpr ∧
-      s'.rd = s.rd ∧ s'.wr = s.wr ∧ Frame [⟨b, 8 * 59⟩] s.mem s'.mem := by
-  rw [saveRegs_eq]; subst hb
-  refine WP.mono (Spill.save_wp slots_fits.1 fun p hp => ?_) fun s' h =>
-    ⟨fun i hi => ?_, h.gpr, h.rd, h.wr, ?_⟩
-  · obtain ⟨i, hi, rfl⟩ := slots_idx hp
-    refine ⟨_, hw, ?_⟩
-    show (⟨s.gpr sb, n⟩ : Region).Contains (s.gpr sb + BitVec.ofNat 64 (8 * (48 + i))) 8
-    exact Offset.contains_base _ (by omega_arith) (by omega_arith)
-  · have h' := Spill.saveMem_saved slots_fits s.mem (s.gpr sb) s.gpr _ (slots_mem hi)
-    dsimp only at h'
-    rw [h.mem]; exact h'
-  · rw [h.mem]; exact Spill.saveMem_frame_base slots_end (by decide) _ _ _
-
-theorem restore_ok {s₀ s : State} {b : Addr} {n : Nat} (hw : (⟨b, n⟩ : Region) ∈ s.wr)
-    (hb : s.gpr sb = b) (hn : 8 * 59 ≤ n) (hs : Saved s₀ b s.mem) :
-    WP isa (.block restoreRegs) s fun s' => (∀ i < 10, s'.gpr (sreg i) = s₀.gpr (sreg i)) ∧
-      s'.mem = s.mem ∧ (∀ r, r ∉ savedSlots.map Prod.fst → s'.gpr r = s.gpr r) ∧ s'.rd = s.rd ∧
-      s'.wr = s.wr := by
-  rw [restoreRegs_eq]
-  refine WP.mono (Spill.restore_wp hb slots_fits.1 slots_restorable (fun p hp => ?_) (fun p hp => ?_))
-    fun s' h => ⟨fun i hi => h.gpr _ (slots_mem hi), h.mem, h.other, h.rd, h.wr⟩
-  · obtain ⟨i, hi, rfl⟩ := slots_idx hp
-    refine ⟨_, List.mem_append_right _ hw, ?_⟩
-    show (⟨b, n⟩ : Region).Contains (b + BitVec.ofNat 64 (8 * (48 + i))) 8
-    exact Offset.contains_base _ (by omega_arith) (by omega_arith)
-  · obtain ⟨i, hi, rfl⟩ := slots_idx hp
-    exact hs i hi
-
-/-! ## The counter block -/
 
 theorem c_off (base : Addr) {len off n : Nat} (h : off + n ≤ len) (ho : off < 2 ^ 64) :
     (⟨base, len⟩ : Region).Contains (base + BitVec.ofNat 64 off) n :=
@@ -500,12 +443,6 @@ theorem shl4 (x : BitVec 64) : x <<< 4 = BitVec.ofNat 64 (16 * x.toNat) := by
   omega_arith
 
 /-! ## The whole function -/
-
-theorem saved_frame {s₀ : State} {b : Addr} {m m' : Mem} {rs : List Region} (h : Saved s₀ b m)
-    (hf : Frame rs m m') (hd : ∀ r ∈ rs, Region.Disjoint ⟨b + BitVec.ofNat 64 384, 88⟩ r) :
-    Saved s₀ b m' := fun i hi => by
-  rw [← h i hi]
-  exact hf.readW (off_contains b (by omega_arith) (by omega_arith) (by omega_arith)) hd (by decide)
 
 end VG.Proof.Aes.AArch64
 

@@ -12,7 +12,7 @@ public import VerifiedGarbage.TCB.X86_64.Target
 import all Rind.VgAudit.Artifacts.Rsa.X86_64
 import all Rind.VgAudit.Proof.Variants.RsaPrivateCrt.X86_64.Ifma
 import all Rind.VgAudit.Proof.Variants.RsaPublicPrecomputed.X86_64.Ifma
-import all VerifiedGarbage.Artifacts.Rsa.X86_64
+import all VgOwned.Artifacts.Rsa.X86_64
 public section
 
 /-!

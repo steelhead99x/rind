@@ -12,7 +12,18 @@ on:
       - README.md
       - docs/benchmarks.md
       - docs/migrating/guide.md
-      - benchmarks/report.json
+      - admin/bench-report
+      - admin/lean_foundations.py
+      - benchmarks/gaps.toml
+      - benchmarks/lean-proofs.json
+      - benchmarks/verified.toml
+      - benchmarks/data/azure-arm.json
+      - benchmarks/data/azure-x64.json
+      - benchmarks/data/desktop.json
+      - benchmarks/data/fedora.json
+      - benchmarks/data/mini.json
+      - benchmarks/data/nixos.json
+      - benchmarks/data/tiers.json
       - admin/wordmark.svg
       - admin/wordmark-light.svg
       - admin/logo.png
@@ -68,6 +79,10 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+          # The benchmark report dates its proof marks by the commits on main,
+          # so it needs them all, but not their files.
+          fetch-depth: 0
+          filter: blob:none
 
       # The Bun site/package.json pins, which the flake asserts its own matches.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0

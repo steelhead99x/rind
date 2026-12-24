@@ -72,7 +72,7 @@ impl Provider {
     /// its CPU features when it builds a provider, and swole builds every
     /// row's argument list in each benchmark's process, so a CPU without
     /// them, such as Haswell, has no Graviola row rather than every row
-    /// panicking. The weekly count leaves Graviola's rows out by name.
+    /// panicking.
     fn all() -> Vec<Self> {
         let mut all = vec![Self::Ring, Self::AwsLcRs, Self::Rind];
         #[cfg(graviola)]

@@ -1,181 +1,292 @@
 module
-public import Rind.X86_64.AesNohwBatch
+public import Rind.X86_64.AesNohwLanes
 @[expose] public section
-open Aeneas Aeneas.Std Result rind.vale
+open Aeneas Aeneas.Std Result ControlFlow rind.vale rind.simd
 set_option linter.dupNamespace false
 
-/-! # The SSE2 batch cipher
+/-! # The bitsliced cipher
 
-Each bit position follows its own FIPS 197 cipher. Decryption walks
-the same keys backwards, applying InvMixColumns after the key addition.
+Encryption is FIPS 197's cipher on every block. Decryption visits the same round
+keys backwards, adding each before InvMixColumns.
 -/
 
 namespace rind.x86_64.low.x86_64.aes_nohw
+open rind.x86_64.aes.low.x86_64.aes_nohw
 
-instance : Inhabited Batch := ⟨{ w := Std.Array.repeat 8#usize 0#128 }⟩
+variable {alg : Algorithm} {kw : List (BitVec 32)} {s : Schedule} {N : Usize}
 
-/-- The round keys a schedule holds for block `i` of a batch. -/
-def Schedule.roundKeys (s : Schedule) (i : Nat) : List Quad32 :=
-  s.keys.val.map (·.block i)
+/-- Both blocks of each round's lane hold that round key. -/
+def ScheduleIs (alg : Algorithm) (kw : List (BitVec 32)) (s : Schedule) : Prop :=
+  s.rounds.val = nr alg ∧ ∀ r ≤ nr alg, ∀ i < 2, planeBlock s.keys.val[r]! i = roundKey alg kw r
 
-theorem roundKeys_get (s : Schedule) (i r : Nat) (hr : r < 15) :
-    (s.roundKeys i)[r]! = (s.keys.val[r]!).block i := by
-  have hl : r < s.keys.val.length := by simpa using hr
-  rw [getElem!_pos s.keys.val r hl, Schedule.roundKeys, getElem!_pos _ r (by simpa using hl)]
-  simp
+private theorem keys_get {r : Nat} (hr : r ≤ nr alg) : (keyToRoundKeys alg kw)[r]! = roundKey alg kw r := by
+  rw [keyToRoundKeys_eq, getElem!_range_map _ (by omega)]
 
-/-- Rounds `iter.start` to `rounds - 1`, of a batch whose first `iter.start - 1` are done. -/
-theorem encrypt_batch_loop_spec (s : Schedule) (init : Nat → Quad32)
-    (iter : core.ops.range.Range Usize) (b : Batch)
-    (hr : s.rounds.val ≤ 14) (h1 : 1 ≤ iter.start.val) (hs : iter.start.val ≤ s.rounds.val)
-    (he : iter.end.val = s.rounds.val)
-    (hb : ∀ i < 8, b.block i = evalRounds (init i) (s.roundKeys i) (iter.start.val - 1)) :
-    Schedule.encrypt_batch_loop iter s.keys b ⦃ r =>
-      ∀ i < 8, r.block i = evalRounds (init i) (s.roundKeys i) (s.rounds.val - 1) ⦄ := by
-  unfold Schedule.encrypt_batch_loop
-  apply loop.spec_decr_nat (fun x => s.rounds.val - x.1.start.val)
-    (fun x => 1 ≤ x.1.start.val ∧ x.1.start.val ≤ s.rounds.val ∧ x.1.end.val = s.rounds.val ∧
-      ∀ i < 8, x.2.block i = evalRounds (init i) (s.roundKeys i) (x.1.start.val - 1))
+private theorem nr_bounds (alg : Algorithm) : 1 ≤ nr alg ∧ nr alg ≤ 14 := by cases alg <;> decide
+
+/-- Read a translated loop body as `lanesBody`. -/
+local macro "lanes_body " body:ident : tactic => `(tactic| (
+  funext it w
+  simp only [$body:ident, lanesBody]
+  congr 1
+  funext ⟨o, it1⟩
+  cases o <;> simp only [uncurry_apply_pair, Std.bind_assoc]))
+
+/-! ## Encryption -/
+
+private theorem first_round (w : Lanes N) (key : Lane) {k : Quad32} (hk : ∀ i < 2, planeBlock key i = k) :
+    Schedule.encrypt_lanes_loop0 { start := 0#usize, «end» := N } w key ⦃ r =>
+      ∀ q < 2 * N.val, batchBlock planeBlock r q = batchBlock wordBlock w q ^^^ k ⦄ := by
+  have hb : @Schedule.encrypt_lanes_loop0.body N key = lanesBody fun a => (do
+      let a ← transpose a
+      add_round_key a key) := by
+    lanes_body Schedule.encrypt_lanes_loop0.body
+  unfold Schedule.encrypt_lanes_loop0
+  rw [hb]
+  apply lanes_spec (F := (· ^^^ k))
+  intro a
+  step with transpose_block a as ⟨a1, h1, _⟩
+  apply WP.spec_mono (add_round_key_block a1 key)
+  intro r hr i hi
+  rw [hr i hi, h1 i hi, hk i hi]
+
+private theorem middle_round (w : Lanes N) (key : Lane) {k : Quad32} (hk : ∀ i < 2, planeBlock key i = k) :
+    Schedule.encrypt_lanes_loop1_loop0 { start := 0#usize, «end» := N } w key ⦃ r =>
+      ∀ q < 2 * N.val, batchBlock planeBlock r q = evalRound (batchBlock planeBlock w q) k ⦄ := by
+  have hb : @Schedule.encrypt_lanes_loop1_loop0.body N key = lanesBody fun a => (do
+      let a ← sub_bytes a
+      let a ← shift_rows a
+      let a ← mix_columns a
+      add_round_key a key) := by
+    lanes_body Schedule.encrypt_lanes_loop1_loop0.body
+  unfold Schedule.encrypt_lanes_loop1_loop0
+  rw [hb]
+  apply lanes_spec (F := (evalRound · k))
+  intro a
+  step with sub_bytes_block a as ⟨a1, h1⟩
+  step with shift_rows_block a1 as ⟨a2, h2⟩
+  step with mix_columns_block a2 as ⟨a3, h3⟩
+  apply WP.spec_mono (add_round_key_block a3 key)
+  intro r hr i hi
+  rw [hr i hi, h3 i hi, h2 i hi, h1 i hi, hk i hi, evalRound]
+
+private theorem last_round (w : Lanes N) (key : Lane) {k : Quad32} (hk : ∀ i < 2, planeBlock key i = k) :
+    Schedule.encrypt_lanes_loop2 { start := 0#usize, «end» := N } w key ⦃ r =>
+      ∀ q < 2 * N.val, batchBlock wordBlock r q = shiftRows (subBytes (batchBlock planeBlock w q)) ^^^ k ⦄ := by
+  have hb : @Schedule.encrypt_lanes_loop2.body N key = lanesBody fun a => (do
+      let a ← sub_bytes a
+      let a ← shift_rows a
+      let a ← add_round_key a key
+      transpose a) := by
+    lanes_body Schedule.encrypt_lanes_loop2.body
+  unfold Schedule.encrypt_lanes_loop2
+  rw [hb]
+  apply lanes_spec (F := fun x => shiftRows (subBytes x) ^^^ k)
+  intro a
+  step with sub_bytes_block a as ⟨a1, h1⟩
+  step with shift_rows_block a1 as ⟨a2, h2⟩
+  step with add_round_key_block a2 key as ⟨a3, h3⟩
+  apply WP.spec_mono (transpose_block a3)
+  rintro r ⟨-, hr⟩ i hi
+  rw [hr i hi, h3 i hi, h2 i hi, h1 i hi, hk i hi]
+
+private theorem middle_rounds (h : ScheduleIs alg kw s) (w : Lanes N) :
+    Schedule.encrypt_lanes_loop1 { start := 1#usize, «end» := s.rounds } s.keys w ⦃ r =>
+      ∀ q < 2 * N.val, batchBlock planeBlock r q =
+        evalRounds (batchBlock planeBlock w q) (keyToRoundKeys alg kw) (nr alg - 1) ⦄ := by
+  have hn := nr_bounds alg
+  unfold Schedule.encrypt_lanes_loop1
+  apply loop.spec_decr_nat (fun x => nr alg - x.1.start.val)
+    (fun x => 1 ≤ x.1.start.val ∧ x.1.start.val ≤ nr alg ∧ x.1.end.val = nr alg ∧
+      ∀ q < 2 * N.val, batchBlock planeBlock x.2 q =
+        evalRounds (batchBlock planeBlock w q) (keyToRoundKeys alg kw) (x.1.start.val - 1))
   · rintro ⟨it, st⟩ ⟨h1, hs, he, hst⟩
     simp only at h1 hs he hst ⊢
-    unfold Schedule.encrypt_batch_loop.body
+    unfold Schedule.encrypt_lanes_loop1.body
     by_cases hlt : it.start.val < it.end.val
     · step with core.iter.range.IteratorRange.next_Usize_some_spec as ⟨o, it', ho, hst', hen⟩
       subst ho
-      step with sub_bytes_block st as ⟨b1, hb1⟩
-      step with shift_rows_block b1 as ⟨b2, hb2⟩
-      step with mix_columns_block b2 as ⟨b3, hb3⟩
       step with Array.index_usize_spec s.keys it.start (by simp; omega) as ⟨k, hk⟩
-      step with add_round_key_block b3 k as ⟨b4, hb4⟩
+      step with middle_round st k (fun i hi => by rw [hk, ← getElem!_pos]; exact h.2 _ (by omega) i hi) as ⟨w1, hw1⟩
       have hen' : it'.end.val = it.end.val := by rw [hen]
       refine ⟨by omega, by omega, by omega, ?_, by omega⟩
-      intro i hi
-      have hn : it'.start.val - 1 = (it.start.val - 1) + 1 := by omega
-      rw [hb4 i hi, hb3 i hi, hb2 i hi, hb1 i hi, hst i hi, hn, evalRounds, evalRound,
-        show it.start.val - 1 + 1 = it.start.val by omega, roundKeys_get s i _ (by omega), hk,
-        getElem!_pos s.keys.val it.start.val (by simp; omega)]
+      intro q hq
+      rw [hw1 q hq, hst q hq, show it'.start.val - 1 = it.start.val - 1 + 1 by omega, evalRounds,
+        keys_get (by omega), Nat.sub_add_cancel h1]
     · step with core.iter.range.IteratorRange.next_Usize_none_spec as ⟨o, it', ho, hit⟩
       subst ho
-      have hN : it.start.val = s.rounds.val := by omega
-      simpa [hN] using hst
-  · exact ⟨h1, hs, he, hb⟩
+      simpa [show it.start.val = nr alg by omega] using hst
+  · exact ⟨by simp, by simpa using hn.1, h.1, fun q _ => by simp [evalRounds]⟩
 
-/-- `encrypt_batch` is the cipher on all eight blocks, under the schedule's round keys. -/
-theorem encrypt_batch_spec (s : Schedule) (b : Batch) (alg : Algorithm) (hn : s.rounds.val = nr alg) :
-    s.encrypt_batch b ⦃ r =>
-      ∀ i < 8, r.block i = evalCipher alg (b.block i) (s.roundKeys i) ⦄ := by
-  have h1 : 1 ≤ s.rounds.val := by rw [hn]; cases alg <;> decide
-  have hr : s.rounds.val ≤ 14 := by rw [hn]; cases alg <;> decide
-  unfold Schedule.encrypt_batch
+/-- `encrypt_lanes` is the cipher on each block. -/
+theorem ScheduleIs.encrypt_lanes (h : ScheduleIs alg kw s) (N : Usize) (blocks : Slice Block)
+    (hn : blocks.val.length ≤ 2 * N.val) :
+    s.encrypt_lanes N blocks ⦃ r => r.val.length = blocks.val.length ∧
+      ∀ q < blocks.val.length, loadBytes r.val[q]!.val = aesEncrypt alg kw (loadBytes blocks.val[q]!.val) ⦄ := by
+  have hr := nr_bounds alg
+  unfold Schedule.encrypt_lanes
+  step with load_spec N blocks hn as ⟨w, hw⟩
   step with Array.index_usize_spec s.keys 0#usize (by simp) as ⟨k0, hk0⟩
-  step with add_round_key_block b k0 as ⟨b1, hb1⟩
-  step with encrypt_batch_loop_spec s (fun i => b.block i ^^^ (s.roundKeys i)[0]!)
-    { start := 1#usize, «end» := s.rounds } b1 hr (by show 1 ≤ (1#usize).val; decide) (by simpa using h1) rfl (by
-      intro i hi
-      simp only [show (1#usize).val - 1 = 0 from rfl, evalRounds]
-      rw [hb1 i hi, roundKeys_get s i 0 (by omega), hk0, getElem!_pos s.keys.val 0 (by simp)]
-      ) as ⟨b2, hb2⟩
-  step with sub_bytes_block b2 as ⟨b3, hb3⟩
-  step with shift_rows_block b3 as ⟨b4, hb4⟩
-  step with Array.index_usize_spec s.keys s.rounds (by simp; omega) as ⟨kn, hkn⟩
-  apply WP.spec_mono (add_round_key_block b4 kn)
-  intro r hrr i hi
-  rw [hrr i hi, hb4 i hi, hb3 i hi, hb2 i hi, evalCipher, ← hn, roundKeys_get s i s.rounds.val (by omega), hkn,
-    getElem!_pos s.keys.val s.rounds.val (by simp; omega)]
+  step with first_round w k0 (fun i hi => by rw [hk0, ← getElem!_pos]; exact h.2 0 (by omega) i hi) as ⟨w1, hw1⟩
+  step with middle_rounds h w1 as ⟨w2, hw2⟩
+  step with Array.index_usize_spec s.keys s.rounds (by simp [h.1]; omega) as ⟨kn, hkn⟩
+  step with last_round w2 kn (fun i hi => by rw [hkn, ← getElem!_pos, h.1]; exact h.2 _ le_rfl i hi) as ⟨w3, hw3⟩
+  apply WP.spec_mono (store_spec blocks w3 hn)
+  rintro r ⟨hl, hr⟩
+  refine ⟨hl, fun q hq => ?_⟩
+  rw [hr q hq, hw3 q (by omega), hw2 q (by omega), hw1 q (by omega), hw q hq, aesEncrypt, evalCipher,
+    keys_get (Nat.zero_le _), keys_get le_rfl]
 
-/-- The reverse iterator visits exactly the middle keys, last to first. -/
-theorem decrypt_batch_loop_spec (mid : Slice Batch) (b : Batch) :
-    Schedule.decrypt_batch_loop ⟨⟨mid, 0⟩⟩ b ⦃ r => ∀ i < 8, r.block i =
-      (mid.val.map (·.block i)).reverse.foldl invRound (b.block i) ⦄ := by
-  unfold Schedule.decrypt_batch_loop
-  apply loop.spec_decr_nat (fun x => x.1.iter.slice.val.length)
-    (fun x => x.1.iter.i = 0 ∧ ∀ i < 8,
-      (x.1.iter.slice.val.map (·.block i)).reverse.foldl invRound (x.2.block i) =
-        (mid.val.map (·.block i)).reverse.foldl invRound (b.block i))
-  · rintro ⟨⟨⟨sl, j⟩⟩, st⟩ ⟨hj, hst⟩
-    simp only at hj hst ⊢
-    subst hj
-    unfold Schedule.decrypt_batch_loop.body
-    simp only [core.iter.adapters.rev.Rev.Insts.CoreIterTraitsIteratorIterator.next,
-      core.slice.iter.IteratorSliceIter.next_back]
-    by_cases hl : 0 < sl.val.length
-    · simp only [hl, ↓reduceDIte, bind_ok]
-      step with add_round_key_block st _ as ⟨b1, hb1⟩
-      step with inv_mix_columns_block b1 as ⟨b2, hb2⟩
-      step with inv_shift_rows_block b2 as ⟨b3, hb3⟩
-      step with inv_sub_bytes_block b3 as ⟨b4, hb4⟩
-      refine ⟨?_, by simp; omega⟩
-      intro i hi
-      have hlast : sl.val.take (sl.val.length - 1) ++ [sl.val[sl.val.length - 1]] = sl.val := by
-        rw [List.take_append_getElem, Nat.sub_add_cancel hl, List.take_length]
-      rw [← hst i hi, hb4 i hi, hb3 i hi, hb2 i hi, hb1 i hi,
-        Slice.getElem_Nat_eq _ _ (by omega)]
-      conv_rhs => rw [← hlast]
-      simp only [Slice.from_val, List.map_append, List.map_singleton, List.reverse_append,
-        List.reverse_singleton, List.singleton_append, List.foldl_cons, invRound]
-    · have he : sl.val = [] := List.eq_nil_of_length_eq_zero (by omega)
-      simp only [hl, ↓reduceDIte]
-      simpa [he] using hst
-  · exact ⟨rfl, fun _ _ => rfl⟩
+/-! ## Decryption -/
 
-/-- Peeling the endpoints leaves the middle round keys in forward order. -/
-private theorem split_keys (ks : Slice Batch) (hl : 2 ≤ ks.val.length) :
-    ∃ (first last : Batch) (rest mid : Slice Batch),
-      core.slice.Slice.split_first ks = ok (some (first, rest)) ∧
-      core.slice.Slice.split_last rest = ok (some (last, mid)) ∧
-      ks.val = first :: (mid.val ++ [last]) := by
-  rcases h : ks.val with _ | ⟨first, xs⟩
-  · simp [h] at hl
-  obtain ⟨rest, hr, he⟩ : ∃ rest : Slice Batch,
-      core.slice.Slice.split_first ks = ok (some (first, rest)) ∧ rest.val = xs := by
-    unfold core.slice.Slice.split_first
-    split <;> simp_all
-  have hx : 0 < rest.val.length := by rw [he]; simp [h] at hl; omega
-  have ht := List.take_append_getElem (l := rest.val) (i := rest.val.length - 1) (by omega)
-  rw [Nat.sub_add_cancel hx, List.take_length] at ht
-  refine ⟨first, rest.val[rest.val.length - 1], rest, .from rest.val.dropLast
-    (by have := rest.property; simp only [List.length_dropLast]; omega), hr, ?_, ?_⟩
-  · simp [core.slice.Slice.split_last, List.getLast?_eq_getElem?, List.getElem?_eq_getElem (show
-      rest.val.length - 1 < rest.val.length by omega)]
-  · rw [← he]
-    simp only [Slice.from_val, List.dropLast_eq_take, ht]
+private theorem inv_first_round (w : Lanes N) (key : Lane) {k : Quad32} (hk : ∀ i < 2, planeBlock key i = k) :
+    Schedule.decrypt_lanes_loop0 { start := 0#usize, «end» := N } w key ⦃ r =>
+      ∀ q < 2 * N.val, batchBlock planeBlock r q = invSubBytes (invShiftRows (batchBlock wordBlock w q ^^^ k)) ⦄ := by
+  have hb : @Schedule.decrypt_lanes_loop0.body N key = lanesBody fun a => (do
+      let a ← transpose a
+      let a ← add_round_key a key
+      let a ← inv_shift_rows a
+      inv_sub_bytes a) := by
+    lanes_body Schedule.decrypt_lanes_loop0.body
+  unfold Schedule.decrypt_lanes_loop0
+  rw [hb]
+  apply lanes_spec (F := fun x => invSubBytes (invShiftRows (x ^^^ k)))
+  intro a
+  step with transpose_block a as ⟨a1, h1, _⟩
+  step with add_round_key_block a1 key as ⟨a2, h2⟩
+  step with inv_shift_rows_block a2 as ⟨a3, h3⟩
+  apply WP.spec_mono (inv_sub_bytes_block a3)
+  intro r hr i hi
+  rw [hr i hi, h3 i hi, h2 i hi, h1 i hi, hk i hi]
 
-/-- The same schedule suffices for FIPS 197's equivalent inverse cipher.
-The unused keys in a shorter key schedule never enter the fold. -/
-theorem decrypt_batch_spec (s : Schedule) (b : Batch) (alg : Algorithm) (hn : s.rounds.val = nr alg) :
-    s.decrypt_batch b ⦃ r => ∀ i < 8, r.block i = eqInvCipher alg (b.block i)
-      (eqInvRoundKeys alg ((s.roundKeys i).take (nr alg + 1))) ⦄ := by
-  have h1 : 1 ≤ nr alg := by cases alg <;> decide
-  have hr : nr alg ≤ 14 := by cases alg <;> decide
+private theorem inv_middle_round (w : Lanes N) (key : Lane) {k : Quad32} (hk : ∀ i < 2, planeBlock key i = k) :
+    Schedule.decrypt_lanes_loop1_loop0 { start := 0#usize, «end» := N } w key ⦃ r =>
+      ∀ q < 2 * N.val, batchBlock planeBlock r q = invRound (batchBlock planeBlock w q) k ⦄ := by
+  have hb : @Schedule.decrypt_lanes_loop1_loop0.body N key = lanesBody fun a => (do
+      let a ← add_round_key a key
+      let a ← inv_mix_columns a
+      let a ← inv_shift_rows a
+      inv_sub_bytes a) := by
+    lanes_body Schedule.decrypt_lanes_loop1_loop0.body
+  unfold Schedule.decrypt_lanes_loop1_loop0
+  rw [hb]
+  apply lanes_spec (F := (invRound · k))
+  intro a
+  step with add_round_key_block a key as ⟨a1, h1⟩
+  step with inv_mix_columns_block a1 as ⟨a2, h2⟩
+  step with inv_shift_rows_block a2 as ⟨a3, h3⟩
+  apply WP.spec_mono (inv_sub_bytes_block a3)
+  intro r hr i hi
+  rw [hr i hi, h3 i hi, h2 i hi, h1 i hi, hk i hi, invRound]
+
+private theorem inv_last_round (w : Lanes N) (key : Lane) {k : Quad32} (hk : ∀ i < 2, planeBlock key i = k) :
+    Schedule.decrypt_lanes_loop2 { start := 0#usize, «end» := N } w key ⦃ r =>
+      ∀ q < 2 * N.val, batchBlock wordBlock r q = batchBlock planeBlock w q ^^^ k ⦄ := by
+  have hb : @Schedule.decrypt_lanes_loop2.body N key = lanesBody fun a => (do
+      let a ← add_round_key a key
+      transpose a) := by
+    lanes_body Schedule.decrypt_lanes_loop2.body
+  unfold Schedule.decrypt_lanes_loop2
+  rw [hb]
+  apply lanes_spec (F := (· ^^^ k))
+  intro a
+  step with add_round_key_block a key as ⟨a1, h1⟩
+  apply WP.spec_mono (transpose_block a1)
+  rintro r ⟨-, hr⟩ i hi
+  rw [hr i hi, h1 i hi, hk i hi]
+
+/-- The middle round keys, last first, as decryption folds them. -/
+private def midKeys (alg : Algorithm) (kw : List (BitVec 32)) : List Quad32 :=
+  (((keyToRoundKeys alg kw).take (nr alg)).drop 1).reverse
+
+private theorem midKeys_length : (midKeys alg kw).length = nr alg - 1 := by
+  simp [midKeys, keyToRoundKeys_eq]
+
+private theorem midKeys_get {j : Nat} (hj : j < nr alg - 1) : (midKeys alg kw)[j]! = roundKey alg kw (nr alg - 1 - j) := by
+  rw [getElem!_pos _ _ (by rw [midKeys_length]; exact hj)]
+  simp only [midKeys, List.getElem_reverse, List.getElem_drop, List.getElem_take, keyToRoundKeys_eq,
+    List.getElem_map, List.getElem_range, List.length_drop, List.length_take, List.length_map, List.length_range]
+  congr 1
+  omega
+
+private theorem inv_middle_rounds (h : ScheduleIs alg kw s) (w : Lanes N) :
+    Schedule.decrypt_lanes_loop1 { start := 1#usize, «end» := s.rounds } s.keys s.rounds w ⦃ r =>
+      ∀ q < 2 * N.val, batchBlock planeBlock r q =
+        (midKeys alg kw).foldl invRound (batchBlock planeBlock w q) ⦄ := by
+  have hn := nr_bounds alg
+  unfold Schedule.decrypt_lanes_loop1
+  apply loop.spec_decr_nat (fun x => nr alg - x.1.start.val)
+    (fun x => 1 ≤ x.1.start.val ∧ x.1.start.val ≤ nr alg ∧ x.1.end.val = nr alg ∧
+      ∀ q < 2 * N.val, batchBlock planeBlock x.2 q =
+        ((midKeys alg kw).take (x.1.start.val - 1)).foldl invRound (batchBlock planeBlock w q))
+  · rintro ⟨it, st⟩ ⟨h1, hs, he, hst⟩
+    simp only at h1 hs he hst ⊢
+    unfold Schedule.decrypt_lanes_loop1.body
+    by_cases hlt : it.start.val < it.end.val
+    · step with core.iter.range.IteratorRange.next_Usize_some_spec as ⟨o, it', ho, hst', hen⟩
+      subst ho
+      have hs' := h.1
+      step as ⟨i, hi⟩
+      step with Array.index_usize_spec s.keys i (by simp; omega) as ⟨k, hk⟩
+      step with inv_middle_round st k (fun i hi => by rw [hk, ← getElem!_pos]; exact h.2 _ (by omega) i hi) as ⟨w1, hw1⟩
+      have hen' : it'.end.val = it.end.val := by rw [hen]
+      refine ⟨by omega, by omega, by omega, ?_, by omega⟩
+      intro q hq
+      have hl : it.start.val - 1 < (midKeys alg kw).length := by rw [midKeys_length]; omega
+      rw [hw1 q hq, hst q hq, show it'.start.val - 1 = it.start.val - 1 + 1 by omega, List.take_add_one,
+        List.getElem?_eq_getElem hl, ← getElem!_pos, midKeys_get (by omega)]
+      simp [show i.val = nr alg - 1 - (it.start.val - 1) by omega]
+    · step with core.iter.range.IteratorRange.next_Usize_none_spec as ⟨o, it', ho, hit⟩
+      subst ho
+      simpa [show it.start.val = nr alg by omega, ← midKeys_length (alg := alg) (kw := kw)] using hst
+  · exact ⟨by simp, by simpa using hn.1, h.1, fun q _ => by simp⟩
+
+/-- `decrypt_lanes` is the inverse cipher on each block. -/
+theorem ScheduleIs.decrypt_lanes (h : ScheduleIs alg kw s) (N : Usize) (blocks : Slice Block)
+    (hn : blocks.val.length ≤ 2 * N.val) :
+    Schedule.decrypt_lanes N s blocks ⦃ r => r.val.length = blocks.val.length ∧
+      ∀ q < blocks.val.length, loadBytes r.val[q]!.val = aesDecrypt alg kw (loadBytes blocks.val[q]!.val) ⦄ := by
+  have hr := nr_bounds alg
+  unfold Schedule.decrypt_lanes
+  step with load_spec N blocks hn as ⟨w, hw⟩
+  step with Array.index_usize_spec s.keys s.rounds (by simp [h.1]; omega) as ⟨kn, hkn⟩
+  step with inv_first_round w kn (fun i hi => by rw [hkn, ← getElem!_pos, h.1]; exact h.2 _ le_rfl i hi) as ⟨w1, hw1⟩
+  step with inv_middle_rounds h w1 as ⟨w2, hw2⟩
+  step with Array.index_usize_spec s.keys 0#usize (by simp) as ⟨k0, hk0⟩
+  step with inv_last_round w2 k0 (fun i hi => by rw [hk0, ← getElem!_pos]; exact h.2 0 (by omega) i hi) as ⟨w3, hw3⟩
+  apply WP.spec_mono (store_spec blocks w3 hn)
+  rintro r ⟨hl, hr⟩
+  refine ⟨hl, fun q hq => ?_⟩
+  rw [hr q hq, hw3 q (by omega), hw2 q (by omega), hw1 q (by omega), hw q hq, aesDecrypt,
+    eqInvCipher_forward_keys _ _ _ (by simp [keyToRoundKeys_eq]), keys_get (Nat.zero_le _), keys_get le_rfl, midKeys]
+
+/-! ## Batches -/
+
+/-- The most blocks a pass takes, `BATCH`: eight in four lanes, or, as `admin/prove` writes this line
+for a target whose build has no 128-bit vectors, two in one. -/
+scoped notation "batch" => 8
+
+theorem batch_spec : BATCH ⦃ n => n.val = batch ⦄ := by
+  unfold BATCH LANES
+  step as ⟨n, hn⟩
+  simp [hn]
+
+theorem ScheduleIs.encrypt_batch (h : ScheduleIs alg kw s) (blocks : Slice Block) (hn : blocks.val.length ≤ batch) :
+    s.encrypt_batch blocks ⦃ r => r.val.length = blocks.val.length ∧
+      ∀ q < blocks.val.length, loadBytes r.val[q]!.val = aesEncrypt alg kw (loadBytes blocks.val[q]!.val) ⦄ := by
+  unfold Schedule.encrypt_batch
+  simp only
+  split
+  · exact h.encrypt_lanes 1#usize blocks (by scalar_tac)
+  · exact h.encrypt_lanes _ blocks (by scalar_tac)
+
+theorem ScheduleIs.decrypt_batch (h : ScheduleIs alg kw s) (blocks : Slice Block) (hn : blocks.val.length ≤ batch) :
+    Schedule.decrypt_batch s blocks ⦃ r => r.val.length = blocks.val.length ∧
+      ∀ q < blocks.val.length, loadBytes r.val[q]!.val = aesDecrypt alg kw (loadBytes blocks.val[q]!.val) ⦄ := by
   unfold Schedule.decrypt_batch
-  step as ⟨n, hn'⟩
-  apply WP.spec_bind (core.slice.index.SliceIndexRangeToUsizeSlice.index.step_spec _ _
-    (by simp [Std.Array.to_slice, Slice.length]; omega))
-  rintro ks ⟨hk, -⟩
-  have hks : ks.val = s.keys.val.take (s.rounds.val + 1) := by
-    rw [hk]
-    simp [List.slice, hn']
-  have hl : ks.val.length = nr alg + 1 := by rw [hks, hn]; simp; omega
-  obtain ⟨first, last, rest, mid, hf, ht, hsplit⟩ := split_keys ks (by omega)
-  simp only [hf, ht, core.option.Option.unwrap, ofOption, bind_ok, uncurry_apply_pair]
-  step with add_round_key_block b last as ⟨b1, hb1⟩
-  step with inv_shift_rows_block b1 as ⟨b2, hb2⟩
-  step with inv_sub_bytes_block b2 as ⟨b3, hb3⟩
-  simp only [core.slice.Slice.iter, core.iter.traits.iterator.Iterator.rev.trait_default,
-    core.iter.traits.iterator.Iterator.rev.default, bind_ok]
-  step with decrypt_batch_loop_spec mid b3 as ⟨b4, hb4⟩
-  apply WP.spec_mono (add_round_key_block b4 first)
-  intro r hrr i hi
-  have hw : (s.roundKeys i).take (nr alg + 1) = ks.val.map (·.block i) := by
-    rw [hks, hn, Schedule.roundKeys, List.map_take]
-  rw [hrr i hi, hb4 i hi, hb3 i hi, hb2 i hi, hb1 i hi, hw,
-    eqInvCipher_forward_keys _ _ _ (by simp [hl]), hsplit, List.map_cons, List.map_append,
-    List.map_singleton]
-  have hm : (mid.val.map (·.block i)).length + 1 = nr alg := by
-    rw [hsplit] at hl
-    simp at hl ⊢; omega
-  rw [← hm, List.getElem!_cons_succ, List.getElem!_cons_zero, List.take_succ_cons,
-    List.take_left, List.drop_succ_cons, List.drop_zero]
-  simp
+  simp only
+  split
+  · exact h.decrypt_lanes 1#usize blocks (by scalar_tac)
+  · exact h.decrypt_lanes _ blocks (by scalar_tac)
 
 end rind.x86_64.low.x86_64.aes_nohw

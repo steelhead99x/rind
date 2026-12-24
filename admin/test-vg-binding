@@ -14,24 +14,136 @@ IMPORTER = runpy.run_path(str(ROOT / "admin/import-vg"))
 
 class TestBinding(unittest.TestCase):
     def test_owned_registration_closure(self):
-        closure = runpy.run_path(str(ROOT / "admin/import-vg-models"))["closure"]
+        models = runpy.run_path(str(ROOT / "admin/import-vg-models"))
+        closure = models["closure"]
+        module = "VgOwned.Artifacts.Rsa.X86_64"
         with tempfile.TemporaryDirectory(dir=ROOT / ".tmp") as tmp:
             dest = pathlib.Path(tmp)
-            module = "VerifiedGarbage.Artifacts.Rsa.X86_64"
-            path = dest / "VerifiedGarbage/Artifacts/Rsa/X86_64.lean"
+            path = dest / "VgOwned/Artifacts/Rsa/X86_64.lean"
             path.parent.mkdir(parents=True)
             # This name exists at the pin. A missing local registration must
             # fail instead of pulling the entire upstream list back in.
             with self.assertRaisesRegex(SystemExit, "missing local proof"):
                 closure(VG, [module], dest)
+            path.write_text(f"public import {min(models['UNUSED'])}\n")
+            with self.assertRaisesRegex(SystemExit, "imports modules of UNUSED"):
+                closure(VG, [module], dest)
             path.write_text("public import VgOwned.Words\n")
             helper = dest / "VgOwned/Words.lean"
-            helper.parent.mkdir()
             helper.write_text("module\n")
+            with self.assertRaisesRegex(SystemExit, "no kept module imports"):
+                closure(VG, [module], dest)
+            models["UNUSED"].clear()
             self.assertEqual(closure(VG, [module], dest), {})
             path.write_text("module\n")
             with self.assertRaisesRegex(SystemExit, "unused local proofs"):
                 closure(VG, [module], dest)
+
+    def test_unused_declarations(self):
+        models = runpy.run_path(str(ROOT / "admin/import-vg-models"))
+        source = """module
+
+namespace A
+
+/-- Goes, with `theorem kept`. -/
+@[simp]
+theorem dead (n : Nat) :
+    n = n := by
+  rfl
+
+/-- Stays. -/
+theorem kept : True := trivial
+
+section
+variable {n : Nat} (h : n = 1)
+include h
+
+set_option maxRecDepth 1000 in
+theorem twin : n = 1 := h
+
+end
+
+namespace B
+
+theorem twin : True := trivial
+
+materialize_code prog
+
+end B
+
+instance : Inhabited Nat := ⟨1⟩
+
+end A
+"""
+        want = """module
+
+namespace A
+
+/-- Stays. -/
+theorem kept : True := trivial
+
+namespace B
+
+theorem twin : True := trivial
+
+end B
+
+end A
+"""
+
+        def cut(names, commands=()):
+            models["UNUSED_DECLARATIONS"]["M"] = names
+            models["UNUSED_COMMANDS"]["M"] = commands
+            return models["cut_unused"]("M", source)
+
+        self.assertEqual(cut(["dead", "A.twin", "B.prog.lit"], ["instance : Inhabited"]), want)
+        for names, commands, error in (
+            (["gone"], [], "names 0 declarations"),
+            (["twin"], [], "names 2 declarations"),
+            (["dead", "A.dead"], [], "names 1 declarations"),
+            ([], ["instance : Nonempty"], "opens no command"),
+        ):
+            with self.assertRaisesRegex(SystemExit, error):
+                cut(names, commands)
+
+    def test_unused_opens(self):
+        models = runpy.run_path(str(ROOT / "admin/import-vg-models"))
+        source = "open A B\nopen C (x y\n  z)\nopen C (x)\nopen A in\ntheorem t : True := trivial\n"
+        models["UNUSED_OPENS"]["M"] = {"A", "x"}
+        self.assertEqual(models["close_unused"]("M", source), "open B\nopen C (y z)\ntheorem t : True := trivial\n")
+        models["UNUSED_OPENS"]["M"] = {"A", "w"}
+        with self.assertRaisesRegex(SystemExit, "closes ..w.., which M .* does not open"):
+            models["close_unused"]("M", source)
+
+    def test_forwarded_imports(self):
+        models = runpy.run_path(str(ROOT / "admin/import-vg-models"))
+        vg = "VerifiedGarbage."
+        models["UNUSED"].clear()
+        models["UNUSED"].update({f"{vg}Dead", f"{vg}Dead2"})
+
+        def forward(client):
+            texts = {
+                f"{vg}Dead": f"module\npublic import {vg}Dead2\nimport {vg}Private\n",
+                f"{vg}Dead2": f"module\npublic import {vg}A\npublic import {vg}B\npublic meta import {vg}C\n",
+                f"{vg}A": f"module\npublic import {vg}B\n",
+                **{f"{vg}{m}": "module\n" for m in ("B", "C", "Private")},
+                "VgOwned.Helper": f"-- License\n/- Notes -/\nmodule\nimport {vg}A\n",
+                f"{vg}Client": f"module\n{client}",
+            }
+            models["forward_imports"](texts)
+            return texts[f"{vg}Client"].removeprefix("module\n")
+
+        # What `A` passes on needs no import of its own, and a private import passes nothing on.
+        self.assertEqual(forward(f"public import {vg}Dead\n"), f"public import {vg}A\npublic meta import {vg}C\n")
+        self.assertEqual(forward(f"import {vg}Dead\nimport {vg}A\n"), f"meta import {vg}C\nimport {vg}A\n")
+        self.assertEqual(forward(f"meta import {vg}Dead\nimport {vg}A\n"),
+                         f"meta import {vg}A\nmeta import {vg}C\nimport {vg}A\n")
+        # An owned file's license comment does not hide that it is a module, whose private imports stay private.
+        self.assertEqual(forward(f"import {vg}Dead\nimport VgOwned.Helper\n"),
+                         f"import {vg}A\nmeta import {vg}C\nimport VgOwned.Helper\n")
+        # A private import does not re-export what a public one did.
+        self.assertEqual(forward(f"public import {vg}Dead2\nimport {vg}A\n"),
+                         f"public import {vg}A\npublic meta import {vg}C\nimport {vg}A\n")
 
     def test_hand_written_axioms(self):
         with tempfile.TemporaryDirectory(dir=ROOT / ".tmp") as tmp:
@@ -89,16 +201,17 @@ class TestBinding(unittest.TestCase):
                     path.write_text(original)
                     bridges["check_sources"](path, arch, {})
                     modules = bridges["linked_modules"](arch)
-                    bridges["check_interface_imports"](path, [*modules, "VgOwned.Impl.ByteCopy.AArch64.Stream"])
+                    root = f"Rind.{target}.Generated.{path.stem}"
+                    bridges["check_interface_imports"](root, [*modules, "VgOwned.Impl.ByteCopy.AArch64.Stream"])
                     for proof in (f"Rind.{target}.AssemblyProof", f"Rind.{target}.ChaCha20Poly1305Asm",
-                                  "Rind.VgAudit", "Rind.VgAudit.Artifacts.ChaCha20Poly1305.AArch64", "VgOwned.Rsa.AArch64",
+                                  "Rind.VgAudit", "Rind.VgAudit.Artifacts.ChaCha20Poly1305.AArch64", "VgOwned.Artifacts.Rsa.AArch64",
                                   "VgOwned.Proof.ByteCopy.AArch64.Copy",
-                                  "VerifiedGarbage.Proof.ChaCha20Poly1305", "VerifiedGarbage.Artifacts.ChaCha20Poly1305"):
+                                  "VerifiedGarbage.Proof.ChaCha20Poly1305", "VgOwned.Artifacts.ChaCha20Poly1305"):
                         path.write_text(original + f"public import {proof}\n")
                         with self.assertRaisesRegex(SystemExit, "proof import"):
                             bridges["check_sources"](path, arch, {})
                         with self.assertRaisesRegex(SystemExit, "proof import via"):
-                            bridges["check_interface_imports"](path, [*modules, proof])
+                            bridges["check_interface_imports"](root, [*modules, proof])
                     other = "x86_64" if arch == "aarch64" else "aarch64"
                     path.write_text(original + f"import {bridges['linked_modules'](other)[-1]}\n")
                     with self.assertRaisesRegex(SystemExit, "proof import"):
@@ -171,7 +284,9 @@ class TestBinding(unittest.TestCase):
         calls = {"vg_hmac_sha384_init_avx512", "vg_hmac_sha512_init_avx512"}
         check("VgHmac", "x86_64", rust, calls)
         with self.assertRaisesRegex(SystemExit, "changed binding"):
-            check("VgHmac", "x86_64", rust.replace("init(&mut inner, &mut outer", "init(&mut outer, &mut inner"), calls)
+            check("VgHmac", "x86_64", rust.replace("from_mut(inner)", "from_mut(outer)", 1), calls)
+        with self.assertRaisesRegex(SystemExit, "changed binding"):
+            check("VgHmac", "x86_64", rust.replace("vg_hmac_sha512_init_avx512(\n", "vg_hmac_sha384_init_avx512(\n"), calls)
 
     def test_rsa_precompute_layout(self):
         check = runpy.run_path(str(ROOT / "admin/vg-bridges"))["check_arguments"]

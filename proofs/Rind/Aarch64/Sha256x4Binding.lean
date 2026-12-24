@@ -71,7 +71,8 @@ def binding (stateReg p0 p1 p2 p3 countReg : Reg) (stride : Nat)
       ⟨L → Words,statesAt (s.vg.gpr .x0) u.vg.mem,stateAt u.vg.mem,wordsAt r⟩,
       ⟨L → Nat → Words,inputBlocks s,blockAt,fun l i => if i < b0.length / stride then
         rind.spec.words ((([b0,b1,b2,b3].get l).val.map (·.bv)).drop (stride*i) |>.take stride) else []⟩]
-    premises := [b0.length % stride = 0,b1.length = b0.length,b2.length = b0.length,b3.length = b0.length]
+    premises := [b0.length % stride = 0,b1.length = b0.length,b2.length = b0.length,b3.length = b0.length,
+      b0.length < 2 ^ 61]
     pub := [⟨_,a⟩,⟨_,s.vg.gpr p0⟩,⟨_,s.vg.gpr p1⟩,⟨_,s.vg.gpr p2⟩,⟨_,s.vg.gpr p3⟩,
       ⟨_,s.vg.gpr countReg⟩,⟨_,s.vg.sp⟩,⟨_,k⟩] }
 

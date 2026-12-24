@@ -365,40 +365,53 @@ def pss : RsaHash → high.rsa.SigningKey → high.rsa.PssSalt → Slice U8 → 
   | .sha384 => high.rsa.SigningKey.sign_pss_sha384
   | .sha512 => high.rsa.SigningKey.sign_pss_sha512
 
-/-- A hash contract and the two translated entry points that use it.
-Each static supplies only its own proof of the compression function. -/
-def Spec (a : RsaHash) : Prop :=
+/-- A hash contract and the translated PKCS#1 v1.5 entry point that uses it.
+Each static supplies only its own proof of the compression function. PSS has
+its own contract, so it does not rest on PKCS#1 v1.5's DigestInfo. -/
+def Pkcs1Spec (a : RsaHash) : Prop :=
   ∃ (T C S : Type) (inst : high.hash.Hash T C S) (B : Nat)
     (Abs : List U8 → S → Prop) (CAbs : List U8 → C → Prop) (di : Slice U8),
     HashSpec inst a.hash B a.len.val maxInput Abs CAbs ∧
-    (inst.new ⦃ c => CAbs [] c ⦄) ∧ 0 < a.len.val ∧
     (bv di.val = a.info ∧ di.length = 19) ∧
-    (∀ key out msg, a.pkcs1 key out msg = do
+    ∀ key out msg, a.pkcs1 key out msg = do
       let _ ← low.entry.Entry.new_secret
       let d ← high.hash.Hash.hash.default inst msg
       let b ← high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d
-      high.rsa.SigningKey._sign_pkcs1 key out di b) ∧
-    (∀ key salt out msg, a.pss key salt out msg = do
+      high.rsa.SigningKey._sign_pkcs1 key out di b
+
+/-- A hash contract and the translated PSS entry point that uses it. -/
+def PssSpec (a : RsaHash) : Prop :=
+  ∃ (T C S : Type) (inst : high.hash.Hash T C S) (B : Nat)
+    (Abs : List U8 → S → Prop) (CAbs : List U8 → C → Prop),
+    HashSpec inst a.hash B a.len.val maxInput Abs CAbs ∧
+    (inst.new ⦃ c => CAbs [] c ⦄) ∧ 0 < a.len.val ∧
+    ∀ key salt out msg, a.pss key salt out msg = do
       let _ ← low.entry.Entry.new_secret
-      high.rsa.SigningKey._sign_pss inst key salt out msg)
+      high.rsa.SigningKey._sign_pss inst key salt out msg
 
-theorem spec256 (hb : Sha256Blocks) : Spec .sha256 :=
-  ⟨_, _, _, _, _, _, _, _, sha256_hashSpec hb, sha256_ctx_new_spec, by decide,
-    digestinfo_sha256, fun _ _ _ => rfl, fun _ _ _ _ => rfl⟩
+theorem pkcs1Spec256 (hb : Sha256Blocks) : Pkcs1Spec .sha256 :=
+  ⟨_, _, _, _, _, _, _, _, sha256_hashSpec hb, digestinfo_sha256, fun _ _ _ => rfl⟩
 
-theorem spec384 (hb : RunsSha512) : Spec .sha384 :=
-  ⟨_, _, _, _, _, _, _, _, sha384_hashSpec hb, sha384_ctx_new_spec, by decide,
-    digestinfo_sha384, fun _ _ _ => rfl, fun _ _ _ _ => rfl⟩
+theorem pssSpec256 (hb : Sha256Blocks) : PssSpec .sha256 :=
+  ⟨_, _, _, _, _, _, _, sha256_hashSpec hb, sha256_ctx_new_spec, by decide, fun _ _ _ _ => rfl⟩
 
-theorem spec512 (hb : RunsSha512) : Spec .sha512 :=
-  ⟨_, _, _, _, _, _, _, _, sha512_hashSpec hb, sha512_ctx_new_spec, by decide,
-    digestinfo_sha512, fun _ _ _ => rfl, fun _ _ _ _ => rfl⟩
+theorem pkcs1Spec384 (hb : RunsSha512) : Pkcs1Spec .sha384 :=
+  ⟨_, _, _, _, _, _, _, _, sha384_hashSpec hb, digestinfo_sha384, fun _ _ _ => rfl⟩
+
+theorem pssSpec384 (hb : RunsSha512) : PssSpec .sha384 :=
+  ⟨_, _, _, _, _, _, _, sha384_hashSpec hb, sha384_ctx_new_spec, by decide, fun _ _ _ _ => rfl⟩
+
+theorem pkcs1Spec512 (hb : RunsSha512) : Pkcs1Spec .sha512 :=
+  ⟨_, _, _, _, _, _, _, _, sha512_hashSpec hb, digestinfo_sha512, fun _ _ _ => rfl⟩
+
+theorem pssSpec512 (hb : RunsSha512) : PssSpec .sha512 :=
+  ⟨_, _, _, _, _, _, _, sha512_hashSpec hb, sha512_ctx_new_spec, by decide, fun _ _ _ _ => rfl⟩
 
 end RsaHash
 
 /-- Each translated PKCS#1 v1.5 signer hashes the message and supplies
 the corresponding RFC 8017 DigestInfo. -/
-theorem sign_pkcs1_sha2_spec (h : Runs) (a : RsaHash) (hb : a.Spec)
+theorem sign_pkcs1_sha2_spec (h : Runs) (a : RsaHash) (hb : a.Pkcs1Spec)
 -- BEGIN x86_64
     (adx : Option low.x86_64.cpu.HaveBmi2Adx) (hadx : low.x86_64.cpu.HaveBmi2Adx.check = ok adx)
     (hifma : IfmaCheckReturns) (key : high.rsa.SigningKey) (hinv : PrivKeyInv key)
@@ -413,7 +426,7 @@ theorem sign_pkcs1_sha2_spec (h : Runs) (a : RsaHash) (hb : a.Spec)
       ∃ EM : List U8, emsaPkcs1v15Encode a.hash a.info (bv message.val)
           (octetLen (keyN key)) = some (bv EM) ∧
         SignedAs key EM r ∧ ∀ s, r = .Ok s → sig'.length = signature.length ∧ sig'.val.take s.length = s.val ⦄ := by
-  obtain ⟨_, _, _, _, _, _, _, di, hs, _, _, hdi, hpk, _⟩ := hb
+  obtain ⟨_, _, _, _, _, _, _, di, hs, hdi, hpk⟩ := hb
   rw [hpk]
   step with new_secret_spec h
   have hh := hs.hash_spec message hm
@@ -574,7 +587,7 @@ end
 
 /-- Each translated PSS signer uses the selected hash for both the digest
 and MGF1. The salt length is checked against the encoded message length. -/
-theorem sign_pss_sha2_spec (h : Runs) (a : RsaHash) (hb : a.Spec) {n : Usize} (hfill : getrandom.Returns n)
+theorem sign_pss_sha2_spec (h : Runs) (a : RsaHash) (hb : a.PssSpec) {n : Usize} (hfill : getrandom.Returns n)
 -- BEGIN x86_64
     (adx : Option low.x86_64.cpu.HaveBmi2Adx) (hadx : low.x86_64.cpu.HaveBmi2Adx.check = ok adx)
     (hifma : IfmaCheckReturns) (key : high.rsa.SigningKey) (hinv : PrivKeyInv key)
@@ -593,7 +606,7 @@ theorem sign_pss_sha2_spec (h : Runs) (a : RsaHash) (hb : a.Spec) {n : Usize} (h
         ∃ EM : List U8, emsaPssEncode a.hash a.len.val (bv message.val) (bv salt') ((keyN key).size - 1) =
             some (bv EM) ∧
           SignedAs key EM r ∧ ∀ s, r = .Ok s → sig'.length = signature.length ∧ sig'.val.take s.length = s.val ⦄ := by
-  obtain ⟨_, _, _, _, _, _, _, _, hs, hnew, hlen, _, _, hpss⟩ := hb
+  obtain ⟨_, _, _, _, _, _, _, hs, hnew, hlen, hpss⟩ := hb
   rw [hpss]
   step with new_secret_spec h
   exact sign_pss_core_spec hs hnew hlen maxInput_ge (system_draws_at hfill)

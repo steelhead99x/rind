@@ -10,7 +10,6 @@ import VerifiedGarbage.Proof.Framework.GetElem
 import VerifiedGarbage.Proof.Framework.Lit
 import VerifiedGarbage.Proof.Framework.Mem
 import VerifiedGarbage.Proof.Framework.PlainSimp
-public import VerifiedGarbage.Proof.Weierstrass.PointOpsContract
 
 /-! ### `Weierstrass.AArch64.CachedField`, which this module and modules that import it used -/
 

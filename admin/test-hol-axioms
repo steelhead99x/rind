@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -628,31 +629,66 @@ def armv7_commented_symbols(stmts, base):
                               "no proof checks that sha1_block_data_order_hw is at 4640")
 
 
+@contextmanager
+def armv7_source(rel, old, new):
+    """`ha.ROOT` a checkout whose `rind/src/low/arm/<rel>` has its one `old`
+    replaced by `new`."""
+    root = ha.ROOT
+    with tempfile.TemporaryDirectory() as tmp:
+        for n in os.listdir(root):
+            if n != "rind":
+                os.symlink(os.path.join(root, n), os.path.join(tmp, n))
+        arm = os.path.join("rind", "src", "low", "arm")
+        shutil.copytree(os.path.join(root, arm), os.path.join(tmp, arm))
+        path = os.path.join(tmp, arm, rel)
+        with open(path) as f:
+            text = f.read()
+        if text.count(old) != 1:
+            raise ValueError(f"{rel} holds {text.count(old)} copies of the edited text")
+        with open(path, "w") as f:
+            f.write(text.replace(old, new))
+        ha.ROOT = tmp
+        try:
+            yield
+        finally:
+            ha.ROOT = root
+
+
 def armv7_wrapper_edited(rel, old, new, name, want):
     """A failure check of ARMv7's axiom `name` whose wrapper in
     `rind/src/low/arm/<rel>` has `old` replaced by `new`."""
     def check(stmts, base):
-        root = ha.ROOT
-        with tempfile.TemporaryDirectory() as tmp:
-            for n in os.listdir(root):
-                if n != "rind":
-                    os.symlink(os.path.join(root, n), os.path.join(tmp, n))
-            arm = os.path.join("rind", "src", "low", "arm")
-            shutil.copytree(os.path.join(root, arm), os.path.join(tmp, arm))
-            path = os.path.join(tmp, arm, rel)
-            with open(path) as f:
-                text = f.read()
-            if text.count(old) != 1:
-                print(f"admin/test-hol-axioms: {rel} holds {text.count(old)} copies of the edited text", file=sys.stderr)
-                return True
-            with open(path, "w") as f:
-                f.write(text.replace(old, new))
-            ha.ROOT = tmp
-            try:
-                return expect_failure(f"an ARMv7 wrapper edited in {rel}", stmts, dict(base, axiom=[entry(base, name)]), want)
-            finally:
-                ha.ROOT = root
+        with armv7_source(rel, old, new):
+            return expect_failure(f"an ARMv7 wrapper edited in {rel}", stmts, dict(base, axiom=[entry(base, name)]), want)
     return check
+
+
+CHACHA_STATE = "ChaCha20_ctr32_nohw(\n            ptr, ptr, buffer.len(), {}, {},"
+CHACHA_CALL = CHACHA_STATE.format("state[4..12].as_ptr()", "state[12..].as_ptr()")
+
+
+def armv7_subslices(key, counter, reads):
+    """A check that ChaCha20's axiom reads the words the wrapper's pointers
+    `key` and `counter` start at: an offset counted twice, or not at all,
+    reads others."""
+    def check(stmts, base):
+        name = "chacha_nohw_spec_generated"
+        with armv7_source("chacha_armv4.rs", CHACHA_CALL, CHACHA_STATE.format(key, counter)):
+            files = ha.generate(stmts, dict(base, axiom=[entry(base, name)]))
+        want = ("(rind.spec.s2n.chacha20Encrypt (rind.spec.vg.wordBytes ((state.val.drop {}).take 8)) (state.val[{}]!).bv "
+                "(rind.spec.vg.wordBytes ((state.val.drop {}).take 3)) (buffer.val.map (·.bv)))").format(*reads)
+        if not any(want in text for text in files.values()):
+            print(f"admin/test-hol-axioms: {name} at {key} and {counter} does not read words {reads}", file=sys.stderr)
+            return True
+        return False
+    return check
+
+
+ARMV7_SUBSLICES = [
+    armv7_subslices("state[4..12].as_ptr()", "state[12..].as_ptr()", (4, 12, 13)),
+    armv7_subslices("state[3..11].as_ptr()", "state[11..].as_ptr()", (3, 11, 12)),
+    armv7_subslices("state.as_ptr()", "state[8..12].as_ptr()", (0, 8, 9)),
+]
 
 
 ARMV7_WRAPPERS = [
@@ -686,6 +722,12 @@ ARMV7_WRAPPERS = [
                          "    let w = z;\n    unsafe {\n        let w = y;\n    };\n"
                          "    unsafe {\n        asm_call!(unsafe extern \"C\" bn_mul_mont_nohw(z.as_mut_ptr(), x.as_ptr(), w.as_ptr(),",
                          "mul_nohw_spec_generated", "not as `w`'s borrow allows"),
+    # A key pointer good for seven words, though the state holds more, and a
+    # range past the state's end.
+    armv7_wrapper_edited("chacha_armv4.rs", CHACHA_CALL, CHACHA_STATE.format("state[4..11].as_ptr()", "state[12..].as_ptr()"),
+                         "chacha_nohw_spec_generated", "exceeds state's checked extent"),
+    armv7_wrapper_edited("chacha_armv4.rs", CHACHA_CALL, CHACHA_STATE.format("state[4..12].as_ptr()", "state[12..17].as_ptr()"),
+                         "chacha_nohw_spec_generated", "outside the array"),
 ]
 
 
@@ -1095,6 +1137,57 @@ LENGTH_HYPOTHESES = {
         "blocks.length ≠ 0 →",
         "blocks.length < 2 ^ 32 →",
     ],
+    ("Armv7", "chacha_nohw_spec_generated"): [
+        "buffer.length < 2 ^ 32 →",
+        "0 < buffer.length →",
+    ],
+    ("Armv7", "chacha_neon_spec_generated"): [
+        "buffer.length < 2 ^ 32 →",
+        "192 ≤ buffer.length →",
+    ],
+    ("Armv7", "gcm_ghash_neon_spec_generated"): [
+        "16 * input.length < 2 ^ 32 →",
+        "0 < input.length →",
+        "blocks.length = input.length →",
+        "(∀ i < input.length, ((rind.simd.loadBytes input.val[i]!.val) = (blocks[i]!))) →",
+    ],
+    ("Armv7", "gcm_ghash_v8_spec_generated"): [
+        "16 * input.length < 2 ^ 32 →",
+        "0 < input.length →",
+        "blocks.length = input.length →",
+        "(∀ i < input.length, ((rind.simd.loadBytes input.val[i]!.val) = (blocks[i]!))) →",
+    ],
+    ("Armv7", "aes_hw_ctr32_spec_generated"): [
+        "16 * inout.length < 2 ^ 32 →",
+        "(ks.length = 11) ∨ ((ks.length = 13) ∨ (ks.length = 15)) →",
+        "self.rounds.bv = (BitVec.ofNat 32 (ks.length - 1)) →",
+        "(∀ j < ks.length, ((BitVec.ofNat 128 (rind.spec.words32Nat ((self.rd_key.val.drop (4 * (j))).take 4))) = (ks[j]!))) →",
+    ],
+    ("Armv7", "aes_hw_cbc_encrypt_spec_generated"): [
+        "16 * blocks.length < 2 ^ 32 →",
+        "(ks.length = 11) ∨ ((ks.length = 13) ∨ (ks.length = 15)) →",
+        "self.rounds.bv = (BitVec.ofNat 32 (ks.length - 1)) →",
+        "(∀ j < ks.length, ((BitVec.ofNat 128 (rind.spec.words32Nat ((self.rd_key.val.drop (4 * (j))).take 4))) = (ks[j]!))) →",
+    ],
+    ("Armv7", "aes_hw_cbc_decrypt_spec_generated"): [
+        "16 * blocks.length < 2 ^ 32 →",
+        "(ks.length = 11) ∨ ((ks.length = 13) ∨ (ks.length = 15)) →",
+        "self.rounds.bv = (BitVec.ofNat 32 (ks.length - 1)) →",
+        "(∀ j < ks.length, ((BitVec.ofNat 128 (rind.spec.words32Nat ((self.rd_key.val.drop (4 * (j))).take 4))) = (ks[j]!))) →",
+    ],
+    ("Armv7", "neon_ctr32_vpaes_spec_generated"): [
+        "16 * blocks.length < 2 ^ 32 →",
+    ],
+    ("Armv7", "neon_ctr32_bsaes_spec_generated"): [
+        "16 * blocks.length < 2 ^ 32 →",
+        "8 ≤ blocks.length →",
+    ],
+    ("Armv7", "neon_cbc_decrypt_bsaes_spec_generated"): [
+        "16 * blocks.length < 2 ^ 32 →",
+        "ks.length = (n + 2) →",
+        "8 ≤ blocks.length →",
+        "((blocks.length % 8) = 0) ∨ (((blocks.length % 8) = 6) ∨ ((blocks.length % 8) = 7)) →",
+    ],
 }
 
 # Wrappers whose result the generator must not read: through an expression
@@ -1248,7 +1341,7 @@ def generator_checks(stmts, base):
     ):
         checks.append(partial(with_wrapper, partial(frees_register, path, reg), f"a block omitting its {reg} clobber", stmts, base, f"may change {reg}"))
     checks.append(partial(with_wrapper, byte_slice_at_by_value_count, "a byte slice read at a by-value word count", stmts, base, "cannot read"))
-    checks += [partial(check, stmts, base) for check in [*ARMV7_WRAPPERS, armv7_commented_symbols]]
+    checks += [partial(check, stmts, base) for check in [*ARMV7_WRAPPERS, *ARMV7_SUBSLICES, armv7_commented_symbols]]
     return checks
 
 

@@ -10,7 +10,6 @@ public import VerifiedGarbage.Proof.Weierstrass.AArch64.MontFnG
 public import VerifiedGarbage.Spec.Ecdsa.Generic
 import VerifiedGarbage.Proof.Weierstrass.AArch64.Bytes
 import VerifiedGarbage.Proof.Framework.AArch64.Call
-public import VerifiedGarbage.Proof.Weierstrass.PointOpsContract
 
 /-!
 # ECDSA on AArch64: the curve, the arguments and the working space

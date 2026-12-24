@@ -1,7 +1,6 @@
 module
 
 public import VerifiedGarbage.Impl.Mcdt.X86_64
-public import VerifiedGarbage.Spec.Mcdt
 public import VerifiedGarbage.Proof.Framework.X86_64.Frame
 public import VerifiedGarbage.Proof.Framework.X86_64.ScrubOr
 public import VerifiedGarbage.Proof.Framework.Registration
@@ -11,7 +10,6 @@ import VerifiedGarbage.Proof.Framework.Contract
 import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.X86_64.RegUpd
 meta import VerifiedGarbage.Impl.Mcdt.X86_64
-meta import VerifiedGarbage.Spec.Mcdt
 meta import VerifiedGarbage.Proof.MlKem.X86_64.Wp
 meta import VerifiedGarbage.Proof.MlKem.X86_64.Rel
 meta import VerifiedGarbage.Proof.Framework.Contract
@@ -368,42 +366,6 @@ theorem enter_ct : ConstantTime isa contract.pre contract.pub enter := by
   · exact taintRel [.rsp] (fun x y h r hr => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hr; subst hr; exact h.1.1) (by taint_decide)
 
-theorem pre_of : ∀ s, (Spec.Mcdt.enterContract abi 8).pre s → contract.pre s := by
-  sig_implies_pre [Spec.Mcdt.enterContract, Spec.Mcdt.enterSig, contract, abi, argRegs]
-
-theorem verified : Verified target enter (Spec.Mcdt.enterContract abi 8) := by
-  apply Verified.of_correct (k := contract) enter_correct enter_ct
-  · exact {
-      pre := pre_of
-      -- Both postconditions are `True`.
-      post := fun _ _ _ _ => trivial
-      pub := by
-        intro s₁ s₂ _ _ h
-        sig_pub_keep [Spec.Mcdt.enterContract, Spec.Mcdt.enterSig, abi, argRegs] at h
-        exact h
-      sat := by sig_implies_sat [Spec.Mcdt.enterContract, Spec.Mcdt.enterSig, contract, abi,
-        argRegs] [sat] using sat }
-
-theorem enterOut : Scrub.PostOut (Spec.Mcdt.enterContract abi 8) (Spec.Mcdt.enterSig.retBits 64) :=
-  Scrub.postOut_of_local (leak := none) Scrub.ScrubAbi.plain fun vs _ _ _ _ hlen _ h => by
-    obtain rfl := List.eq_nil_of_length_eq_zero hlen
-    exact h
-
-/-- `vg_mcdt_enter` as emitted, `enterCall`: `enter`, then its cleanup
-(`scrubTail`), which clears only the registers `enter` writes and wipes its
-8 bytes of stack, every call of it the same code (`Rust.checkCalls`), meets
-its contract in constant time and returns without secret residue: every
-`ldmxcsr` in it loads what two runs agree on. -/
-theorem enter_scrubbed :
-    VerifiedScrubbed X86_64.target Impl.Mcdt.X86_64.enterCall (Spec.Mcdt.enterContract abi 8) 32 := by
-  have e : Impl.Mcdt.X86_64.enterCall = Impl.Scrub.X86_64.scrubWith .sse 32 (Scrub.xsFor false [0])
-      (Impl.Scrub.X86_64.psOf [0]) [.rcx, .rdx] [0] [8] enter .avx := by kernel_rfl
-  rw [e]
-  have h := Scrub.scrubSideG_ok (api := Spec.Mcdt.enterApi) { code := enter, stack := 8, verified := verified }
-    .sse .avx false [0] [8] [.rcx, .rdx] (by lit_decide) enterOut (RScrub.resOk_allC _ _ (by decide) rfl)
-    (by decide)
-  exact ⟨h.1, h.2, fun ty _ h => by cases ty <;> cases h⟩
-
 theorem enter_spSafe : Impl.Mcdt.X86_64.enterCall.all (fun i => !X86_64.isa.writesSp i) = true := by
   sp_safe
 
@@ -435,30 +397,5 @@ theorem scrubTail_keep {s s' : State} {t : List Leak}
     obtain ⟨rfl, -⟩ := h₄
     simp [State.setReg32, State.setReg, BitVec.setWidth_setWidth_of_le]
   rw [r₄, r₃, r₂, r₁]
-
-/-- What every run of `vg_mcdt_enter` as emitted does to MXCSR, and its
-result (`enter_mxcsr`, which its cleanup keeps). -/
-theorem enter_mode : ∀ q, Spec.Mcdt.enterApi.mode = some q → ∀ s t s',
-    (Spec.Mcdt.enterContract abi 8).pre s → Exec isa Impl.Mcdt.X86_64.enterCall s t s' →
-      q (abi.mode s) (abi.mode s') (abi.ret s') := by
-  intro q hq s t s' hs h
-  obtain rfl := Option.some.inj hq
-  obtain ⟨s₁, t₁, t₂, h₁, h₂⟩ : ∃ s₁ t₁ t₂, Exec isa enter s t₁ s₁ ∧
-      Exec isa Impl.Mcdt.X86_64.scrubTail s₁ t₂ s' := by
-    unfold Impl.Mcdt.X86_64.enterCall at h
-    cases h with | seq a b => exact ⟨_, _, _, a, b⟩
-  obtain ⟨hm, hr⟩ := enter_mxcsr (pre_of s hs).2.2 h₁
-  obtain ⟨km, kr⟩ := scrubTail_keep h₂
-  have e : (flagged s.mxcsr).setWidth 64 = (s.mxcsr.setWidth 64 &&& 0xFFFF) ||| 0x3F := by
-    simp only [flagged]; rw [BitVec.setWidth_or, BitVec.setWidth_and]; rfl
-  refine ⟨?_, ?_⟩
-  · simp only [abi, km, hm, e]
-  · simp only [abi, km, hm, kr, hr]
-    by_cases f : flagged s.mxcsr = 0x1FBF
-    · rw [f]; rfl
-    · have : ¬ (flagged s.mxcsr).setWidth 64 = (0x1FBF : BitVec 64) := fun g => f (by
-        have := congrArg (·.setWidth 32) g
-        simpa [BitVec.setWidth_setWidth_of_le] using this)
-      rw [ite_eq_right f, ite_eq_right this]; rfl
 
 end VG.Proof.Mcdt.X86_64

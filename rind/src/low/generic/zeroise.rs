@@ -148,13 +148,6 @@ unsafe impl Zeroable for core::arch::x86_64::__m256i {}
 // SAFETY: integer lanes.
 unsafe impl Zeroable for core::arch::x86_64::__m512i {}
 
-#[cfg(rind_backend = "aarch64")]
-// SAFETY: integer lanes.
-unsafe impl Zeroable for core::arch::aarch64::uint8x16_t {}
-#[cfg(rind_backend = "aarch64")]
-// SAFETY: integer lanes.
-unsafe impl Zeroable for core::arch::aarch64::uint64x2_t {}
-
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {

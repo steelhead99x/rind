@@ -8,8 +8,7 @@ public import Rind.HashSpec
 # What Rust hands `sha256x8::compress`
 
 The eight chaining values at RDI, the eight blocks at RSI, `TABLE` at RDX,
-and the stack below RSP, which `Sha256x8Binding` names and `Sha256x8Proof`
-proves the block against.
+and the stack below RSP, which `Sha256x8Proof` proves the block against.
 -/
 
 open VG VG.X86_64

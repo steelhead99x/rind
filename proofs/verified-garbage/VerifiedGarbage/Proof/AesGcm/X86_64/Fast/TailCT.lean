@@ -657,7 +657,7 @@ variable {np : Nat} {hpn : 8 ≤ np ∧ np ≤ 24}
 
 open VG VG.X86_64 VG.X86_64.RegUpd VG.Impl.AesGcm.X86_64 VG.WriteBytes
 open VG.Proof.AesGcm.X86_64
-open VG.Proof.AesGcm.X86_64.Split (fixTlen_ok splitFrame BodyOk FinOk body_ok)
+open VG.Proof.AesGcm.X86_64.Split (splitFrame BodyOk FinOk)
 open VG.Proof.AesGcm.X86_64.Short (ShortFacts KsOk IsH1 IsH2 finRest_ok)
 open VG.Proof.Gcm.X86_64 (revMask)
 open VG.Proof.Gcm.X86_64.Pclmul (Only const_ok)
@@ -761,7 +761,7 @@ variable {np : Nat} {hpn : 8 ≤ np ∧ np ≤ 24}
 
 open VG VG.X86_64 VG.X86_64.RegUpd VG.Impl.AesGcm.X86_64
 open VG.Proof.AesGcm.X86_64
-open VG.Proof.AesGcm.X86_64.Split (BodyRel FinRel body_ct fixTlen_check fixTlen_oneS)
+open VG.Proof.AesGcm.X86_64.Split (BodyRel FinRel)
 open VG.Proof.AesGcm.X86_64.Short (KsOk KsRel FinI finRest_rel rel_env_regs rel_next)
 open VG.Proof.AesGcm.X86_64.StreamTo (step)
 open VG.Proof.Gcm.X86_64.Stitch (CtxMode)

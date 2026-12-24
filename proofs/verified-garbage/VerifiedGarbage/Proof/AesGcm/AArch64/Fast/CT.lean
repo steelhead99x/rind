@@ -5,8 +5,6 @@ public import VerifiedGarbage.Proof.AesGcm.AArch64.SealCT
 public import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Front
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.SealCT
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Seal
-import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Entry
-meta import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Entry
 import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Pad
 import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Run
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Run
@@ -25,7 +23,6 @@ import VerifiedGarbage.Proof.AesGcm.AArch64.BodyCT
 import VerifiedGarbage.Proof.AesGcm.AArch64.Cmp
 import VerifiedGarbage.Proof.AesGcm.AArch64.Fn
 import VerifiedGarbage.Proof.AesGcm.AArch64.StreamCryptCT
-import VerifiedGarbage.Proof.AesGcm.AArch64.StreamFinish
 import VerifiedGarbage.Proof.AesGcm.AArch64.StreamVerify
 import VerifiedGarbage.Proof.Cmac.Frame
 import VerifiedGarbage.Proof.Cmac.Spec
@@ -35,12 +32,10 @@ import VerifiedGarbage.Proof.Framework.AddrArith
 import VerifiedGarbage.Proof.Framework.Range
 import VerifiedGarbage.Proof.Framework.RegionsSub
 import VerifiedGarbage.Proof.Gcm.Bits
-meta import VerifiedGarbage.Impl.Aes.AArch64.Alloc
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.BodyCT
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Cmp
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Fn
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.StreamCryptCT
-meta import VerifiedGarbage.Proof.AesGcm.AArch64.StreamFinish
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.StreamVerify
 meta import VerifiedGarbage.Proof.Cmac.Frame
 meta import VerifiedGarbage.Proof.Cmac.Spec
@@ -481,174 +476,5 @@ theorem SealEntered.of_regs {Wn : Nat} {w : Nat} {σ σ₀ τ τ' : State} (h : 
     by rw [r.others _ (by decide), x24], by rw [r.others _ (by decide), x26], by rw [r.others _ (by decide), x27],
     by rw [r.others _ (by decide), x28], by rw [r.mem, sA], by rw [r.mem, sL], by rw [r.mem, sD], by rw [r.mem, sN],
     by rw [r.mem, sT], by rw [r.mem]; exact f, by rw [r.mem]; exact sv, by rw [r.rd, rd], by rw [r.wr, wr]⟩
-
-/-- `seal` with the path for TLS records, its whole blocks hashed by `gh`, is
-constant time, for a `gh` that hashes as `vg_ghash` and leaks the same in two
-runs, called with memory changed since the entry only in the working space and
-the text. -/
-theorem sealWithEX_ct {Wn : Nat} (v : GcmImpl) (cl : Prog isa) (hMK : MulKey) {w : Nat} (hw : w = 1 ∨ w = 2)
-    {extra extraW : State → List Region} {pre : State → Prop}
-    (hpre : ∀ s, pre s → sealPreXW (Wn := Wn) w (extra s) s (extraW s))
-    {ex : State → List Region}
-    (hexW : ∀ {σ : State}, pre σ → ∀ r ∈ ex σ, (workR Wn (stackArg σ w)).Disjoint r)
-    (hexC : ∀ {σ : State}, pre σ → ∀ r ∈ ex σ, (⟨σ.gpr .x0, 256⟩ : Region).Disjoint r)
-    (hexq : ∀ {σ₁ σ₂ : State}, onePub (w + 1) σ₁ σ₂ → ex σ₂ = ex σ₁)
-    (hgh : ∀ {σ s : State} {Y Dd S : Addr} {nb : Nat}, pre σ →
-      GhCall s (σ.gpr .x0 + BitVec.ofNat 64 240) Y Dd S nb →
-      Region.Sub ⟨Y, 16⟩ (workR Wn (stackArg σ w)) → Region.Sub ⟨S, 256⟩ (workR Wn (stackArg σ w)) →
-      s.rd = σ.rd → s.wr = σ.wr → s.sp = σ.sp →
-      Frame [workR Wn (stackArg σ w), ⟨σ.gpr .x6, (σ.gpr .x7).toNat⟩] σ.mem s.mem →
-      Region.Sub ⟨Dd, 16 * nb⟩ (⟨σ.gpr .x6, (σ.gpr .x7).toNat⟩ : Region) →
-      WP isa cl s fun u => GhPost s (σ.gpr .x0 + BitVec.ofNat 64 240) Y Dd S nb u (ex σ))
-    (hrel : ∀ {σ₁ σ₂ s₁ s₂ : State} {Y Dd S : Addr} {nb : Nat}, pre σ₁ → pre σ₂ → onePub (w + 1) σ₁ σ₂ →
-      GhCall s₁ (σ₁.gpr .x0 + BitVec.ofNat 64 240) Y Dd S nb →
-      GhCall s₂ (σ₁.gpr .x0 + BitVec.ofNat 64 240) Y Dd S nb →
-      Region.Sub ⟨Y, 16⟩ (workR Wn (stackArg σ₁ w)) → Region.Sub ⟨S, 256⟩ (workR Wn (stackArg σ₁ w)) →
-      s₁.sp = σ₁.sp → s₂.sp = σ₁.sp →
-      s₁.rd = σ₁.rd → s₁.wr = σ₁.wr →
-      Frame [workR Wn (stackArg σ₁ w), ⟨σ₁.gpr .x6, (σ₁.gpr .x7).toNat⟩] σ₁.mem s₁.mem →
-      s₂.rd = σ₂.rd → s₂.wr = σ₂.wr →
-      Frame [workR Wn (stackArg σ₁ w), ⟨σ₁.gpr .x6, (σ₁.gpr .x7).toNat⟩] σ₂.mem s₂.mem →
-      Region.Sub ⟨Dd, 16 * nb⟩ (⟨σ₁.gpr .x6, (σ₁.gpr .x7).toNat⟩ : Region) →
-      RelCT isa (Eq2 s₁ s₂) cl TT) (hv : v.ctr.scratch ≤ Wn - 512 := by first | with_reducible assumption | exact v.ctr.scratch_le) (hWn : 768 ≤ Wn ∧ Wn ≤ 2560 := by first | with_reducible assumption | decide) :
-    ConstantTime isa pre (onePub (w + 1)) (Impl.AesGcm.AArch64.Fast.sealWithE v.callees (8 * w) cl) := by
-  refine ct_of fun σ₁ σ₂ p₁ p₂ hq => ?_
-  obtain h₁ := hpre _ p₁
-  obtain h₂ := hpre _ p₂
-  have hq₀ := hq
-  obtain exq := hexq hq
-  obtain ⟨f₁, f₂⟩ := oneFacts (by omega_using [] : w < w + 1) (sealCore h₁) (sealCore h₂) hq
-  obtain ⟨q0, q1, q2, q3, q4, q5, q6, q7, qsp, qa⟩ := hq
-  obtain qt : stackArg σ₁ 0 = stackArg σ₂ 0 := qa 0 (by omega_using [])
-  have L := f₁.ol.lay
-  have hT₁ : σ₁.mem.readW (σ₁.sp + BitVec.ofNat 64 0) 64 = stackArg σ₁ 0 := rfl
-  have hT₂ : σ₂.mem.readW (σ₂.sp + BitVec.ofNat 64 0) 64 = stackArg σ₁ 0 := qt.symm
-  have hW₁ : σ₁.mem.readW (σ₁.sp + BitVec.ofNat 64 (8 * w)) 64 = stackArg σ₁ w := rfl
-  have hW₂ : σ₂.mem.readW (σ₂.sp + BitVec.ofNat 64 (8 * w)) 64 = stackArg σ₁ w := f₂.hW
-  obtain hk : 8 * w % 8 = 0 ∧ 8 * w < 32768 := by omega_using [hw]
-  unfold Impl.AesGcm.AArch64.Fast.sealWithE
-  refine rel_seq (entryStash_rel (k := 8 * w) (j := 0) (by omega_using [hw]) rfl (.inl rfl) f₁ f₂ (by omega_using []) qsp
-      (by agree_tac [q0, q1, q2, q3, q4, q5, q6, q7]))
-    (WP.block_and (entryStash_ok (V := stackArg σ₁ 0) hk (by decide) hW₁ (f₁.hsp w (by omega_using []))
-      (f₁.hsp 0 (by omega_using [])) hT₁ (f₁.argW (by omega_using [])) rfl f₁.perm)
-      (entry_keeps hk (by decide) hW₁ (f₁.hsp w (by omega_using [])) (f₁.hsp 0 (by omega_using [])) f₁.perm.w))
-    (WP.block_and (entryStash_ok (V := stackArg σ₁ 0) hk (by decide) hW₂ (f₂.hsp w (by omega_using []))
-      (f₂.hsp 0 (by omega_using [])) hT₂ (f₂.argW (by omega_using [])) q0.symm f₂.perm)
-      (entry_keeps hk (by decide) hW₂ (f₂.hsp w (by omega_using [])) (f₂.hsp 0 (by omega_using [])) f₂.perm.w))
-    fun τ₁ τ₂ ⟨a₁, k₁⟩ ⟨a₂, k₂⟩ => ?_
-  obtain k5₁ : τ₁.gpr .x5 = BitVec.ofNat 64 (σ₁.gpr .x5).toNat := by rw [k₁ .x5 (by simp), ofNat_toNat']
-  obtain k5₂ : τ₂.gpr .x5 = BitVec.ofNat 64 (σ₁.gpr .x5).toNat := by rw [k₂ .x5 (by simp), ← q5, ofNat_toNat']
-  obtain k24₁ : τ₁.gpr .x24 = BitVec.ofNat 64 (σ₁.gpr .x3).toNat := by rw [a₁.2.2.2.1, ofNat_toNat']
-  obtain k24₂ : τ₂.gpr .x24 = BitVec.ofNat 64 (σ₁.gpr .x3).toNat := by rw [a₂.2.2.2.1, ← q3, ofNat_toNat']
-  refine rel_seq (rel_taint [.x5, .x24] (by rw [a₁.1.sp, a₂.1.sp, qsp]) (by agree_tac [k5₁, k5₂, k24₁, k24₂])
-      ⟨_, by taint_decide⟩)
-    (cond_ok k5₁ (σ₁.gpr .x5).isLt k24₁ (σ₁.gpr .x3).isLt) (cond_ok k5₂ (σ₁.gpr .x5).isLt k24₂ (σ₁.gpr .x3).isLt)
-    fun u₁ u₂ ⟨c₁, r₁⟩ ⟨c₂, r₂⟩ => ?_
-  obtain b₁ := SealEntered.of_regs a₁ r₁
-  obtain b₂ := SealEntered.of_regs a₂ r₂
-  refine rel_ite (eval_zero c₁ (by split <;> decide)) (eval_zero c₂ (by split <;> decide)) (fun ht => ?_)
-    (fun _ => sealRest_rel v h₁ h₂ hq₀ b₁ b₂)
-  obtain hc : (σ₁.gpr .x5).toNat ≤ 16 ∧ (σ₁.gpr .x3).toNat = 12 := by
-    by_contra hc; simp [hc] at ht
-  obtain i₁ := frontIn_of f₁ rfl rfl rfl rfl rfl rfl b₁
-  obtain i₂ := frontIn_of f₂ q3.symm q2.symm q4.symm q5.symm q6.symm q7.symm b₂
-  rw [← qsp] at i₂
-  rw [hc.2] at i₁ i₂
-  have ol := f₁.ol
-  obtain sub16 : Region.Sub ⟨stackArg σ₁ w + BitVec.ofNat 64 16, 80⟩ (workR Wn (stackArg σ₁ w)) := Lay.wSub (by have := L.hWn; omega)
-  obtain hn := (σ₁.gpr .x7).isLt
-  obtain g₁ : ∀ r ∈ [Reg.x4, .x5, .x6, .x7], u₁.gpr r = σ₁.gpr r := fun r hr => by
-    rw [r₁.others r (by simp at hr; rcases hr with rfl | rfl | rfl | rfl <;> decide), k₁ r hr]
-  obtain g₂ : ∀ r ∈ [Reg.x4, .x5, .x6, .x7], u₂.gpr r = σ₁.gpr r := fun r hr => by
-    rw [r₂.others r (by simp at hr; rcases hr with rfl | rfl | rfl | rfl <;> decide), k₂ r hr]
-    simp at hr; rcases hr with rfl | rfl | rfl | rfl
-    · exact q4.symm
-    · exact q5.symm
-    · exact q6.symm
-    · exact q7.symm
-  obtain mkD : ∀ {σ u : State}, OneFacts Wn σ σ₁ (w + 1) w → u.wr = σ.wr →
-      DataW Wn (σ₁.gpr .x0) (stackArg σ₁ w + BitVec.ofNat 64 16) (stackArg σ₁ w) u (σ₁.gpr .x6) (σ₁.gpr .x7).toNat :=
-    fun f wr => ⟨⟨covers_left (by rw [wr]; exact f.dataW), hn, ol.dw, ol.data.sub_right sub16, ol.data⟩,
-      by rw [wr]; exact f.dataW, ol.cd⟩
-  obtain hf : ∀ {σ u : State}, Frame [entryR (stackArg σ₁ w)] σ.mem u.mem →
-      Frame [workR Wn (stackArg σ₁ w), ⟨σ₁.gpr .x6, (σ₁.gpr .x7).toNat⟩] σ.mem u.mem :=
-    fun f => f.sub fun r hr => ⟨_, List.mem_cons_self .., entryR_work _ (hWn := hWn) r hr⟩
-  obtain hgh₂ := @hgh σ₂
-  rw [f₂.hW, ← q0, ← q6, ← q7] at hgh₂
-  have e₁ := b₁
-  have e₂ := b₂
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, bf₁, -, brd₁, bwr₁⟩ := e₁
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, bf₂, -, brd₂, bwr₂⟩ := e₂
-  refine runWithPX_rel L v cl hMK (Tg := stackArg σ₁ 0) (R := (σ₁.gpr .x1).toNat) (hexW p₁) (hexC p₁)
-    ⟨i₁.env, i₁.kept, i₁.x23, i₁.x24, i₁.x26, i₁.x27, i₁.non, rfl⟩
-    ⟨i₂.env, i₂.kept, i₂.x23, i₂.x24, i₂.x26, i₂.x27, i₂.non, rfl⟩ i₁.aad i₂.aad hc.1
-    ⟨g₁ .x4 (by simp), by rw [g₁ .x5 (by simp), ofNat_toNat'], g₁ .x6 (by simp), by rw [g₁ .x7 (by simp), ofNat_toNat']⟩
-    ⟨g₂ .x4 (by simp), by rw [g₂ .x5 (by simp), ofNat_toNat'], g₂ .x6 (by simp), by rw [g₂ .x7 (by simp), ofNat_toNat']⟩
-    (mkD f₁ b₁.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2) (mkD f₂ b₂.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2)
-    (by rw [b₁.2.1, ofNat_toNat']) (by rw [b₂.2.1, ← q1, ofNat_toNat']) ol.rounds b₁.2.2.2.2.2.2.1 b₂.2.2.2.2.2.2.1
-    (hf bf₁) brd₁ bwr₁ (hf bf₂) brd₂ bwr₂ ?_ ?_ ?_
-  · intro s Y Dd S nb c y z r w' sp f hd
-    exact hgh p₁ c y z r w' sp f hd
-  · intro s Y Dd S nb c y z r w' sp f hd
-    rw [← exq]
-    exact hgh₂ p₂ c y z r w' (sp.trans qsp) f hd
-  · intro s₁ s₂ Y Dd S nb c₁ c₂ y z sp₁ sp₂ r₁ w₁ f₁ r₂ w₂ f₂ hd
-    exact hrel p₁ p₂ hq₀ c₁ c₂ y z sp₁ sp₂ r₁ w₁ f₁ r₂ w₂ f₂ hd
-
-/-- `sealWithEX_ct`, for a call that writes only what `vg_ghash` does. -/
-theorem sealWithE_ct {Wn : Nat} (v : GcmImpl) (cl : Prog isa) (hMK : MulKey) {w : Nat} (hw : w = 1 ∨ w = 2)
-    {extra : State → List Region} {pre : State → Prop} (hpre : ∀ s, pre s → sealPreXW (Wn := Wn) w (extra s) s)
-    (hgh : ∀ {σ s : State} {Y Dd S : Addr} {nb : Nat}, pre σ →
-      GhCall s (σ.gpr .x0 + BitVec.ofNat 64 240) Y Dd S nb →
-      Region.Sub ⟨Y, 16⟩ (workR Wn (stackArg σ w)) → Region.Sub ⟨S, 256⟩ (workR Wn (stackArg σ w)) →
-      s.rd = σ.rd → s.wr = σ.wr → s.sp = σ.sp →
-      Frame [workR Wn (stackArg σ w), ⟨σ.gpr .x6, (σ.gpr .x7).toNat⟩] σ.mem s.mem →
-      WP isa cl s (GhPost s (σ.gpr .x0 + BitVec.ofNat 64 240) Y Dd S nb))
-    (hrel : ∀ {σ₁ σ₂ s₁ s₂ : State} {Y Dd S : Addr} {nb : Nat}, pre σ₁ → pre σ₂ → onePub (w + 1) σ₁ σ₂ →
-      GhCall s₁ (σ₁.gpr .x0 + BitVec.ofNat 64 240) Y Dd S nb →
-      GhCall s₂ (σ₁.gpr .x0 + BitVec.ofNat 64 240) Y Dd S nb →
-      Region.Sub ⟨Y, 16⟩ (workR Wn (stackArg σ₁ w)) → Region.Sub ⟨S, 256⟩ (workR Wn (stackArg σ₁ w)) →
-      s₁.sp = σ₁.sp → s₂.sp = σ₁.sp →
-      s₁.rd = σ₁.rd → s₁.wr = σ₁.wr →
-      Frame [workR Wn (stackArg σ₁ w), ⟨σ₁.gpr .x6, (σ₁.gpr .x7).toNat⟩] σ₁.mem s₁.mem →
-      s₂.rd = σ₂.rd → s₂.wr = σ₂.wr →
-      Frame [workR Wn (stackArg σ₁ w), ⟨σ₁.gpr .x6, (σ₁.gpr .x7).toNat⟩] σ₂.mem s₂.mem →
-      RelCT isa (Eq2 s₁ s₂) cl TT) (hv : v.ctr.scratch ≤ Wn - 512 := by first | with_reducible assumption | exact v.ctr.scratch_le) (hWn : 768 ≤ Wn ∧ Wn ≤ 2560 := by first | with_reducible assumption | decide) :
-    ConstantTime isa pre (onePub (w + 1)) (Impl.AesGcm.AArch64.Fast.sealWithE v.callees (8 * w) cl) :=
-  sealWithEX_ct v cl hMK hw hpre (ex := fun _ => []) (fun _ => by simp) (fun _ => by simp) (fun _ => rfl)
-    (fun p c y z r w sp f _ => hgh p c y z r w sp f)
-    fun p₁ p₂ hq c₁ c₂ y z sp₁ sp₂ r₁ w₁ f₁ r₂ w₂ f₂ _ => hrel p₁ p₂ hq c₁ c₂ y z sp₁ sp₂ r₁ w₁ f₁ r₂ w₂ f₂
-
-/-- `seal` with the path for TLS records, its whole blocks hashed by `gh`, is
-constant time, for a `gh` that hashes as `vg_ghash` and leaks the same in two
-runs, called with memory changed since the entry only in the working space and
-the text. -/
-theorem sealWith_ct {Wn : Nat} (v : GcmImpl) (gh : Fn) (hMK : MulKey) {extra : State → List Region}
-    {pre : State → Prop} (hpre : ∀ s, pre s → sealPreX (Wn := Wn) (extra s) s)
-    (hgh : ∀ {σ s : State} {Y Dd S : Addr} {nb : Nat}, pre σ →
-      GhCall s (σ.gpr .x0 + BitVec.ofNat 64 240) Y Dd S nb →
-      Region.Sub ⟨Y, 16⟩ (workR Wn (stackArg σ 1)) → Region.Sub ⟨S, 256⟩ (workR Wn (stackArg σ 1)) →
-      s.rd = σ.rd → s.wr = σ.wr →
-      Frame [workR Wn (stackArg σ 1), ⟨σ.gpr .x6, (σ.gpr .x7).toNat⟩] σ.mem s.mem →
-      WP isa (.call gh.name gh.code) s (GhPost s (σ.gpr .x0 + BitVec.ofNat 64 240) Y Dd S nb))
-    (hrel : ∀ {σ₁ σ₂ s₁ s₂ : State} {Y Dd S : Addr} {nb : Nat}, pre σ₁ → pre σ₂ → (sealAArch64 Wn).pub σ₁ σ₂ →
-      GhCall s₁ (σ₁.gpr .x0 + BitVec.ofNat 64 240) Y Dd S nb →
-      GhCall s₂ (σ₁.gpr .x0 + BitVec.ofNat 64 240) Y Dd S nb →
-      Region.Sub ⟨Y, 16⟩ (workR Wn (stackArg σ₁ 1)) → Region.Sub ⟨S, 256⟩ (workR Wn (stackArg σ₁ 1)) → s₁.sp = s₂.sp →
-      s₁.rd = σ₁.rd → s₁.wr = σ₁.wr →
-      Frame [workR Wn (stackArg σ₁ 1), ⟨σ₁.gpr .x6, (σ₁.gpr .x7).toNat⟩] σ₁.mem s₁.mem →
-      s₂.rd = σ₂.rd → s₂.wr = σ₂.wr →
-      Frame [workR Wn (stackArg σ₁ 1), ⟨σ₁.gpr .x6, (σ₁.gpr .x7).toNat⟩] σ₂.mem s₂.mem →
-      RelCT isa (Eq2 s₁ s₂) (.call gh.name gh.code) TT) (hWn : 768 ≤ Wn ∧ Wn ≤ 2560 := by first | with_reducible assumption | decide) (hv : v.ctr.scratch ≤ Wn - 512 := by first | with_reducible assumption | exact v.ctr.scratch_le) :
-    ConstantTime isa pre (sealAArch64 Wn).pub (Impl.AesGcm.AArch64.Fast.sealWith v.callees gh) :=
-  sealWithE_ct (w := 1) v _ hMK (.inl rfl) (fun s h => sealPreX_W (hpre s h))
-    (fun p c y z r w _ f => hgh p c y z r w f)
-    (fun p₁ p₂ hq c₁ c₂ y z sp₁ sp₂ r₁ w₁ f₁ r₂ w₂ f₂ => hrel p₁ p₂ hq c₁ c₂ y z (sp₁.trans sp₂.symm) r₁ w₁ f₁ r₂ w₂ f₂)
-
-/-- `vg_aes_gcm_seal` with the path for TLS records is constant time. -/
-theorem seal_ct {Wn : Nat} (v : GcmImpl) (hMK : MulKey) (hWn : 768 ≤ Wn ∧ Wn ≤ 2560 := by first | with_reducible assumption | decide) (hv : v.ctr.scratch ≤ Wn - 512 := by first | with_reducible assumption | exact v.ctr.scratch_le) :
-    ConstantTime isa (sealAArch64 Wn).pre (sealAArch64 Wn).pub (Impl.AesGcm.AArch64.Fast.«seal» v.callees) :=
-  sealWith_ct (extra := fun _ => []) v v.gh.fn hMK (fun _ h => h) (fun _ hc _ _ _ _ _ => gh_call v.gh hc)
-    (fun _ _ _ c₁ c₂ _ _ sp _ _ _ _ _ _ => rel_gh v.gh c₁ c₂ sp)
 
 end VG.Proof.AesGcm.AArch64.Fast

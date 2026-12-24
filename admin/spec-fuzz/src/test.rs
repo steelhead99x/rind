@@ -95,8 +95,7 @@ fn every_operation() {
             &mut |words| server.ask(words),
         );
     }
-    server.models.finish().unwrap();
-    server.specs.finish().unwrap();
+    server.finish().unwrap();
 }
 
 fn field(kind: u8, data: &[u8]) -> Vec<u8> {

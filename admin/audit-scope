@@ -60,18 +60,16 @@ LEAN_MODEL = re.compile(
     # Include the contracts for traces, frames, control flow and linked data.
     r"|^proofs/verified-garbage/ArmPilot/(Generated/.*|Address|EL0|Forward|Relation|Scope|Trace|Frame|Branch|Layout|Link|Symbol|Tables)\.lean$"
     # Closed linkage fixes the programs and layouts the per-family ABI rules may trust.
-    r"|^proofs/Rind/(?:.*/)?(Abi|AssemblyAxiom|CompareBridge|Leakage|MemoryBytes|.*Binding|.*Layout|.*Linked)\.lean$"
-    # The remaining NEON models are selected by exact name.
-    r"|/(Neon|NeonVectors)\.lean$"
+    r"|^proofs/Rind/(?:.*/)?(Aapcs64|Abi|AssemblyAxiom|CallDesc|CompareBridge|Leakage|MemoryBytes|SysV|.*Binding|.*Layout|.*Linked)\.lean$"
     # The `ReuseCache` hand model, by exact name.
     r"|^proofs/Rind/ReuseCache\.lean$"
     r"|^proofs/Rind/(SymCrypt/|Portable/Keccak\.lean)"
-    r"|^proofs/Rind/Exec/(Aes|AesInverse|AesKw|AesModes|ChaCha|Curve448|Ed25519|Fips256|Fips512|Gf128|HashSpec|HpkeSpec|Nist|Prelude|Rfc6979|Rsa|S2nChaCha20Poly1305|S2nSha256|S2nSha512|Sha2|Sha3|SlhDsa|Vale)\.lean$"
+    r"|^proofs/Rind/Exec/(Aes|AesInverse|AesKw|AesModes|ChaCha|Ed25519|Fips256|Fips512|Gf128|HashSpec|HpkeSpec|Nist|Prelude|Rfc6979|Rsa|S2nChaCha20Poly1305|S2nSha256|S2nSha512|Sha2|Sha3|SlhDsa|Vale)\.lean$"
     # The specs `proofs/Rind` states its theorems against, at its top level.
     r"|^proofs/Rind/(Core|Spec|Bytes|GhashSpec|Gf128|Vale|ValeBytes|Lanes|Sha2|AesInverse|Aes|AesModes"
-    r"|AesModesBytes|AesKw|HaclAes|HaclHpke|Rsa|Ed25519|HaclEd25519|MlKem|MlKemPacking|S2nChaCha20Poly1305|HaclP256|HaclRfc8439|S2nMlKem"
+    r"|AesModesBytes|AesKw|CryptolAesKw|HaclAes|HaclHpke|Rsa|Ed25519|HaclEd25519|MlKem|MlKemPacking|S2nChaCha20Poly1305|HaclP256|HaclRfc8439|S2nMlKem"
     r"|HaclHashSpec|HolInverseMod|HolSha1|HolX25519|Hacl/RsaPss)\.lean$"
-    r"|/(SignatureBuffer|RsaOaepApi|GcmKey|HkdfExpand|AesGcmModel)\.lean$"
+    r"|/(SignatureBuffer|RsaOaepApi|GcmKey|HkdfExpand|AesGcmModel|AesGcmBytes)\.lean$"
     r"|/Argon2/(Spec|TraversalSpec|MixingSpec|BlakeSpec|HaclBlake2|HashSpec|BlockSpec|Wipe|Api|Derive|Backend)\.lean$"
     r"|/(X86_64|Aarch64)/Argon2\.lean$"
 )

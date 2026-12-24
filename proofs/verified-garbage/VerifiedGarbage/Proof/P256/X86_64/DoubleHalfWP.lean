@@ -1,6 +1,6 @@
 module
 
-import VerifiedGarbage.Proof.Weierstrass.PointContract
+import VerifiedGarbage.Impl.Weierstrass.Layout.Point
 import VerifiedGarbage.Proof.Weierstrass.X86_64.Blocks
 import VerifiedGarbage.Proof.Weierstrass.X86_64.JacState
 public import VerifiedGarbage.Impl.P256.X86_64.DoubleHalf

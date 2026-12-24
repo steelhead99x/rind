@@ -2,7 +2,6 @@ module
 
 public import VerifiedGarbage.Proof.Framework.AArch64.ScrubProved
 public import VerifiedGarbage.Proof.Framework.AArch64.Depth
-public import VerifiedGarbage.Proof.Framework.AArch64.ScrubAllW
 import VerifiedGarbage.Proof.Framework.Omega
 
 /-!
@@ -256,17 +255,6 @@ theorem verifiedScrubbedOf0 {c : Prog isa} {k : Contract isa} {rb : Nat} (hv : V
   ⟨Verified.scrubAll0 (Clear.of_wf _) hv hrb hok,
     noResidue_scrubAll0 (Clear.of_wf _) (Clear.of_keeps _) hv hd
       (Code.all_of_allInstrs (allInstrs_of_sideAll hs)) hrb, fun ty _ h => by cases ty <;> cases h⟩
-
-/-- What code without frames states it writes of a buffer
-(`Registration.written`) holds of it with its registers cleared
-(`scrubOf 0`), which writes no memory after it. -/
-theorem written_scrubOf0 {sig : Sig} {w : List (String × Nat)} {c : Prog isa} {rb : Nat}
-    (hrb : rb = 0 ∨ rb = 32 ∨ rb = 64) {P : State → Prop}
-    (h : ∀ s t s', P s → Exec isa c s t s' → Sig.writtenWithin abi sig w s s') :
-    ∀ s t s', P s → Exec isa (scrubOf 0 rb c) s t s' → Sig.writtenWithin abi sig w s s' := by
-  intro s t s' hs he
-  obtain ⟨t', u, hc, hm⟩ := scrubAll0_mem (Clear.of_wf _) hrb he
-  exact writtenWithin_of_mem hm (h s t' u hs hc)
 
 end AArch64.Scrub
 

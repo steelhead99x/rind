@@ -25,8 +25,8 @@ pub static AES_256: Algorithm = Algorithm {
 
 ```
 
-`admin/prove` writes the aarch64 and armv7 models from this file by renaming
-the target.
+`admin/prove` writes the aarch64, armv7, portable and MCU models from this
+file by renaming the target.
 -/
 
 namespace rind.x86_64.symmetric

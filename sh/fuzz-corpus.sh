@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Restore the newest corpus artifact NAME that a WORKFLOW run (fuzz.yml unless
-# given) on main saved
-# into DIR, for the next run to start from. An artifact, not the Actions
+# Restore the newest corpus artifact NAME that a run on main of WORKFLOW
+# (fuzz.yml unless given), or of weekly.yml, which calls it, saved into DIR,
+# for the next run to start from. An artifact, not the Actions
 # cache: the weekly runs are further apart than the 7 days the cache keeps an
 # entry, and other workflows' caches evict it sooner. Without one, as on the
 # first run, DIR starts empty and the seeds fill it.
@@ -17,16 +17,18 @@ workflow=${3:-fuzz.yml}
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
 
 mkdir -p "$dir"
-# Only a scheduled or dispatched WORKFLOW run on main in this repository runs
-# main's own workflow file, so only its artifacts are trusted. Matching on the
+# Only a scheduled or dispatched run on main in this repository runs main's own
+# workflow files, so only its artifacts are trusted. Matching on the
 # artifact's branch alone would also take one from any workflow a fork's pull
 # request ran from a branch named main.
 repo_id=$(gh api "repos/$GITHUB_REPOSITORY" --jq .id)
-runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?branch=main&per_page=100" --jq "
-    .workflow_runs[]
-    | select((.event == \"schedule\" or .event == \"workflow_dispatch\")
-        and .head_repository.id == $repo_id)
-    | .id")
+runs=$(for file in weekly.yml "$workflow"; do
+    gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$file/runs?branch=main&per_page=100" --jq "
+        .workflow_runs[]
+        | select((.event == \"schedule\" or .event == \"workflow_dispatch\")
+            and .head_repository.id == $repo_id)
+        | {id, created_at}" || exit
+done | jq -rs 'sort_by(.created_at) | reverse[].id')
 for run in $runs; do
     found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=$name" \
         --jq '[.artifacts[] | select(.expired | not)] | length')

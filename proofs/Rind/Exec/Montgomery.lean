@@ -1,13 +1,12 @@
 module
-public import Rind.Exec.Curve448
 public import Rind.Exec.Ed25519
 public import Rind.Exec.Nist
 @[expose] public section
 
 namespace rind.spec
 
-/-- RFC 7748 §5's common projective ladder. Only the last step needs an inverse.
-`Rind.SpecTest.Montgomery` relates both instantiations to the field ladders. -/
+/-- RFC 7748 §5's projective ladder. Only the last step needs an inverse.
+`Rind.SpecTest.Montgomery` relates it to the field ladder. -/
 def ladderC {F : Type} [Add F] [Sub F] [Mul F] (a24 u : F) (k : Nat) :
     Nat → F → F → F → F → Bool → F × F
   | 0, x, z, x', z', swap => if swap then (x', z') else (x, z)
@@ -29,11 +28,5 @@ def rfcx25519C (k u : Nat) : Nat :=
   let u : Fin p25519 := Fin.ofNat _ (u % 2 ^ 255)
   let r := ladderC 121665 u (2 ^ 254 + 8 * (k % 2 ^ 254 / 8)) 255 1 0 u 1 false
   nist.mulInv p25519 r.1.val r.2.val
-
-def rfcx448C (k u : Nat) : Nat :=
-  letI : NeZero p448 := ⟨by decide⟩
-  let u : Fin p448 := Fin.ofNat _ u
-  let r := ladderC (Fin.ofNat _ a24_448) u (curve448Clamp k) 448 1 0 u 1 false
-  nist.mulInv p448 r.1.val r.2.val
 
 end rind.spec

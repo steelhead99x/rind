@@ -50,3 +50,10 @@ reject 'quote differs'
 printf '%s\n\n' "$constant" >source.rs
 quote >"$model"
 reject 'missing Rust item: fn storage_crosses_page('
+
+# An item whose first line ends with `{}` is that line alone.
+printf '%s\n\n' 'impl Marker for u8 {}' "$function_body" >source.rs
+[[ $(items source.rs 'impl Marker') == 'impl Marker for u8 {}' ]] || {
+    echo "expected an empty impl to end on its own line" >&2
+    exit 1
+}

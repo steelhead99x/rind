@@ -22,8 +22,7 @@ import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.AddrArith
 import VerifiedGarbage.Proof.Framework.Cold
 public import VerifiedGarbage.Proof.ChaCha20Poly1305.Scratch
-public import VerifiedGarbage.Proof.ChaCha20Poly1305.OpenToScratch
-public import VerifiedGarbage.Spec.ChaCha20Poly1305.OutOfPlace
+public import VerifiedGarbage.Proof.Framework.Scratch
 import VerifiedGarbage.Proof.Framework.AArch64.StackArgScratch
 public import VerifiedGarbage.Proof.Framework.RelCT
 public import VerifiedGarbage.Impl.StackScratch.AArch64
@@ -34,7 +33,6 @@ import VerifiedGarbage.Proof.Framework.AArch64.RegUpd
 import VerifiedGarbage.Proof.Framework.AArch64.Exec
 import VerifiedGarbage.Proof.ChaCha20Poly1305.AArch64.Stitch.Lit
 public import VerifiedGarbage.Proof.ChaCha20.AArch64.Rows6.Xor
-import VerifiedGarbage.Proof.ChaCha20.AArch64.Mixed5.Lit
 import VerifiedGarbage.Proof.Framework.AArch64.Inline
 import VerifiedGarbage.Proof.Framework.ContractPost
 public import VerifiedGarbage.Proof.Framework.Covers
@@ -44,8 +42,6 @@ meta import VerifiedGarbage.Proof.Framework.ContractPost
 meta import VerifiedGarbage.Proof.Framework.Covers
 meta import VerifiedGarbage.Proof.ChaCha20Poly1305.AArch64.Stitched.Open
 meta import VerifiedGarbage.Proof.ChaCha20Poly1305.Scratch
-meta import VerifiedGarbage.Proof.ChaCha20Poly1305.OpenToScratch
-meta import VerifiedGarbage.Spec.ChaCha20Poly1305.OutOfPlace
 meta import VerifiedGarbage.Proof.Framework.AArch64.StackArgScratch
 meta import VerifiedGarbage.Proof.Framework.RelCT
 meta import VerifiedGarbage.Proof.ChaCha20Poly1305.AArch64.Correct
@@ -53,7 +49,6 @@ meta import VerifiedGarbage.Impl.StackScratch.AArch64
 meta import VerifiedGarbage.Proof.ChaCha20Poly1305.AArch64.Short.Main
 meta import VerifiedGarbage.Proof.ChaCha20Poly1305.AArch64.Short.Rest
 meta import VerifiedGarbage.Proof.ChaCha20Poly1305.AArch64.Stitched.Seal
-meta import VerifiedGarbage.Proof.ChaCha20.AArch64.Mixed5.Lit
 
 /-! ### `ChaCha20Poly1305.AArch64.OpenKey.Route`, which only this module used -/
 
@@ -2730,101 +2725,6 @@ def openToSat : State where
   rd := [⟨0x1000, 32⟩, ⟨0x1100, 12⟩, ⟨0x2000, 0⟩, ⟨0x2100, 0⟩, ⟨0x3000, 16⟩, ⟨0x9000, 16⟩]
   wr := [⟨0x2200, 0⟩, ⟨0x4000, 1312⟩]
 
-/-- The postconditions match on `decrypt` through different auxiliary
-functions, so the implication splits on it. -/
-theorem openToW_implies : openToW.Implies (openToScratchContract AArch64.abi 164) :=
-    { pre := by
-        intro s h
-        sig_pre [Proof.ChaCha20Poly1305.openToScratchContract,
-          Proof.ChaCha20Poly1305.openToScratchSig, Spec.ChaCha20Poly1305.openToPre,
-          Spec.ChaCha20Poly1305.openToPost, Spec.ChaCha20Poly1305.openToLeak, openToW, preToW, openToN,
-          openToRes, openToLeakAArch64, pubToAArch64, AArch64.abi, AArch64.argRegs, range2, List.append_eq,
-          List.getD_cons_succ, List.getD_cons_zero, List.filterMap_cons, List.filterMap_nil, Bool.cond_true,
-          Bool.cond_false, Sig.pairFacts, List.cons_append, List.nil_append, List.append_nil] at h
-        sig_split h
-        -- The facts of the stack arguments' regions, which `sig_split` leaves together.
-        rename_i hc _ _ _ _ _ _ _ _
-        simp only [Sig.pairFacts, List.filterMap_cons, List.filterMap_nil, Bool.cond_true, Bool.cond_false,
-          Bool.false_or, Bool.true_or, List.cons_append, List.nil_append,
-          Sig.conj_cons_cons, Sig.conj_single] at hc
-        obtain ⟨-, hta, -⟩ := hc
-        sig_reduce [Proof.ChaCha20Poly1305.openToScratchContract,
-          Proof.ChaCha20Poly1305.openToScratchSig, Spec.ChaCha20Poly1305.openToPre,
-          Spec.ChaCha20Poly1305.openToPost, Spec.ChaCha20Poly1305.openToLeak, openToW, preToW, openToN,
-          openToRes, openToLeakAArch64, pubToAArch64, AArch64.abi, AArch64.argRegs, range2, List.append_eq,
-          List.getD_cons_succ, List.getD_cons_zero, List.filterMap_cons, List.filterMap_nil, Bool.cond_true,
-          Bool.cond_false, Sig.pairFacts, List.cons_append, List.nil_append, List.append_nil]
-        sig_simp [Proof.ChaCha20Poly1305.openToScratchContract,
-          Proof.ChaCha20Poly1305.openToScratchSig, Spec.ChaCha20Poly1305.openToPre,
-          Spec.ChaCha20Poly1305.openToPost, Spec.ChaCha20Poly1305.openToLeak, openToW, preToW, openToN,
-          openToRes, openToLeakAArch64, pubToAArch64, AArch64.abi, AArch64.argRegs, range2, List.append_eq,
-          List.getD_cons_succ, List.getD_cons_zero, List.filterMap_cons, List.filterMap_nil, Bool.cond_true,
-          Bool.cond_false, Sig.pairFacts, List.cons_append, List.nil_append, List.append_nil] []
-        sig_and_intros
-        sig_close
-        all_goals first
-          | with_reducible assumption
-          | sig_disjoint_symm
-          | omega
-          | (sig_simp_only [Nat.mul_comm] at *
-             first | with_reducible assumption | sig_disjoint_symm)
-          | simp only [*, List.mem_cons, List.mem_singleton, true_or, or_true]
-      post := by
-        intro s s' _ h
-        sig_eval [Proof.ChaCha20Poly1305.openToScratchContract, Proof.ChaCha20Poly1305.openToScratchSig,
-          Spec.ChaCha20Poly1305.openToPost, AArch64.abi, AArch64.argRegs, range2]
-        simp only [openToW, openToN, openToRes] at h
-        split at h
-        next _ pt e₁ =>
-          split
-          next _ pt' e₂ =>
-            obtain rfl := Option.some.inj (e₁.symm.trans e₂)
-            exact h
-          next _ e₂ => exact absurd (e₁.symm.trans e₂) (by simp)
-        next _ e₁ =>
-          split
-          next _ pt' e₂ => exact absurd (e₁.symm.trans e₂) (by simp)
-          next _ e₂ => exact h
-      pub := by
-        intro s₁ s₂ _ _ h
-        sig_pub [Proof.ChaCha20Poly1305.openToScratchContract,
-          Proof.ChaCha20Poly1305.openToScratchSig, Spec.ChaCha20Poly1305.openToPre,
-          Spec.ChaCha20Poly1305.openToPost, Spec.ChaCha20Poly1305.openToLeak, openToW, preToW, openToN,
-          openToRes, openToLeakAArch64, pubToAArch64, AArch64.abi, AArch64.argRegs, range2, List.append_eq,
-          List.getD_cons_succ, List.getD_cons_zero, List.filterMap_cons, List.filterMap_nil, Bool.cond_true,
-          Bool.cond_false, Sig.pairFacts, List.cons_append, List.nil_append, List.append_nil] at h
-        sig_split h
-        rename_i hsp hl h0 h1 h2 h3 h4 h5 h6 h7 a0
-        exact ⟨⟨hsp, h0, h1, h2, h3, h4, h5, h6, h7, a0, h⟩, hl⟩
-      sat := by
-        sig_implies_sat [Proof.ChaCha20Poly1305.openToScratchContract,
-          Proof.ChaCha20Poly1305.openToScratchSig, Spec.ChaCha20Poly1305.openToPre,
-          Spec.ChaCha20Poly1305.openToPost, Spec.ChaCha20Poly1305.openToLeak, openToW, preToW, openToN,
-          openToRes, openToLeakAArch64, pubToAArch64, AArch64.abi, AArch64.argRegs, range2, List.append_eq,
-          List.getD_cons_succ, List.getD_cons_zero, List.filterMap_cons, List.filterMap_nil, Bool.cond_true,
-          Bool.cond_false, Sig.pairFacts, List.cons_append, List.nil_append, List.append_nil]
-          [openToSat, AArch64.stackArg, AArch64.stackArgAddr, Mem.readW, Mem.read, Spec.ChaCha20Poly1305.pMax]
-          using openToSat }
-
-/-- `open_to` against `openToN`, whose precondition permits writing only the
-destination, the context and the 32 bytes after it. -/
-theorem openTo_verifiedN (v : Proof.ChaCha20.AArch64.XorImpl) :
-    Verified AArch64.target (openTo v.callee v.stitched) openToN :=
-  ⟨openTo_ok v, openTo_ct v, openToW_implies.sat_left.elim fun _ hs => ⟨_, preToW_narrow hs⟩⟩
-
-theorem openTo_verifiedW (v : Proof.ChaCha20.AArch64.XorImpl) :
-    Verified AArch64.target (openTo v.callee v.stitched) openToW :=
-  regionModel.verified_narrowTo (T := AArch64.target) (fun _ _ _ _ h => h) (openTo_verifiedN v)
-    State.rd toWr (fun _ hs => preToW_narrow hs)
-    (fun _ hs => (Covers.refl _).append (toWr_covers hs)) (fun _ hs => toWr_covers hs)
-    (fun _ _ _ h => openToW_post_of h rfl rfl rfl rfl) (fun _ _ _ _ h => h) openToW_implies.sat_left
-
-theorem openTo_verified (v : Proof.ChaCha20.AArch64.XorImpl) :
-    Verified AArch64.target (openTo v.callee v.stitched) (openToScratchContract AArch64.abi 164) :=
-  Verified.of_implies (openTo_verifiedW v) openToW_implies
-
-/-! ## The frame -/
-
 /-- A state satisfying `seal`'s precondition, without the working space. -/
 def sealFrameSat : State := { sealSat with wr := [⟨0x2100, 0⟩, ⟨0x3000, 16⟩] }
 
@@ -2866,25 +2766,5 @@ def openToFrameSat : State :=
   { openToSat with mem a := bif Nat.beq a.toNat 0x9001 then 0x30 else 0,
                    rd := [⟨0x1000, 32⟩, ⟨0x1100, 12⟩, ⟨0x2000, 0⟩, ⟨0x2100, 0⟩, ⟨0x3000, 16⟩, ⟨0x9000, 8⟩],
                    wr := [⟨0x2200, 0⟩] }
-
-theorem openToFrameSat_pre : ∃ s, (Spec.ChaCha20Poly1305.openToContract AArch64.abi 1328).pre s := by
-  implies_sat [Spec.ChaCha20Poly1305.openToContract, Spec.ChaCha20Poly1305.openToSig,
-    Spec.ChaCha20Poly1305.openToPre, Spec.ChaCha20Poly1305.openToPost, Spec.ChaCha20Poly1305.openToLeak,
-    AArch64.abi, AArch64.argRegs]
-    [openToFrameSat, openToSat, AArch64.stackArg, AArch64.stackArgAddr, Mem.readW, Mem.read,
-      Spec.ChaCha20Poly1305.pMax]
-    using openToFrameSat
-
-theorem openTo_framed (v : Proof.ChaCha20.AArch64.XorImpl) :
-    Verified AArch64.target
-      (Impl.StackScratch.AArch64.withStackArgScratch 1328 1 (openTo v.callee v.stitched))
-      (Spec.ChaCha20Poly1305.openToContract AArch64.abi 1328) :=
-  AArch64.Verified.stackArgScratch (sig := Spec.ChaCha20Poly1305.openToSig) (nm := "work")
-    (e := .u64) (n := 164) (pre := Spec.ChaCha20Poly1305.openToPre AArch64.abi.ptrBits)
-    (post := Spec.ChaCha20Poly1305.openToPost AArch64.abi.ptrBits) (wa := true) (stack := 0)
-    (leak := some (Spec.ChaCha20Poly1305.openToLeak AArch64.abi.ptrBits))
-    (bytes := 1328) (openTo_verified v) (by decide) (by decide)
-    (openToPre_local _) (openToPost_local _) (openToPost_out _) openToFrameSat_pre
-    (hleak := openToLeak_local _)
 
 end VG.Proof.ChaCha20Poly1305.AArch64

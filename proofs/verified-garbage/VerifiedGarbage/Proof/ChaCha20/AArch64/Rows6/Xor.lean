@@ -3,7 +3,6 @@ public import VerifiedGarbage.Impl.ChaCha20.AArch64.Rows6
 public import VerifiedGarbage.Proof.ChaCha20.AArch64.Xor
 
 import VerifiedGarbage.Proof.ChaCha20.AArch64.Rows6.Save
-import VerifiedGarbage.Proof.ChaCha20.AArch64.Rows6.Lit
 import VerifiedGarbage.Proof.ChaCha20.AArch64.Small.Lit
 import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.Contract
@@ -11,7 +10,6 @@ import VerifiedGarbage.Proof.Framework.RegionsSub
 meta import VerifiedGarbage.Impl.ChaCha20.AArch64.Rows6
 meta import VerifiedGarbage.Proof.ChaCha20.AArch64.Xor
 meta import VerifiedGarbage.Proof.ChaCha20.AArch64.Rows6.Save
-meta import VerifiedGarbage.Proof.ChaCha20.AArch64.Rows6.Lit
 meta import VerifiedGarbage.Proof.ChaCha20.AArch64.Small.Lit
 meta import VerifiedGarbage.Proof.Framework.Offset
 meta import VerifiedGarbage.Proof.Framework.Contract

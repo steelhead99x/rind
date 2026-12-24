@@ -3,9 +3,9 @@ import Rind.Aarch64.Sha1HwRoutine
 /-! Check that the crypto-extension SHA-1 release symbol holds `words`, that
 its only relocations are the table's ADRP and ADD with no addend, and that
 their target holds `constants`. By `placed_release`, `contract` then covers the
-symbol linked at address 0 with the table anywhere ADRP reaches; at another
-address `Placed` is `ArmPilot.Symbol`'s model of the linker resolving the same
-checked words. Then run it in the ArmPilot Sail projection, reading the release
+symbol linked at address 0 with the table anywhere ADRP reaches; elsewhere, or
+with the pair relaxed, `Placed` is `AddressWords`' model of the linker
+resolving the same checked words. Then run it in the ArmPilot Sail projection, reading the release
 table, as a differential test of the contract, independent of CPU dispatch. -/
 
 open ArmPilot ArmPilot.Routine rind.aarch64.sha1Hw
@@ -35,17 +35,18 @@ private def sample (consts : ByteArray) (n seed : Nat) : Machine where
   trace := [42]
 
 def main (args : List String) : IO Unit := do
-  let [path, relocs, data] := args
+  let [path, relocFile, data] := args
     | throw <| IO.userError "expected sha1_block_data_order_hw's bytes, relocations and their targets' directory"
   let code ← IO.FS.readBinFile path
   unless code.size == words.length * 4 && released code do
     throw <| IO.userError s!"the {code.size}-byte SHA-1 symbol differs from the proven words"
-  let target ← match (← IO.FS.lines relocs).toList.map (·.splitOn " ") with
-    | [["8", "R_AARCH64_ADR_PREL_PG_HI21", t], ["12", "R_AARCH64_ADD_ABS_LO12_NC", t']] =>
+  let target ← match (← IO.FS.lines relocFile).toList.map (·.splitOn " ") with
+    | r@([_, _, t] :: _) =>
       -- An addend would follow the target as `+0x…` or `-0x…`.
-      if t == t' && !t.any (fun c => c == '+' || c == '-') then pure t
-      else throw <| IO.userError s!"SHA-1's table relocations differ in target or carry an addend: {t}, {t'}"
-    | r => throw <| IO.userError s!"SHA-1's relocations are not exactly the table's ADRP and ADD: {r}"
+      if r == (relocs t).map (fun l => [toString l.off, l.type, l.sym]) &&
+          !t.any (fun c => c == '+' || c == '-') then pure t
+      else throw <| IO.userError s!"SHA-1's relocations are not exactly the proven ones: {r}"
+    | r => throw <| IO.userError s!"SHA-1's relocations are not exactly the proven ones: {r}"
   let consts ← IO.FS.readBinFile (System.FilePath.mk data / target)
   unless consts.size == 64 do
     throw <| IO.userError s!"SHA-1's table {target} holds {consts.size} bytes, not 64"

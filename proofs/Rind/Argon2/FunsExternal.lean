@@ -217,8 +217,9 @@ independent of every initial word. -/
 def low.generic.argon2.write_word (out : Argon2Block) (i : Usize) (word : U64) :
     Result Argon2Block := Array.update out i word
 
-/-- The allocator's decision is opaque even for lengths that fit. -/
-opaque reserveSucceeds : Nat → Nat → Bool
+/-- The allocator's decision is opaque even for lengths that fit. Its value,
+which no proof can see, lets `Rind.SpecTest.PortableCheck` run the model. -/
+opaque reserveSucceeds : Nat → Nat → Bool := fun _ _ => true
 
 /-- In release builds the debug-only entry checks are absent. CPU guards
 and the value barrier have no output effect in the functional model. -/
@@ -265,8 +266,9 @@ def low.generic.zeroise.zeroise (_ : low.generic.zeroise.Zeroable U8)
   massert (s.length < 2 ^ 63)
   ok (Slice.from (wipe b.width s.length) (by rw [wipe_eq, List.length_replicate]; exact s.property))
 
-/-- Whether the allocator grants every reservation `Argon2Memory::new` asks for. -/
-opaque low.argon2Allocates : Usize → Usize → Bool
+/-- Whether the allocator grants every reservation `Argon2Memory::new` asks for.
+`PortableCheck` runs its value too. -/
+opaque low.argon2Allocates : Usize → Usize → Bool := fun _ _ => true
 
 /-- The contents of blocks never set, which nothing reads. -/
 opaque low.argon2Unset : Nat → Nat → Argon2Block

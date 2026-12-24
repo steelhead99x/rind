@@ -1,7 +1,7 @@
 module
 
 public import VerifiedGarbage.Proof.Framework.AArch64.ResidueTaint
-public import VerifiedGarbage.Proof.Framework.TaintCT
+public meta import VerifiedGarbage.Proof.Framework.Taint
 public import VerifiedGarbage.TCB.AArch64.Target
 import VerifiedGarbage.Proof.Framework.Semantics
 
@@ -166,49 +166,7 @@ theorem stepK_eq (τ : RTaintL.T) (i : Instr) : stepK τ i = step τ i := by
 
 end RTaintCT
 
-open RTaintCT in
-/-- `rtaintL` for two runs that leak the same (see `RTaintCT`). -/
-def rtaintCT : VG.TaintCT isa where
-  T := RTaintL.T
-  Agree := RTaintL.Agree
-  step := RTaintCT.stepK
-  step_sound ha hs e₁ e₂ hadr := RTaintCT.step_sound ha ((RTaintCT.stepK_eq _ _).symm.trans hs) e₁ e₂ hadr
-  addrs_length := RTaintCT.addrs_length
-  meet := rtaintL.meet
-  meet_left := rtaintL.meet_left
-  meet_right := rtaintL.meet_right
-  le := rtaintL.le
-  le_sound := rtaintL.le_sound
-  call _ := none
-  call_sound _ hs := nomatch hs
-  callAddrs_length _ _ := rfl
-  ret _ := none
-  ret_sound _ hs := nomatch hs
-  retAddrs_length _ _ := rfl
-  push _ _ := none
-  push_sound _ hs := nomatch hs
-  pop _ _ := none
-  pop_sound _ hs := nomatch hs
-
-kernel_fn VG.TaintCT.check rtaintCT
-
 namespace RTaintCT
-
-/-- Code proven constant time under its contract, whose analysis
-(`rtaintCT`) from everything public ends in `RTaintL.done r`, returns without
-secret residue, with an `r`-bit result. -/
-theorem noResidue_of_check {c : Prog isa} {k : Contract isa} {r : Nat}
-    (hct : ConstantTime isa k.pre k.pub c)
-    (h : ∃ hc, (rtaintCT.check RTaintL.init c hc).any (RTaintL.done r) = true) :
-    NoResidue c k r := by
-  intro s₁ s₂ t₁ t₂ s₁' s₂' h₁ h₂ hp ho hu e₁ e₂
-  obtain ⟨hc, h⟩ := h
-  cases hτ : rtaintCT.check RTaintL.init c hc with
-  | none => rw [hτ] at h; cases h
-  | some τ' =>
-    rw [hτ] at h
-    exact RTaintL.outside_of_done
-      (TaintCT.agree_of_check hct hτ h₁ h₂ hp (RTaintL.agree_init ho hu) e₁ e₂) h
 
 /-- The registers the calling convention does not preserve, but `x0`. -/
 def scratchRegs : List Reg :=
@@ -251,26 +209,6 @@ theorem outside_of_donePres {τ : RTaintL.T} {r : Nat} {s₁ s₂ s₁' s₂' : 
       rcases hp with hp | ⟨h₀, h₁⟩
       · exact hvr v hp
       · exact RTaintL.eq_of_halves (hq false v h₀) (hq true v h₁)
-
-/-- Code verified against its contract, whose analysis (`rtaintCT`) from
-everything public ends in `donePres r`, returns without secret residue,
-with an `r`-bit result. -/
-theorem noResidue_of_verified {c : Prog isa} {k : Contract isa} {r : Nat}
-    (hv : Verified target c k)
-    (h : ∃ hc, (rtaintCT.check RTaintL.init c hc).any (donePres r) = true) :
-    NoResidue c k r := by
-  intro s₁ s₂ t₁ t₂ s₁' s₂' h₁ h₂ hp ho hu e₁ e₂
-  obtain ⟨hc, h⟩ := h
-  cases hτ : rtaintCT.check RTaintL.init c hc with
-  | none => rw [hτ] at h; cases h
-  | some τ' =>
-    rw [hτ] at h
-    obtain ⟨_, u₁, f₁, hp₁, -⟩ := hv.1 s₁ h₁
-    obtain ⟨_, u₂, f₂, hp₂, -⟩ := hv.1 s₂ h₂
-    obtain ⟨-, rfl⟩ := Exec.det e₁ f₁
-    obtain ⟨-, rfl⟩ := Exec.det e₂ f₂
-    exact outside_of_donePres
-      (TaintCT.agree_of_check hv.2.1 hτ h₁ h₂ hp (RTaintL.agree_init ho hu) e₁ e₂) h ho hp₁ hp₂
 
 end RTaintCT
 

@@ -70,6 +70,8 @@ pub(super) fn chacha20_ctr32(state: &[u32; 16], buffer: &mut [u8], neon: Option<
     }
 }
 
+/// Encrypts a nonempty buffer with the integer routine.
+///
 /// # Safety
 /// `buffer` must be nonempty.
 #[inline]
@@ -84,8 +86,11 @@ unsafe fn cipher_nohw(state: &[u32; 16], buffer: &mut [u8]) {
     }
 }
 
+/// Encrypts a buffer with the NEON routine.
+///
 /// # Safety
-/// `buffer` must contain at least `NEON_MIN_LEN` bytes.
+/// The CPU token must be valid and `buffer` must contain at least
+/// `NEON_MIN_LEN` bytes.
 #[inline]
 unsafe fn cipher_neon(_: HaveNeon, state: &[u32; 16], buffer: &mut [u8]) {
     let ptr = buffer.as_mut_ptr();
@@ -100,8 +105,40 @@ unsafe fn cipher_neon(_: HaveNeon, state: &[u32; 16], buffer: &mut [u8]) {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use super::super::axiom_vectors::{calls, words};
     use super::*;
     use crate::low::ct;
+
+    /// Runs `cipher` on `axiom`'s calls, whose states hold a nonzero key,
+    /// counter, and nonce, each at its offset, and no ChaCha20 constants.
+    fn matches_axiom_vectors(axiom: &str, cipher: impl Fn(&[u32; 16], &mut [u8])) {
+        for [state, mut buffer, want] in calls(axiom) {
+            let state: [u64; 8] = words(&state);
+            let state = core::array::from_fn(|i| (state[i / 2] >> (32 * (i % 2))) as u32);
+            cipher(&state, &mut buffer);
+            assert_eq!(buffer, want, "{axiom}, {} bytes", want.len());
+        }
+    }
+
+    #[test]
+    fn nohw_matches_axiom_vectors() {
+        // SAFETY: each buffer is nonempty.
+        matches_axiom_vectors("chacha_nohw_spec_generated", |state, buffer| unsafe {
+            cipher_nohw(state, buffer);
+        });
+    }
+
+    #[test]
+    fn neon_matches_axiom_vectors() {
+        let Some(token) = HaveNeon::check() else {
+            return;
+        };
+        matches_axiom_vectors("chacha_neon_spec_generated", |state, buffer| {
+            assert!(buffer.len() >= NEON_MIN_LEN);
+            // SAFETY: the buffer is long enough, and the token proves NEON.
+            unsafe { cipher_neon(token, state, buffer) }
+        });
+    }
 
     // Every other test sees only the routine the length picks, so NEON is
     // checked against the integer routine here: around its block and

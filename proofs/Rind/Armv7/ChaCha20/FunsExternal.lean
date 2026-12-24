@@ -20,6 +20,11 @@ opaque low.arm.poly1305_arm.neon2_blocks (h : low.arm.poly1305_arm.Fe1305x2)
     (precomp : Array low.arm.poly1305_arm.Fe1305x2 2#usize) (input : Slice U8) (len : Usize) :
   Result (Usize × low.arm.poly1305_arm.Fe1305x2)
 
+/-- The last addition of the sealer's 26-bit Poly1305, whose loop zips a
+mutable iterator, which Aeneas does not translate. No proof reads it. -/
+opaque low.generic.poly1305_32.add_s_wide (words s : Array U32 4#usize) :
+  Result (Array U8 16#usize)
+
 /-! The in-place integer and NEON assembly calls in `chacha-armv4`. -/
 
 opaque low.arm.chacha_armv4.cipher_nohw

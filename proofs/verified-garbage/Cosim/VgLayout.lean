@@ -2,9 +2,9 @@ module
 public import RindIsa.AArch64
 public import VerifiedGarbage.TCB.AArch64.Print
 
-/-! The release listing runs in the standalone package, without Sail. The
-registration guard in Rind.Aarch64.VgPlacement checks each placement
-obligation against this layout at its own word offset. -/
+/-! The release listing runs in the standalone package, without Sail.
+`Rind.Aarch64.VgListing` proves that an image holding these words and
+relocations holds the program. -/
 
 @[expose] public section
 namespace ArmPilot.Routine.Linked.Emission

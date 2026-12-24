@@ -1,4 +1,5 @@
 module
+public import Rind.X86_64.Kraken.Observed
 public import Rind.X86_64.Kraken.Translate
 public import Kraken.X64.OmniSemantics
 
@@ -6,7 +7,7 @@ public import Kraken.X64.OmniSemantics
 A path is indexed by real Kraken instruction spans in a well-formed layout.
 The initial mapping includes the space for future frames. The control
 transfer premises bind labels and return addresses to that layout. Its
-trace is the source trace with each return's target after its stack read.
+trace is what the observer sees of each step.
 -/
 @[expose] public section
 namespace Rind.X86_64.Ground
@@ -24,11 +25,26 @@ inductive AccessOp : _root_.Instr → Prop
       AccessOp (.avx .W64 .W128 (.movdqa (.avx (x d)) (.mem (relative disp))))
   | vmovdqa (l : VG.X86_64.VLen) (d : Xmm) (disp : Int64) :
       AccessOp (.avx .W64 (wide l) (.vmovdqa (.avx (v l d)) (.mem (relative disp))))
+  | vmovdqa64 (d : VG.X86_64.VReg) (disp : Int64) :
+      AccessOp (.avx .W64 .W256 (.vmovdqa (.avx (.ymm (vreg d))) (.mem (relative disp))))
+  | vmovdqu (l : VG.X86_64.VLen) (d : Xmm) (disp : Int64) :
+      AccessOp (.avx .W64 (wide l) (.vmovdqu (.avx (v l d)) (.mem (relative disp))))
+
+/-- The instructions that read a memory operand and write it back. -/
+inductive UpdateOp : _root_.Instr → Prop
+  | not (a : AddrExpr) : UpdateOp (.regular .W64 .W64 (.not (.mem a)))
+  | or (a : AddrExpr) (r : Gpr) : UpdateOp (.regular .W64 .W64 (.or (.mem a) (.reg (g r))))
+
+/-- The instructions that set the stack pointer without an access. -/
+inductive SpOp : _root_.Instr → Prop
+  | lea (a : AddrExpr) : SpOp (.regular .W64 .W64 (.lea (g .rsp) a))
+  | mov (r : Gpr) : SpOp (.regular .W64 .W64 (.mov (.reg (g .rsp)) (.reg (g r))))
+  | alu (op : VG.X86_64.AluOp) (v : BitVec 32) : SpOp (alu op .W64 .rsp (.imm v))
 
 inductive Edge (base : DataMem) [Kraken.Labels] (p : Std.Rco Int64) :
     _root_.Instr → State → List VG.Leak → State → Int64 → Prop
   | straight {i j s t} (w : Witness i j) (e : exec i s = some t) :
-      Edge base p j s ((addrs i s).map .addr) t p.upper
+      Edge base p j s ((leaks i s).map .addr) t p.upper
   | branch {c code label target} {s : State} {b : Bool} (hc : cc c = some code)
       (hl : Kraken.label? label = some target) (test : eval c s.vg = some b) :
       Edge base p (.regular .W64 .W64 (.jcc code label)) s [.branch b] s
@@ -41,10 +57,19 @@ inductive Edge (base : DataMem) [Kraken.Labels] (p : Std.Rco Int64) :
         { s with vg := s.vg.setReg d v } p.upper
   | jump (s : State) (off : Int64) :
       Edge base p (.regular .W64 .W64 (.jmp (.rel (.int64 off)))) s [] s (p.upper + off)
+  | nop (s : State) (size : Nat) : Edge base p (.regular .W64 .W64 (.nop size)) s [] s p.upper
   | access {j} {s : State} {a t pc} (op : AccessOp j)
       (step : ∀ k : MachineData, Extends base k.dmem → Matches s.vg k →
         Transfer p (run j k p) a (Result k t pc)) :
       Edge base p j s [.addr a] t pc
+  | update {j} {s : State} {a t pc} (op : UpdateOp j)
+      (step : ∀ k : MachineData, Extends base k.dmem → Matches s.vg k →
+        Transfers p (run j k p) [a, a] (Result k t pc)) :
+      Edge base p j s [.addr a, .addr a] t pc
+  | moves {j} {s t : State} (op : SpOp j)
+      (step : ∀ k : MachineData, Extends base k.dmem → Matches s.vg k →
+        (run j k p).All (Result k t p.upper)) :
+      Edge base p j s [] t p.upper
   | returns {s : State} {a t pc}
       (step : ∀ k : MachineData, Extends base k.dmem → Matches s.vg k →
         Transfer p (run (.regular .W64 .W64 .ret) k p) a (Result k t pc)) :
@@ -63,7 +88,8 @@ theorem Edge.step [Kraken.Labels] (edge : Edge base p j s tr t pc)
     (run j k p).All (Result k t pc) := by
   cases edge with
   | straight w e => exact w.step h e p
-  | access _ step | returns step => exact (step k d h).functional
+  | access _ step | update _ step | returns step => exact (step k d h).functional
+  | moves _ step => exact step k d h
   | @symbol d disp s v rel =>
     simp only [run, Instr.interp, Operation.interp, relative_eq, rel]
     exact ⟨rfl, rfl, fun _ => id, h.write d _, h.bytes, h.regions⟩
@@ -72,6 +98,7 @@ theorem Edge.step [Kraken.Labels] (edge : Edge base p j s tr t pc)
     simp only [run, Instr.interp, Operation.interp, rcx, Kraken.Labels.label!_of_label? hl]
     split <;> exact ⟨rfl, rfl, fun _ => id, h⟩
   | jump => exact ⟨Int64.ofBitVec_toBitVec _, rfl, fun _ => id, h⟩
+  | nop => exact ⟨rfl, rfl, fun _ => id, h⟩
   | @branch c code label target s b hc hl test =>
     simp only [run, Instr.interp, Operation.interp, h.cc _ _ hc _ test,
       Kraken.Labels.label!_of_label? hl]

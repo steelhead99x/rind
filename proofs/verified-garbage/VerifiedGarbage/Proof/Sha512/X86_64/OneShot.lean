@@ -6,7 +6,8 @@ public import VerifiedGarbage.Proof.Sha512.Md
 public import VerifiedGarbage.Impl.Sha512.X86_64.Stream
 public import VerifiedGarbage.Proof.Framework.Contract
 import VerifiedGarbage.Proof.Sha512.X86_64.Stream.Init
-public import VerifiedGarbage.Proof.Sha512.X86_64.Stream.Digest
+public import VerifiedGarbage.Proof.Sha512.X86_64.Stream.Md
+meta import VerifiedGarbage.Proof.Sha512.X86_64.Stream.Md
 import VerifiedGarbage.Proof.Framework.X86_64.StackScratch
 import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.KernelRfl
@@ -17,7 +18,6 @@ meta import VerifiedGarbage.Proof.Sha512.Md
 meta import VerifiedGarbage.Impl.Sha512.X86_64.Stream
 meta import VerifiedGarbage.Proof.Framework.Contract
 meta import VerifiedGarbage.Proof.Sha512.X86_64.Stream.Init
-meta import VerifiedGarbage.Proof.Sha512.X86_64.Stream.Digest
 meta import VerifiedGarbage.Proof.Framework.X86_64.StackScratch
 meta import VerifiedGarbage.Proof.Framework.Offset
 meta import VerifiedGarbage.Proof.Framework.KernelRfl
@@ -255,57 +255,6 @@ theorem code512 : Member (out64 8) 64 where
     simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole, Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt, compressWith, Code.x86_64Depth, h]
     decide +kernel
 
-theorem code384 : Member (out64 6) 48 where
-  shape := Stream.shape384
-  taints := ⟨⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩,
-    ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩⟩
-  hD := .inr (.inl rfl)
-  mxcsr f hm := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole, Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt, compressWith, Code.allInstrs, hm,
-      Bool.true_and, Bool.and_true]
-    decide +kernel
-  spSafe f h := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole, Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt, compressWith, Code.all, h,
-      Bool.true_and]
-    decide +kernel
-  depth f h := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole, Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt, compressWith, Code.x86_64Depth, h]
-    decide +kernel
-
-theorem code512_256 : Member (out64 4) 32 where
-  shape := Stream.shape512_256
-  taints := ⟨⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩,
-    ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩⟩
-  hD := .inr (.inr (.inl rfl))
-  mxcsr f hm := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole, Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt, compressWith, Code.allInstrs, hm,
-      Bool.true_and, Bool.and_true]
-    decide +kernel
-  spSafe f h := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole, Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt, compressWith, Code.all, h,
-      Bool.true_and]
-    decide +kernel
-  depth f h := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole, Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt, compressWith, Code.x86_64Depth, h]
-    decide +kernel
-
-theorem code512_224 : Member (out64 3 ++ Impl.Sha512.X86_64.Stream.outHi 3) 28 where
-  shape := Stream.shape512_224
-  taints := ⟨⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩,
-    ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩, ⟨_, by taint_decide⟩⟩
-  hD := .inr (.inr (.inr rfl))
-  mxcsr f hm := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole, Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt, compressWith, Code.allInstrs, hm,
-      Bool.true_and, Bool.and_true]
-    decide +kernel
-  spSafe f h := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole, Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt, compressWith, Code.all, h,
-      Bool.true_and]
-    decide +kernel
-  depth f h := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole, Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt, compressWith, Code.x86_64Depth, h]
-    decide +kernel
-
 end
 
 /-! ## With the working space the compression function uses
@@ -474,75 +423,6 @@ theorem code512S {so : Nat} (h : so = 0 ∨ so = 192) : MemberS so (out64 8) 64 
     code512.taints.blkArg, code512.taints.lenArg, by rcases h with rfl | rfl <;> exact ⟨_, by taint_decide⟩⟩
   hso := h
   hD := .inl rfl
-  mxcsr f hm := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole,
-      Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt,
-      compressWith, Code.allInstrs, hm, Bool.true_and, Bool.and_true]
-    rcases h with rfl | rfl <;> decide +kernel
-  spSafe f hs := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole,
-      Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt,
-      compressWith, Code.all, hs, Bool.true_and]
-    rcases h with rfl | rfl <;> decide +kernel
-  depth f hd := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole,
-      Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt,
-      compressWith, Code.x86_64Depth, hd]
-    rcases h with rfl | rfl <;> decide +kernel
-
-theorem code384S {so : Nat} (h : so = 0 ∨ so = 192) : MemberS so (out64 6) 48 where
-  shape := ⟨Stream.shape384.le, Stream.shape384.len, Stream.shape384.lenV, Stream.shape384.out⟩
-  taints := ⟨by rcases h with rfl | rfl <;> exact ⟨_, by taint_decide⟩, code384.taints.wholeHead,
-    code384.taints.wholeEnd, code384.taints.zeroBuf, code384.taints.copyTail, code384.taints.cmpLen,
-    code384.taints.blkArg, code384.taints.lenArg, by rcases h with rfl | rfl <;> exact ⟨_, by taint_decide⟩⟩
-  hso := h
-  hD := .inr (.inl rfl)
-  mxcsr f hm := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole,
-      Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt,
-      compressWith, Code.allInstrs, hm, Bool.true_and, Bool.and_true]
-    rcases h with rfl | rfl <;> decide +kernel
-  spSafe f hs := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole,
-      Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt,
-      compressWith, Code.all, hs, Bool.true_and]
-    rcases h with rfl | rfl <;> decide +kernel
-  depth f hd := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole,
-      Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt,
-      compressWith, Code.x86_64Depth, hd]
-    rcases h with rfl | rfl <;> decide +kernel
-
-theorem code512_256S {so : Nat} (h : so = 0 ∨ so = 192) : MemberS so (out64 4) 32 where
-  shape := ⟨Stream.shape512_256.le, Stream.shape512_256.len, Stream.shape512_256.lenV, Stream.shape512_256.out⟩
-  taints := ⟨by rcases h with rfl | rfl <;> exact ⟨_, by taint_decide⟩, code512_256.taints.wholeHead,
-    code512_256.taints.wholeEnd, code512_256.taints.zeroBuf, code512_256.taints.copyTail, code512_256.taints.cmpLen,
-    code512_256.taints.blkArg, code512_256.taints.lenArg, by rcases h with rfl | rfl <;> exact ⟨_, by taint_decide⟩⟩
-  hso := h
-  hD := .inr (.inr (.inl rfl))
-  mxcsr f hm := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole,
-      Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt,
-      compressWith, Code.allInstrs, hm, Bool.true_and, Bool.and_true]
-    rcases h with rfl | rfl <;> decide +kernel
-  spSafe f hs := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole,
-      Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt,
-      compressWith, Code.all, hs, Bool.true_and]
-    rcases h with rfl | rfl <;> decide +kernel
-  depth f hd := by
-    simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole,
-      Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt,
-      compressWith, Code.x86_64Depth, hd]
-    rcases h with rfl | rfl <;> decide +kernel
-
-theorem code512_224S {so : Nat} (h : so = 0 ∨ so = 192) : MemberS so (out64 3 ++ Impl.Sha512.X86_64.Stream.outHi 3) 28 where
-  shape := ⟨Stream.shape512_224.le, Stream.shape512_224.len, Stream.shape512_224.lenV, Stream.shape512_224.out⟩
-  taints := ⟨by rcases h with rfl | rfl <;> exact ⟨_, by taint_decide⟩, code512_224.taints.wholeHead,
-    code512_224.taints.wholeEnd, code512_224.taints.zeroBuf, code512_224.taints.copyTail, code512_224.taints.cmpLen,
-    code512_224.taints.blkArg, code512_224.taints.lenArg, by rcases h with rfl | rfl <;> exact ⟨_, by taint_decide⟩⟩
-  hso := h
-  hD := .inr (.inr (.inr rfl))
   mxcsr f hm := by
     simp only [Impl.MdStream.X86_64.OneShot.body, Impl.MdStream.X86_64.OneShot.whole,
       Impl.MdStream.X86_64.OneShot.tail, Impl.MdStream.X86_64.OneShot.copyTail, compressN, compressAt,

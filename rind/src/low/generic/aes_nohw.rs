@@ -1,364 +1,538 @@
 // Copyright (c) 2019, Google Inc.
 // SPDX-License-Identifier: ISC
 
-//! Bitsliced AES for CPUs without AES instructions: aws-lc's
-//! `crypto/fipsmodule/aes/aes_nohw.c` at commit
-//! 5ed12cce0fd4453f2f63300d44325ed14f845d6f, in Rust. It bitslices eight
-//! blocks into 128-bit SSE2 words on x86_64 CPUs without SSSE3, and in the
-//! portable backend, which armv7 without the crypto extension runs, four
-//! blocks into 64-bit words on 64-bit targets and two into 32-bit words
-//! otherwise, as aws-lc's configurations do.
+//! Bitsliced AES in plain integer Rust, for x86_64 CPUs without SSSE3, armv7
+//! ones without NEON, and the portable backend.
+//!
+//! A lane holds two blocks in eight 32-bit words, laid out as BearSSL's
+//! `aes_ct` does (<https://bearssl.org/constanttime.html#aes>): bit
+//! `8 * r + 2 * c + i` of word `j` is bit `j` of the byte in row `r` and
+//! column `c` of block `i`. Every step of a round then stays inside its lane,
+//! so four lanes side by side, eight blocks, are one loop of four iterations,
+//! which LLVM turns into one pass over 128-bit vectors where the target has
+//! them. One or two blocks take a single lane in integer registers, which is
+//! faster than four.
 //!
 //! The S-box is a circuit of ANDs and XORs, so no branch or memory index
-//! depends on the key or data. In 32-bit words, its key schedule, rounds,
-//! and counter mode are proven in Lean, in `proofs/Rind/Armv7/AesNohw*.lean`;
-//! `proofs/Rind/X86_64/AesNohw*.lean` covers SSE2, including decryption and
-//! CBC. The portable 64-bit configuration rests on testing in BoringSSL,
-//! aws-lc and rind against FIPS 197, Wycheproof and other AES implementations.
-//! It follows <https://bearssl.org/constanttime.html#aes>,
-//! <https://eprint.iacr.org/2009/129.pdf>, and
-//! <https://eprint.iacr.org/2009/191.pdf>.
-//!
-//! Bits and bytes are ordered little-endian, though "left" and "right" shifts
-//! match the operations themselves. A word's bits fall in 16 "logical bytes"
-//! of `BATCH_SIZE` bits each, which stand for a block's 16 bytes in AES's
-//! column-major order. In a bitsliced batch, word `j` holds bit `j` of each
-//! block byte, and bit `i` of each logical byte comes from block `i`. With
-//! narrower words a block spans several, and aws-lc's "compact" form permutes
-//! its bits so that word `k` of a block holds bits `k * BATCH_SIZE` to
-//! `(k + 1) * BATCH_SIZE - 1` of each byte: the transpose between compact and
-//! bitsliced form then stays within each `BATCH_SIZE` square of bits.
+//! depends on the key or data. The forward circuit is Boyar and Peralta's, from aws-lc's
+//! `crypto/fipsmodule/aes/aes_nohw.c` at 5ed12cce0fd4453f2f63300d44325ed14f845d6f. The inverse
+//! keeps its nonlinear middle and merges the inverse affine map into the linear layers around it,
+//! found by a greedy search for shared XORs. `proofs/Rind/X86_64/AesNohw*.lean`
+//! proves this file against FIPS 197, both circuits included, on each target
+//! `admin/prove` copies it for.
 
-use word::*;
+#![expect(
+    clippy::needless_range_loop,
+    reason = "Aeneas translates no loop that writes through an iterator's references"
+)]
 
-#[cfg(rind_backend = "x86_64")]
-mod word {
-    use core::arch::x86_64::*;
+use crate::low;
 
-    pub(super) type Word = __m128i;
-    pub(super) const BATCH_SIZE: usize = 8;
-    pub(super) const BLOCK_WORDS: usize = 1;
+/// Two blocks as bit planes, or as the words of both, alternating, before
+/// [`transpose`].
+type Lane = [u32; 8];
 
-    #[cfg_attr(coverage_nightly, coverage(off))] // const-evaluated only
-    const fn splat(mask: [u32; 4]) -> Word {
-        // SAFETY: `__m128i` is 16 bytes, any bits of which are valid.
-        unsafe { core::mem::transmute(mask) }
-    }
+/// `N` lanes, by plane and then lane, so that a loop over the lanes reads
+/// and writes consecutive words.
+type Lanes<const N: usize> = [[u32; N]; 8];
 
-    pub(super) const ZERO: Word = splat([0; 4]);
-    pub(super) const ROW0: Word = splat([0x000000ff; 4]);
-    pub(super) const ROW1: Word = splat([0x0000ff00; 4]);
-    pub(super) const ROW2: Word = splat([0x00ff0000; 4]);
-    pub(super) const ROW3: Word = splat([0xff000000; 4]);
-    pub(super) const COL01: Word = splat([!0, !0, 0, 0]);
-    pub(super) const COL2: Word = splat([0, 0, !0, 0]);
-    pub(super) const COL3: Word = splat([0, 0, 0, !0]);
+/// The lanes a pass over more than two blocks takes: four on targets whose
+/// every CPU has 128-bit vectors, for LLVM to run them in, and one elsewhere,
+/// where four would cost as much for three blocks as for eight.
+const LANES: usize = if cfg!(any(
+    target_feature = "sse2",
+    target_feature = "neon",
+    target_feature = "lsx"
+)) {
+    4
+} else {
+    1
+};
 
-    #[inline(always)]
-    pub(super) fn and(a: Word, b: Word) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
-        unsafe { _mm_and_si128(a, b) }
-    }
+/// The most blocks a pass takes.
+pub(crate) const BATCH: usize = 2 * LANES;
 
-    #[inline(always)]
-    pub(super) fn or(a: Word, b: Word) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
-        unsafe { _mm_or_si128(a, b) }
-    }
-
-    #[inline(always)]
-    pub(super) fn xor(a: Word, b: Word) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
-        unsafe { _mm_xor_si128(a, b) }
-    }
-
-    #[inline(always)]
-    pub(super) fn not(a: Word) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
-        unsafe { _mm_xor_si128(a, _mm_set1_epi32(-1)) }
-    }
-
-    /// Shifts left by `N` logical bytes.
-    #[inline(always)]
-    pub(super) fn shift_left<const N: i32>(a: Word) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
-        unsafe { _mm_slli_si128::<N>(a) }
-    }
-
-    /// Shifts right by `N` logical bytes.
-    #[inline(always)]
-    pub(super) fn shift_right<const N: i32>(a: Word) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
-        unsafe { _mm_srli_si128::<N>(a) }
-    }
-
-    /// Rotates the rows in each column down by one.
-    #[inline(always)]
-    pub(super) fn rotate_rows_down(v: Word) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
-        unsafe { or(_mm_srli_epi32::<8>(v), _mm_slli_epi32::<24>(v)) }
-    }
-
-    /// Rotates the rows in each column by two.
-    #[inline(always)]
-    pub(super) fn rotate_rows_twice(v: Word) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
-        unsafe { or(_mm_srli_epi32::<16>(v), _mm_slli_epi32::<16>(v)) }
-    }
-
-    /// Swaps the bits in `a & (mask << SHIFT)` with those in `b & mask`,
-    /// `mask` repeated in every 32-bit lane. `mask` and `mask << SHIFT` must
-    /// not overlap.
-    #[inline(always)]
-    pub(super) fn swap_bits<const SHIFT: i32>(a: Word, b: Word, mask: u32) -> (Word, Word) {
-        // SAFETY: every x86_64 CPU has SSE2.
-        unsafe {
-            let swap = and(
-                xor(_mm_srli_epi32::<SHIFT>(a), b),
-                _mm_set1_epi32(mask as i32),
-            );
-            (xor(a, _mm_slli_epi32::<SHIFT>(swap)), xor(b, swap))
-        }
-    }
-
-    /// The `i`th group of `BATCH_SIZE` bits of `rcon`: with 128-bit words,
-    /// all of it, in the first logical byte.
-    #[inline(always)]
-    pub(super) fn rcon_slice(rcon: u8, _i: usize) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
-        unsafe { _mm_set_epi32(0, 0, 0, rcon.into()) }
-    }
-
-    /// A block in compact form, which with 128-bit words is its bytes.
-    #[inline(always)]
-    pub(super) fn compact_block(input: &[u8; 16]) -> [Word; 1] {
-        // SAFETY: `input` is 16 readable bytes, and every x86_64 CPU has
-        // SSE2.
-        [unsafe { _mm_loadu_si128(input.as_ptr().cast()) }]
-    }
-
-    #[inline(always)]
-    pub(super) fn uncompact_block(out: &mut [u8; 16], input: &[Word; 1]) {
-        // SAFETY: `out` is 16 writable bytes, and every x86_64 CPU has SSE2.
-        unsafe { _mm_storeu_si128(out.as_mut_ptr().cast(), input[0]) }
-    }
+#[inline(always)]
+#[expect(clippy::indexing_slicing, reason = "callers loop l below N")]
+fn lane<const N: usize>(w: &Lanes<N>, l: usize) -> Lane {
+    [
+        w[0][l], w[1][l], w[2][l], w[3][l], w[4][l], w[5][l], w[6][l], w[7][l],
+    ]
 }
 
-/// Plain integer words, whose operations are Rust's own; the masks and
-/// shifts then differ by width.
-#[cfg(not(rind_backend = "x86_64"))]
-macro_rules! integer_word_ops {
-    () => {
-        pub(super) const ZERO: Word = 0;
-
-        #[inline(always)]
-        pub(super) fn and(a: Word, b: Word) -> Word {
-            a & b
-        }
-
-        #[inline(always)]
-        pub(super) fn or(a: Word, b: Word) -> Word {
-            a | b
-        }
-
-        #[inline(always)]
-        pub(super) fn xor(a: Word, b: Word) -> Word {
-            a ^ b
-        }
-
-        #[inline(always)]
-        pub(super) fn not(a: Word) -> Word {
-            !a
-        }
-
-        /// Shifts left by `N` logical bytes.
-        #[inline(always)]
-        #[expect(
-            clippy::arithmetic_side_effects,
-            reason = "N is 4, 8, or 12, so N * BATCH_SIZE <= 48 is below Word::BITS"
-        )]
-        pub(super) fn shift_left<const N: i32>(a: Word) -> Word {
-            a << (N as usize * BATCH_SIZE)
-        }
-
-        /// Shifts right by `N` logical bytes.
-        #[inline(always)]
-        #[expect(
-            clippy::arithmetic_side_effects,
-            reason = "N is 4, 8, or 12, so N * BATCH_SIZE <= 48 is below Word::BITS"
-        )]
-        pub(super) fn shift_right<const N: i32>(a: Word) -> Word {
-            a >> (N as usize * BATCH_SIZE)
-        }
-
-        /// Swaps the bits in `a & (mask << SHIFT)` with those in `b & mask`,
-        /// `mask` repeated to the word's width. `mask` and `mask << SHIFT`
-        /// must not overlap.
-        #[inline(always)]
-        #[expect(
-            clippy::arithmetic_side_effects,
-            reason = "Word::MAX / u32::MAX is 1 or 2^32 + 1, so mask times it is at most 2^64 - 1 and fits Word"
-        )]
-        pub(super) fn swap_bits<const SHIFT: i32>(a: Word, b: Word, mask: u32) -> (Word, Word) {
-            let mask = Word::from(mask) * (Word::MAX / Word::from(u32::MAX));
-            let swap = ((a >> SHIFT) ^ b) & mask;
-            (a ^ (swap << SHIFT), b ^ swap)
-        }
-
-        /// The `i`th group of `BATCH_SIZE` bits of `rcon`.
-        #[inline(always)]
-        #[expect(
-            clippy::arithmetic_side_effects,
-            reason = "i < BLOCK_WORDS, so i * BATCH_SIZE < 8, and BATCH_SIZE is 2 or 4"
-        )]
-        pub(super) fn rcon_slice(rcon: u8, i: usize) -> Word {
-            Word::from((rcon >> (i * BATCH_SIZE)) & ((1 << BATCH_SIZE) - 1))
-        }
-
-        /// Returns `a` with the bits in `a & mask` and `a & (mask << shift)`
-        /// swapped, which must not overlap. See
-        /// <https://reflectionsonsecurity.wordpress.com/2014/05/11/efficient-bit-permutation-using-delta-swaps/>.
-        #[inline(always)]
-        fn delta_swap(a: Word, mask: Word, shift: u32) -> Word {
-            let b = (a ^ (a >> shift)) & mask;
-            a ^ b ^ (b << shift)
-        }
-    };
+#[inline(always)]
+#[expect(clippy::indexing_slicing, reason = "callers loop l below N")]
+fn set_lane<const N: usize>(w: &mut Lanes<N>, l: usize, lane: Lane) {
+    let [a0, a1, a2, a3, a4, a5, a6, a7] = lane;
+    w[0][l] = a0;
+    w[1][l] = a1;
+    w[2][l] = a2;
+    w[3][l] = a3;
+    w[4][l] = a4;
+    w[5][l] = a5;
+    w[6][l] = a6;
+    w[7][l] = a7;
 }
 
-#[cfg(all(not(rind_backend = "x86_64"), target_pointer_width = "64"))]
-mod word {
-    pub(super) type Word = u64;
-    pub(super) const BATCH_SIZE: usize = 4;
-    pub(super) const BLOCK_WORDS: usize = 2;
+/// Swaps the bits in `a & (mask << SHIFT)` with those in `b & mask`, which
+/// must not overlap.
+#[inline(always)]
+fn swap_bits<const SHIFT: u32>(a: u32, b: u32, mask: u32) -> (u32, u32) {
+    let swap = ((a >> SHIFT) ^ b) & mask;
+    (a ^ (swap << SHIFT), b ^ swap)
+}
 
-    pub(super) const ROW0: Word = 0x000f000f000f000f;
-    pub(super) const ROW1: Word = 0x00f000f000f000f0;
-    pub(super) const ROW2: Word = 0x0f000f000f000f00;
-    pub(super) const ROW3: Word = 0xf000f000f000f000;
-    pub(super) const COL01: Word = 0x00000000ffffffff;
-    pub(super) const COL2: Word = 0x0000ffff00000000;
-    pub(super) const COL3: Word = 0xffff000000000000;
+/// Transposes the eight by eight bits that byte `r` of the eight words
+/// holds, for each `r`: from the blocks' words to bit planes, and back.
+#[inline(always)]
+fn transpose(words: Lane) -> Lane {
+    let [w0, w1, w2, w3, w4, w5, w6, w7] = words;
+    let (w0, w1) = swap_bits::<1>(w0, w1, 0x55555555);
+    let (w2, w3) = swap_bits::<1>(w2, w3, 0x55555555);
+    let (w4, w5) = swap_bits::<1>(w4, w5, 0x55555555);
+    let (w6, w7) = swap_bits::<1>(w6, w7, 0x55555555);
 
-    integer_word_ops!();
+    let (w0, w2) = swap_bits::<2>(w0, w2, 0x33333333);
+    let (w1, w3) = swap_bits::<2>(w1, w3, 0x33333333);
+    let (w4, w6) = swap_bits::<2>(w4, w6, 0x33333333);
+    let (w5, w7) = swap_bits::<2>(w5, w7, 0x33333333);
 
-    #[inline(always)]
-    pub(super) fn rotate_rows_down(v: Word) -> Word {
-        ((v >> 4) & 0x0fff0fff0fff0fff) | ((v << 12) & 0xf000f000f000f000)
-    }
+    let (w0, w4) = swap_bits::<4>(w0, w4, 0x0f0f0f0f);
+    let (w1, w5) = swap_bits::<4>(w1, w5, 0x0f0f0f0f);
+    let (w2, w6) = swap_bits::<4>(w2, w6, 0x0f0f0f0f);
+    let (w3, w7) = swap_bits::<4>(w3, w7, 0x0f0f0f0f);
+    [w0, w1, w2, w3, w4, w5, w6, w7]
+}
 
-    #[inline(always)]
-    pub(super) fn rotate_rows_twice(v: Word) -> Word {
-        ((v >> 8) & 0x00ff00ff00ff00ff) | ((v << 8) & 0xff00ff00ff00ff00)
-    }
+#[inline(always)]
+fn add_round_key(planes: Lane, key: &Lane) -> Lane {
+    let [a0, a1, a2, a3, a4, a5, a6, a7] = planes;
+    let [k0, k1, k2, k3, k4, k5, k6, k7] = *key;
+    [
+        a0 ^ k0,
+        a1 ^ k1,
+        a2 ^ k2,
+        a3 ^ k3,
+        a4 ^ k4,
+        a5 ^ k5,
+        a6 ^ k6,
+        a7 ^ k7,
+    ]
+}
 
-    /// Permutes the 16 nibbles of `a`, least significant first, from
-    /// `0 1 2 3 | 4 5 6 7 | 8 9 10 11 | 12 13 14 15` to
-    /// `0 2 4 6 | 8 10 12 14 | 1 3 5 7 | 9 11 13 15`.
-    #[inline(always)]
-    fn compact_word(a: Word) -> Word {
-        let a = delta_swap(a, 0x00f000f000f000f0, 4);
-        let a = delta_swap(a, 0x0000ff000000ff00, 8);
-        delta_swap(a, 0x00000000ffff0000, 16)
-    }
+/// The S-box circuit's nonlinear middle, which its inverse shares:
+/// <https://eprint.iacr.org/2009/191.pdf>, Figure 3, from `y1` to `y21` and
+/// `x7` to `z0` to `z17`.
+#[inline(always)]
+fn sbox_middle(y: [u32; 21], x7: u32) -> [u32; 18] {
+    let [
+        y1,
+        y2,
+        y3,
+        y4,
+        y5,
+        y6,
+        y7,
+        y8,
+        y9,
+        y10,
+        y11,
+        y12,
+        y13,
+        y14,
+        y15,
+        y16,
+        y17,
+        y18,
+        y19,
+        y20,
+        y21,
+    ] = y;
+    let t2 = y12 & y15;
+    let t3 = y3 & y6;
+    let t4 = t3 ^ t2;
+    let t5 = y4 & x7;
+    let t6 = t5 ^ t2;
+    let t7 = y13 & y16;
+    let t8 = y5 & y1;
+    let t9 = t8 ^ t7;
+    let t10 = y2 & y7;
+    let t11 = t10 ^ t7;
+    let t12 = y9 & y11;
+    let t13 = y14 & y17;
+    let t14 = t13 ^ t12;
+    let t15 = y8 & y10;
+    let t16 = t15 ^ t12;
+    let t17 = t4 ^ t14;
+    let t18 = t6 ^ t16;
+    let t19 = t9 ^ t14;
+    let t20 = t11 ^ t16;
+    let t21 = t17 ^ y20;
+    let t22 = t18 ^ y19;
+    let t23 = t19 ^ y21;
+    let t24 = t20 ^ y18;
+    let t25 = t21 ^ t22;
+    let t26 = t21 & t23;
+    let t27 = t24 ^ t26;
+    let t28 = t25 & t27;
+    let t29 = t28 ^ t22;
+    let t30 = t23 ^ t24;
+    let t31 = t22 ^ t26;
+    let t32 = t31 & t30;
+    let t33 = t32 ^ t24;
+    let t34 = t23 ^ t33;
+    let t35 = t27 ^ t33;
+    let t36 = t24 & t35;
+    let t37 = t36 ^ t34;
+    let t38 = t27 ^ t36;
+    let t39 = t29 & t38;
+    let t40 = t25 ^ t39;
+    let t41 = t40 ^ t37;
+    let t42 = t29 ^ t33;
+    let t43 = t29 ^ t40;
+    let t44 = t33 ^ t37;
+    let t45 = t42 ^ t41;
+    let z0 = t44 & y15;
+    let z1 = t37 & y6;
+    let z2 = t33 & x7;
+    let z3 = t43 & y16;
+    let z4 = t40 & y1;
+    let z5 = t29 & y7;
+    let z6 = t42 & y11;
+    let z7 = t45 & y17;
+    let z8 = t41 & y10;
+    let z9 = t44 & y12;
+    let z10 = t37 & y3;
+    let z11 = t33 & y4;
+    let z12 = t43 & y13;
+    let z13 = t40 & y5;
+    let z14 = t29 & y2;
+    let z15 = t42 & y9;
+    let z16 = t45 & y14;
+    let z17 = t41 & y8;
+    [
+        z0, z1, z2, z3, z4, z5, z6, z7, z8, z9, z10, z11, z12, z13, z14, z15, z16, z17,
+    ]
+}
 
-    #[inline(always)]
-    fn uncompact_word(a: Word) -> Word {
-        let a = delta_swap(a, 0x00000000ffff0000, 16);
-        let a = delta_swap(a, 0x0000ff000000ff00, 8);
-        delta_swap(a, 0x00f000f000f000f0, 4)
-    }
+/// The S-box on every byte: <https://eprint.iacr.org/2009/191.pdf>,
+/// Appendix C.
+#[inline(always)]
+fn sub_bytes(planes: Lane) -> Lane {
+    let [x7, x6, x5, x4, x3, x2, x1, x0] = planes;
 
-    #[inline(always)]
-    pub(super) fn compact_block(input: &[u8; 16]) -> [Word; 2] {
-        let (lo, hi) = input.split_at(8);
-        let a0 = compact_word(Word::from_le_bytes(
-            lo.try_into()
-                .expect("a 16-byte block splits into two 8-byte halves"),
-        ));
-        let a1 = compact_word(Word::from_le_bytes(
-            hi.try_into()
-                .expect("a 16-byte block splits into two 8-byte halves"),
-        ));
+    // Figure 2, the top linear transformation.
+    let y14 = x3 ^ x5;
+    let y13 = x0 ^ x6;
+    let y9 = x0 ^ x3;
+    let y8 = x0 ^ x5;
+    let t0 = x1 ^ x2;
+    let y1 = t0 ^ x7;
+    let y4 = y1 ^ x3;
+    let y12 = y13 ^ y14;
+    let y2 = y1 ^ x0;
+    let y5 = y1 ^ x6;
+    let y3 = y5 ^ y8;
+    let t1 = x4 ^ y12;
+    let y15 = t1 ^ x5;
+    let y20 = t1 ^ x1;
+    let y6 = y15 ^ x7;
+    let y10 = y15 ^ t0;
+    let y11 = y20 ^ y9;
+    let y7 = x7 ^ y11;
+    let y17 = y10 ^ y11;
+    let y19 = y10 ^ y8;
+    let y16 = t0 ^ y11;
+    let y21 = y13 ^ y16;
+    let y18 = x0 ^ y16;
+
+    let [
+        z0,
+        z1,
+        z2,
+        z3,
+        z4,
+        z5,
+        z6,
+        z7,
+        z8,
+        z9,
+        z10,
+        z11,
+        z12,
+        z13,
+        z14,
+        z15,
+        z16,
+        z17,
+    ] = sbox_middle(
         [
-            (a0 & 0x00000000ffffffff) | (a1 << 32),
-            (a1 & 0xffffffff00000000) | (a0 >> 32),
-        ]
-    }
+            y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14, y15, y16, y17, y18, y19,
+            y20, y21,
+        ],
+        x7,
+    );
 
-    #[inline(always)]
-    pub(super) fn uncompact_block(out: &mut [u8; 16], input: &[Word; 2]) {
-        let [a0, a1] = *input;
-        let b0 = uncompact_word((a0 & 0x00000000ffffffff) | (a1 << 32));
-        let b1 = uncompact_word((a1 & 0xffffffff00000000) | (a0 >> 32));
-        out[..8].copy_from_slice(&b0.to_le_bytes());
-        out[8..].copy_from_slice(&b1.to_le_bytes());
-    }
+    // Figure 4, bottom linear transformation.
+    let t46 = z15 ^ z16;
+    let t47 = z10 ^ z11;
+    let t48 = z5 ^ z13;
+    let t49 = z9 ^ z10;
+    let t50 = z2 ^ z12;
+    let t51 = z2 ^ z5;
+    let t52 = z7 ^ z8;
+    let t53 = z0 ^ z3;
+    let t54 = z6 ^ z7;
+    let t55 = z16 ^ z17;
+    let t56 = z12 ^ t48;
+    let t57 = t50 ^ t53;
+    let t58 = z4 ^ t46;
+    let t59 = z3 ^ t54;
+    let t60 = t46 ^ t57;
+    let t61 = z14 ^ t57;
+    let t62 = t52 ^ t58;
+    let t63 = t49 ^ t58;
+    let t64 = z4 ^ t59;
+    let t65 = t61 ^ t62;
+    let t66 = z1 ^ t63;
+    let s0 = t59 ^ t63;
+    let s6 = t56 ^ !t62;
+    let s7 = t48 ^ !t60;
+    let t67 = t64 ^ t65;
+    let s3 = t53 ^ t66;
+    let s4 = t51 ^ t66;
+    let s5 = t47 ^ t65;
+    let s1 = t64 ^ !s3;
+    let s2 = t55 ^ !t67;
+
+    [s7, s6, s5, s4, s3, s2, s1, s0]
 }
 
-#[cfg(all(not(rind_backend = "x86_64"), not(target_pointer_width = "64")))]
-mod word {
-    pub(super) type Word = u32;
-    pub(super) const BATCH_SIZE: usize = 2;
-    pub(super) const BLOCK_WORDS: usize = 4;
+/// The inverse S-box on every byte. The S-box is the field's inversion and
+/// then an affine map, so its inverse undoes that map on both sides of the
+/// same circuit.
+#[inline(always)]
+fn inv_sub_bytes(planes: Lane) -> Lane {
+    // XOR 0x63, the affine map's constant.
+    let [w0, w1, w2, w3, w4, w5, w6, w7] = planes;
+    let (w0, w1, w5, w6) = (!w0, !w1, !w5, !w6);
 
-    pub(super) const ROW0: Word = 0x03030303;
-    pub(super) const ROW1: Word = 0x0c0c0c0c;
-    pub(super) const ROW2: Word = 0x30303030;
-    pub(super) const ROW3: Word = 0xc0c0c0c0;
-    pub(super) const COL01: Word = 0x0000ffff;
-    pub(super) const COL2: Word = 0x00ff0000;
-    pub(super) const COL3: Word = 0xff000000;
+    // The inverse linear map and then the forward circuit's top.
+    let a1 = w0 ^ w3;
+    let a2 = w4 ^ a1;
+    let a3 = w1 ^ a2;
+    let a4 = w4 ^ w7;
+    let a5 = w4 ^ w6;
+    let a6 = a3 ^ a5;
+    let a7 = w6 ^ a4;
+    let a8 = a2 ^ a7;
+    let a9 = w3 ^ a7;
+    let a10 = a3 ^ a9;
+    let a11 = a4 ^ a10;
+    let a12 = w5 ^ a11;
+    let a13 = a2 ^ a12;
+    let a14 = a6 ^ a12;
+    let a15 = w1 ^ a12;
+    let a16 = w4 ^ a7;
+    let a17 = w0 ^ a2;
+    let a18 = w2 ^ w7;
+    let a19 = w5 ^ a18;
+    let a20 = a11 ^ a18;
+    let a21 = a7 ^ a19;
+    let a22 = a8 ^ a20;
+    let a23 = a6 ^ a18;
 
-    integer_word_ops!();
+    let [
+        z0,
+        z1,
+        z2,
+        z3,
+        z4,
+        z5,
+        z6,
+        z7,
+        z8,
+        z9,
+        z10,
+        z11,
+        z12,
+        z13,
+        z14,
+        z15,
+        z16,
+        z17,
+    ] = sbox_middle(
+        [
+            a2, a6, a4, a11, a5, a7, a12, a16, a17, a8, a20, a10, a3, a9, a21, a13, a22, a14, a1,
+            a23, a15,
+        ],
+        a19,
+    );
 
-    #[inline(always)]
-    pub(super) fn rotate_rows_down(v: Word) -> Word {
-        ((v >> 2) & 0x3f3f3f3f) | ((v << 6) & 0xc0c0c0c0)
-    }
+    // The forward circuit's bottom, without its complements, and then the
+    // inverse linear map.
+    let b1 = z6 ^ z15;
+    let b2 = z12 ^ b1;
+    let b3 = z16 ^ b2;
+    let b4 = z13 ^ b3;
+    let b5 = z4 ^ z8;
+    let b6 = z1 ^ b5;
+    let b7 = z2 ^ z10;
+    let b8 = z13 ^ z17;
+    let b9 = z8 ^ b4;
+    let b10 = z0 ^ z5;
+    let b11 = z11 ^ b7;
+    let b12 = z3 ^ z14;
+    let b13 = z4 ^ z7;
+    let b14 = b6 ^ b12;
+    let b15 = z15 ^ z17;
+    let b16 = b8 ^ b14;
+    let b17 = z9 ^ b1;
+    let b18 = b7 ^ b17;
+    let b19 = b3 ^ b11;
+    let b20 = b10 ^ b11;
+    let b21 = b6 ^ b10;
+    let b22 = b14 ^ b19;
+    let b23 = b2 ^ b8;
+    let b24 = b4 ^ b21;
+    let b25 = z3 ^ z5;
+    let b26 = z0 ^ z2;
+    let b27 = z3 ^ b13;
+    let b28 = b9 ^ b26;
+    let b29 = b16 ^ b18;
+    let b30 = b13 ^ b23;
+    let b31 = z9 ^ z11;
+    let b32 = b20 ^ b30;
+    let b33 = b9 ^ b25;
+    let b34 = b15 ^ b31;
+    let b35 = b4 ^ b27;
+    [b34, b35, b24, b32, b28, b22, b29, b33]
+}
 
-    #[inline(always)]
-    pub(super) fn rotate_rows_twice(v: Word) -> Word {
-        ((v >> 4) & 0x0f0f0f0f) | ((v << 4) & 0xf0f0f0f0)
-    }
+/// ShiftRows on one plane: row `r`, byte `r`, rotates by `r` columns.
+#[inline(always)]
+fn shift_rows_word(w: u32) -> u32 {
+    // Rows 2 and 3 by two columns, then rows 1 and 3 by one.
+    let swap = ((w >> 4) ^ w) & 0x0f0f0000;
+    let w = w ^ swap ^ (swap << 4);
+    (w & 0x00ff00ff) | ((w >> 2) & 0x3f003f00) | ((w << 6) & 0xc000c000)
+}
 
-    /// Permutes the 16 bit pairs of `a`, least significant first, from
-    /// `0 1 2 3 | 4 5 6 7 | 8 9 10 11 | 12 13 14 15` to
-    /// `0 4 8 12 | 1 5 9 13 | 2 6 10 14 | 3 7 11 15`.
-    #[inline(always)]
-    fn compact_word(a: Word) -> Word {
-        let a = delta_swap(a, 0x00cc00cc, 6);
-        delta_swap(a, 0x0000f0f0, 12)
-    }
+#[inline(always)]
+fn inv_shift_rows_word(w: u32) -> u32 {
+    let swap = ((w >> 4) ^ w) & 0x0f0f0000;
+    let w = w ^ swap ^ (swap << 4);
+    (w & 0x00ff00ff) | ((w << 2) & 0xfc00fc00) | ((w >> 6) & 0x03000300)
+}
 
-    #[inline(always)]
-    fn uncompact_word(a: Word) -> Word {
-        let a = delta_swap(a, 0x0000f0f0, 12);
-        delta_swap(a, 0x00cc00cc, 6)
-    }
+#[inline(always)]
+fn shift_rows(planes: Lane) -> Lane {
+    let [a0, a1, a2, a3, a4, a5, a6, a7] = planes;
+    [
+        shift_rows_word(a0),
+        shift_rows_word(a1),
+        shift_rows_word(a2),
+        shift_rows_word(a3),
+        shift_rows_word(a4),
+        shift_rows_word(a5),
+        shift_rows_word(a6),
+        shift_rows_word(a7),
+    ]
+}
 
-    /// Byte `k` of each of `a`, as a word.
-    #[inline(always)]
-    #[expect(clippy::arithmetic_side_effects, reason = "k < 4, so 8 * k < 32")]
-    fn byte_column(a: &[Word; 4], k: u32) -> Word {
-        let [a0, a1, a2, a3] = *a;
-        ((a0 >> (8 * k)) & 0xff)
-            | (((a1 >> (8 * k)) & 0xff) << 8)
-            | (((a2 >> (8 * k)) & 0xff) << 16)
-            | (((a3 >> (8 * k)) & 0xff) << 24)
-    }
+#[inline(always)]
+fn inv_shift_rows(planes: Lane) -> Lane {
+    let [a0, a1, a2, a3, a4, a5, a6, a7] = planes;
+    [
+        inv_shift_rows_word(a0),
+        inv_shift_rows_word(a1),
+        inv_shift_rows_word(a2),
+        inv_shift_rows_word(a3),
+        inv_shift_rows_word(a4),
+        inv_shift_rows_word(a5),
+        inv_shift_rows_word(a6),
+        inv_shift_rows_word(a7),
+    ]
+}
 
-    /// Four bytes as a word, the first its least significant.
-    #[inline(always)]
-    fn word(b0: u8, b1: u8, b2: u8, b3: u8) -> Word {
-        Word::from(b0) | (Word::from(b1) << 8) | (Word::from(b2) << 16) | (Word::from(b3) << 24)
-    }
+/// MixColumns, whose row rotations are the word's:
+/// <https://eprint.iacr.org/2009/129.pdf>, section 4.4 and appendix A.
+#[inline(always)]
+fn mix_columns(planes: Lane) -> Lane {
+    let [a0, a1, a2, a3, a4, a5, a6, a7] = planes;
+    let r0 = a0.rotate_right(8);
+    let r1 = a1.rotate_right(8);
+    let r2 = a2.rotate_right(8);
+    let r3 = a3.rotate_right(8);
+    let r4 = a4.rotate_right(8);
+    let r5 = a5.rotate_right(8);
+    let r6 = a6.rotate_right(8);
+    let r7 = a7.rotate_right(8);
+    let b0 = a0 ^ r0;
+    let b1 = a1 ^ r1;
+    let b2 = a2 ^ r2;
+    let b3 = a3 ^ r3;
+    let b4 = a4 ^ r4;
+    let b5 = a5 ^ r5;
+    let b6 = a6 ^ r6;
+    let b7 = a7 ^ r7;
+    [
+        b7 ^ r0 ^ b0.rotate_right(16),
+        b0 ^ b7 ^ r1 ^ b1.rotate_right(16),
+        b1 ^ r2 ^ b2.rotate_right(16),
+        b2 ^ b7 ^ r3 ^ b3.rotate_right(16),
+        b3 ^ b7 ^ r4 ^ b4.rotate_right(16),
+        b4 ^ r5 ^ b5.rotate_right(16),
+        b5 ^ r6 ^ b6.rotate_right(16),
+        b6 ^ r7 ^ b7.rotate_right(16),
+    ]
+}
 
-    // Both written out a word at a time, and the words by shifts: Aeneas
-    // translates a closure or an iterator's loop into a model no proof of
-    // this file needs otherwise, and its `from_le_bytes` is a list's.
-    #[inline(always)]
-    pub(super) fn compact_block(input: &[u8; 16]) -> [Word; 4] {
+/// InvMixColumns, by bsaes-x86_64's decomposition, credited to Jussi
+/// Kivilinna, into a [05 00 04 00] step and then MixColumns:
+///
+/// ```text
+/// | 0e 0b 0d 09 |   | 02 03 01 01 |   | 05 00 04 00 |
+/// | 09 0e 0b 0d | = | 01 02 03 01 | x | 00 05 00 04 |
+/// | 0d 09 0e 0b |   | 01 01 02 03 |   | 04 00 05 00 |
+/// | 0b 0d 09 0e |   | 03 01 01 02 |   | 00 04 00 05 |
+/// ```
+#[inline(always)]
+fn inv_mix_columns(planes: Lane) -> Lane {
+    let [a0, a1, a2, a3, a4, a5, a6, a7] = planes;
+    // Each byte becomes 04 times its XOR with the byte two rows down, and
+    // then itself again.
+    let b0 = a0 ^ a0.rotate_right(16);
+    let b1 = a1 ^ a1.rotate_right(16);
+    let b2 = a2 ^ a2.rotate_right(16);
+    let b3 = a3 ^ a3.rotate_right(16);
+    let b4 = a4 ^ a4.rotate_right(16);
+    let b5 = a5 ^ a5.rotate_right(16);
+    let b6 = a6 ^ a6.rotate_right(16);
+    let b7 = a7 ^ a7.rotate_right(16);
+    mix_columns([
+        a0 ^ b6,
+        a1 ^ b6 ^ b7,
+        a2 ^ b0 ^ b7,
+        a3 ^ b1 ^ b6,
+        a4 ^ b2 ^ b6 ^ b7,
+        a5 ^ b3 ^ b7,
+        a6 ^ b4,
+        a7 ^ b5,
+    ])
+}
+
+/// The first `blocks.len()` of the lanes' blocks, as words, the rest zero:
+/// word `2 * c + i % 2` of lane `i / 2` is column `c` of block `i`.
+#[inline(always)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "i < blocks.len() <= 2 * N, so i / 2 < N, and 2 * 3 + i % 2 < 8"
+)]
+fn load<const N: usize>(blocks: &[[u8; 16]]) -> Lanes<N> {
+    let mut w = [[0; N]; 8];
+    for i in 0..blocks.len() {
         let [
             b0,
             b1,
@@ -376,711 +550,136 @@ mod word {
             b13,
             b14,
             b15,
-        ] = *input;
-        let a = [
-            compact_word(word(b0, b1, b2, b3)),
-            compact_word(word(b4, b5, b6, b7)),
-            compact_word(word(b8, b9, b10, b11)),
-            compact_word(word(b12, b13, b14, b15)),
-        ];
-        [
-            byte_column(&a, 0),
-            byte_column(&a, 1),
-            byte_column(&a, 2),
-            byte_column(&a, 3),
-        ]
+        ] = blocks[i];
+        w[i % 2][i / 2] = u32::from_le_bytes([b0, b1, b2, b3]);
+        w[2 + i % 2][i / 2] = u32::from_le_bytes([b4, b5, b6, b7]);
+        w[4 + i % 2][i / 2] = u32::from_le_bytes([b8, b9, b10, b11]);
+        w[6 + i % 2][i / 2] = u32::from_le_bytes([b12, b13, b14, b15]);
     }
+    w
+}
 
-    #[inline(always)]
-    pub(super) fn uncompact_block(out: &mut [u8; 16], input: &[Word; 4]) {
-        let a0 = uncompact_word(byte_column(input, 0));
-        let a1 = uncompact_word(byte_column(input, 1));
-        let a2 = uncompact_word(byte_column(input, 2));
-        let a3 = uncompact_word(byte_column(input, 3));
-        *out = [
-            a0 as u8,
-            (a0 >> 8) as u8,
-            (a0 >> 16) as u8,
-            (a0 >> 24) as u8,
-            a1 as u8,
-            (a1 >> 8) as u8,
-            (a1 >> 16) as u8,
-            (a1 >> 24) as u8,
-            a2 as u8,
-            (a2 >> 8) as u8,
-            (a2 >> 16) as u8,
-            (a2 >> 24) as u8,
-            a3 as u8,
-            (a3 >> 8) as u8,
-            (a3 >> 16) as u8,
-            (a3 >> 24) as u8,
+/// Writes the lanes' first `blocks.len()` blocks, as [`load`] reads them.
+#[inline(always)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "i < blocks.len() <= 2 * N, so i / 2 < N, and 2 * 3 + i % 2 < 8"
+)]
+fn store<const N: usize>(blocks: &mut [[u8; 16]], w: &Lanes<N>) {
+    for i in 0..blocks.len() {
+        let [b0, b1, b2, b3] = w[i % 2][i / 2].to_le_bytes();
+        let [b4, b5, b6, b7] = w[2 + i % 2][i / 2].to_le_bytes();
+        let [b8, b9, b10, b11] = w[4 + i % 2][i / 2].to_le_bytes();
+        let [b12, b13, b14, b15] = w[6 + i % 2][i / 2].to_le_bytes();
+        blocks[i] = [
+            b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15,
         ];
     }
 }
 
-// `BLOCK_WORDS` words hold a block.
-const _: () = assert!(BLOCK_WORDS * size_of::<Word>() == 16);
-
-/// A block in compact form.
-type Compact = [Word; BLOCK_WORDS];
-
-/// `BATCH_SIZE` blocks, bitsliced unless said otherwise: aws-lc's
-/// `AES_NOHW_BATCH`.
-#[derive(Clone, Copy)]
-struct Batch {
-    w: [Word; 8],
-}
-
-const EMPTY: Batch = Batch { w: [ZERO; 8] };
-
-// Block representations.
-
-impl Batch {
-    /// Sets block `i` of a compact batch. A block's words go `BATCH_SIZE`
-    /// apart, which puts the bits along the diagonals of each `BATCH_SIZE`
-    /// square where the transpose expects them.
-    #[inline(always)]
-    #[allow(
-        clippy::needless_range_loop,
-        reason = "Aeneas translates no loop that writes through an iterator's references"
-    )]
-    #[expect(
-        clippy::arithmetic_side_effects,
-        clippy::indexing_slicing,
-        reason = "i < BATCH_SIZE and k < BLOCK_WORDS, so i + k * BATCH_SIZE < BATCH_SIZE * BLOCK_WORDS = 8 = w.len()"
-    )]
-    fn set(&mut self, block: &Compact, i: usize) {
-        for k in 0..BLOCK_WORDS {
-            self.w[i + k * BATCH_SIZE] = block[k];
-        }
-    }
-
-    /// Block `i` of a compact batch.
-    #[inline(always)]
-    #[allow(
-        clippy::needless_range_loop,
-        reason = "Aeneas translates no loop that writes through an iterator's references"
-    )]
-    #[expect(
-        clippy::arithmetic_side_effects,
-        clippy::indexing_slicing,
-        reason = "i < BATCH_SIZE and k < BLOCK_WORDS, so i + k * BATCH_SIZE < BATCH_SIZE * BLOCK_WORDS = 8 = w.len()"
-    )]
-    fn get(&self, i: usize) -> Compact {
-        let mut block = [ZERO; BLOCK_WORDS];
-        for k in 0..BLOCK_WORDS {
-            block[k] = self.w[i + k * BATCH_SIZE];
-        }
-        block
+#[inline(always)]
+#[expect(clippy::indexing_slicing, reason = "j < 16")]
+fn xor_block(block: &mut [u8; 16], with: &[u8; 16]) {
+    for j in 0..16 {
+        block[j] ^= with[j];
     }
 }
-
-/// Converts `batch` to and from bitsliced form, transposing each `BATCH_SIZE`
-/// by `BATCH_SIZE` square of bits.
-#[inline(always)]
-fn transpose(batch: &mut Batch) {
-    let [w0, w1, w2, w3, w4, w5, w6, w7] = batch.w;
-    // Swap bits with index 0 and 1 mod 2 (0x55 = 0b01010101).
-    let (w0, w1) = swap_bits::<1>(w0, w1, 0x55555555);
-    let (w2, w3) = swap_bits::<1>(w2, w3, 0x55555555);
-    let (w4, w5) = swap_bits::<1>(w4, w5, 0x55555555);
-    let (w6, w7) = swap_bits::<1>(w6, w7, 0x55555555);
-    batch.w = [w0, w1, w2, w3, w4, w5, w6, w7];
-
-    if BATCH_SIZE >= 4 {
-        // Swap bits with index 0-1 and 2-3 mod 4 (0x33 = 0b00110011).
-        let (w0, w2) = swap_bits::<2>(w0, w2, 0x33333333);
-        let (w1, w3) = swap_bits::<2>(w1, w3, 0x33333333);
-        let (w4, w6) = swap_bits::<2>(w4, w6, 0x33333333);
-        let (w5, w7) = swap_bits::<2>(w5, w7, 0x33333333);
-        batch.w = [w0, w1, w2, w3, w4, w5, w6, w7];
-
-        if BATCH_SIZE >= 8 {
-            // Swap bits with index 0-3 and 4-7 mod 8 (0x0f = 0b00001111).
-            let (w0, w4) = swap_bits::<4>(w0, w4, 0x0f0f0f0f);
-            let (w1, w5) = swap_bits::<4>(w1, w5, 0x0f0f0f0f);
-            let (w2, w6) = swap_bits::<4>(w2, w6, 0x0f0f0f0f);
-            let (w3, w7) = swap_bits::<4>(w3, w7, 0x0f0f0f0f);
-            batch.w = [w0, w1, w2, w3, w4, w5, w6, w7];
-        }
-    }
-}
-
-/// Bitslices up to `BATCH_SIZE` blocks, leaving the rest zero.
-#[inline(always)]
-#[allow(
-    clippy::needless_range_loop,
-    reason = "Aeneas translates no loop that writes through an iterator's references"
-)]
-#[expect(clippy::indexing_slicing, reason = "i < input.len()")]
-fn to_batch(input: &[[u8; 16]]) -> Batch {
-    assert!(input.len() <= BATCH_SIZE);
-    let mut out = EMPTY;
-    for i in 0..input.len() {
-        out.set(&compact_block(&input[i]), i);
-    }
-    transpose(&mut out);
-    out
-}
-
-/// Writes the first `out.len()` blocks of `batch`.
-#[inline(always)]
-#[allow(
-    clippy::needless_range_loop,
-    reason = "Aeneas translates no loop that writes through an iterator's references"
-)]
-#[expect(clippy::indexing_slicing, reason = "i < out.len()")]
-fn from_batch(out: &mut [[u8; 16]], batch: &Batch) {
-    assert!(out.len() <= BATCH_SIZE);
-    let mut copy = *batch;
-    transpose(&mut copy);
-    for i in 0..out.len() {
-        uncompact_block(&mut out[i], &copy.get(i));
-    }
-}
-
-// AES round steps.
-
-#[inline(always)]
-fn add_round_key(batch: &mut Batch, key: &Batch) {
-    let [a0, a1, a2, a3, a4, a5, a6, a7] = batch.w;
-    let [k0, k1, k2, k3, k4, k5, k6, k7] = key.w;
-    batch.w = [
-        xor(a0, k0),
-        xor(a1, k1),
-        xor(a2, k2),
-        xor(a3, k3),
-        xor(a4, k4),
-        xor(a5, k5),
-        xor(a6, k6),
-        xor(a7, k7),
-    ];
-}
-
-#[inline(always)]
-fn sub_bytes(batch: &mut Batch) {
-    // See https://eprint.iacr.org/2009/191.pdf, Appendix C.
-    let x0 = batch.w[7];
-    let x1 = batch.w[6];
-    let x2 = batch.w[5];
-    let x3 = batch.w[4];
-    let x4 = batch.w[3];
-    let x5 = batch.w[2];
-    let x6 = batch.w[1];
-    let x7 = batch.w[0];
-
-    // Figure 2, the top linear transformation.
-    let y14 = xor(x3, x5);
-    let y13 = xor(x0, x6);
-    let y9 = xor(x0, x3);
-    let y8 = xor(x0, x5);
-    let t0 = xor(x1, x2);
-    let y1 = xor(t0, x7);
-    let y4 = xor(y1, x3);
-    let y12 = xor(y13, y14);
-    let y2 = xor(y1, x0);
-    let y5 = xor(y1, x6);
-    let y3 = xor(y5, y8);
-    let t1 = xor(x4, y12);
-    let y15 = xor(t1, x5);
-    let y20 = xor(t1, x1);
-    let y6 = xor(y15, x7);
-    let y10 = xor(y15, t0);
-    let y11 = xor(y20, y9);
-    let y7 = xor(x7, y11);
-    let y17 = xor(y10, y11);
-    let y19 = xor(y10, y8);
-    let y16 = xor(t0, y11);
-    let y21 = xor(y13, y16);
-    let y18 = xor(x0, y16);
-
-    // Figure 3, the middle non-linear section.
-    let t2 = and(y12, y15);
-    let t3 = and(y3, y6);
-    let t4 = xor(t3, t2);
-    let t5 = and(y4, x7);
-    let t6 = xor(t5, t2);
-    let t7 = and(y13, y16);
-    let t8 = and(y5, y1);
-    let t9 = xor(t8, t7);
-    let t10 = and(y2, y7);
-    let t11 = xor(t10, t7);
-    let t12 = and(y9, y11);
-    let t13 = and(y14, y17);
-    let t14 = xor(t13, t12);
-    let t15 = and(y8, y10);
-    let t16 = xor(t15, t12);
-    let t17 = xor(t4, t14);
-    let t18 = xor(t6, t16);
-    let t19 = xor(t9, t14);
-    let t20 = xor(t11, t16);
-    let t21 = xor(t17, y20);
-    let t22 = xor(t18, y19);
-    let t23 = xor(t19, y21);
-    let t24 = xor(t20, y18);
-    let t25 = xor(t21, t22);
-    let t26 = and(t21, t23);
-    let t27 = xor(t24, t26);
-    let t28 = and(t25, t27);
-    let t29 = xor(t28, t22);
-    let t30 = xor(t23, t24);
-    let t31 = xor(t22, t26);
-    let t32 = and(t31, t30);
-    let t33 = xor(t32, t24);
-    let t34 = xor(t23, t33);
-    let t35 = xor(t27, t33);
-    let t36 = and(t24, t35);
-    let t37 = xor(t36, t34);
-    let t38 = xor(t27, t36);
-    let t39 = and(t29, t38);
-    let t40 = xor(t25, t39);
-    let t41 = xor(t40, t37);
-    let t42 = xor(t29, t33);
-    let t43 = xor(t29, t40);
-    let t44 = xor(t33, t37);
-    let t45 = xor(t42, t41);
-    let z0 = and(t44, y15);
-    let z1 = and(t37, y6);
-    let z2 = and(t33, x7);
-    let z3 = and(t43, y16);
-    let z4 = and(t40, y1);
-    let z5 = and(t29, y7);
-    let z6 = and(t42, y11);
-    let z7 = and(t45, y17);
-    let z8 = and(t41, y10);
-    let z9 = and(t44, y12);
-    let z10 = and(t37, y3);
-    let z11 = and(t33, y4);
-    let z12 = and(t43, y13);
-    let z13 = and(t40, y5);
-    let z14 = and(t29, y2);
-    let z15 = and(t42, y9);
-    let z16 = and(t45, y14);
-    let z17 = and(t41, y8);
-
-    // Figure 4, bottom linear transformation.
-    let t46 = xor(z15, z16);
-    let t47 = xor(z10, z11);
-    let t48 = xor(z5, z13);
-    let t49 = xor(z9, z10);
-    let t50 = xor(z2, z12);
-    let t51 = xor(z2, z5);
-    let t52 = xor(z7, z8);
-    let t53 = xor(z0, z3);
-    let t54 = xor(z6, z7);
-    let t55 = xor(z16, z17);
-    let t56 = xor(z12, t48);
-    let t57 = xor(t50, t53);
-    let t58 = xor(z4, t46);
-    let t59 = xor(z3, t54);
-    let t60 = xor(t46, t57);
-    let t61 = xor(z14, t57);
-    let t62 = xor(t52, t58);
-    let t63 = xor(t49, t58);
-    let t64 = xor(z4, t59);
-    let t65 = xor(t61, t62);
-    let t66 = xor(z1, t63);
-    let s0 = xor(t59, t63);
-    let s6 = xor(t56, not(t62));
-    let s7 = xor(t48, not(t60));
-    let t67 = xor(t64, t65);
-    let s3 = xor(t53, t66);
-    let s4 = xor(t51, t66);
-    let s5 = xor(t47, t65);
-    let s1 = xor(t64, not(s3));
-    let s2 = xor(t55, not(t67));
-
-    batch.w = [s7, s6, s5, s4, s3, s2, s1, s0];
-}
-
-/// Inverts the affine transform of the S-box, FIPS 197 section 5.1.1 step 2.
-#[inline(always)]
-fn sub_bytes_inv_affine(batch: &mut Batch) {
-    let [a0, a1, a2, a3, a4, a5, a6, a7] = batch.w;
-
-    // Apply the circulant [0 0 1 0 0 1 0 1], the inverse of the circulant
-    // [1 0 0 0 1 1 1 1].
-    let b0 = xor(a2, xor(a5, a7));
-    let b1 = xor(a3, xor(a6, a0));
-    let b2 = xor(a4, xor(a7, a1));
-    let b3 = xor(a5, xor(a0, a2));
-    let b4 = xor(a6, xor(a1, a3));
-    let b5 = xor(a7, xor(a2, a4));
-    let b6 = xor(a0, xor(a3, a5));
-    let b7 = xor(a1, xor(a4, a6));
-
-    // XOR 0x05, the circulant applied to 0x63, which has lower Hamming
-    // weight than XORing 0x63 before it.
-    batch.w = [not(b0), b1, not(b2), b3, b4, b5, b6, b7];
-}
-
-/// The inverse S-box from the forward one, as
-/// <https://www.bearssl.org/constanttime.html#aes> describes: the S-box is
-/// `S(x) = A(Inv(x))`, so `InvS(x) = Inv(InvA(x)) = InvA(S(InvA(x)))`.
-#[inline(always)]
-fn inv_sub_bytes(batch: &mut Batch) {
-    sub_bytes_inv_affine(batch);
-    sub_bytes(batch);
-    sub_bytes_inv_affine(batch);
-}
-
-/// Rotates the columns in row `r` of each logical byte's square right by
-/// `r`.
-#[inline(always)]
-fn shift_rows_word(w: Word) -> Word {
-    let row0 = and(w, ROW0);
-    let row1 = and(w, ROW1);
-    let row2 = and(w, ROW2);
-    let row3 = and(w, ROW3);
-    let row1 = or(shift_right::<4>(row1), shift_left::<12>(row1));
-    let row2 = or(shift_right::<8>(row2), shift_left::<8>(row2));
-    let row3 = or(shift_right::<12>(row3), shift_left::<4>(row3));
-    or(or(row0, row1), or(row2, row3))
-}
-
-#[inline(always)]
-fn shift_rows(batch: &mut Batch) {
-    let [a0, a1, a2, a3, a4, a5, a6, a7] = batch.w;
-    batch.w = [
-        shift_rows_word(a0),
-        shift_rows_word(a1),
-        shift_rows_word(a2),
-        shift_rows_word(a3),
-        shift_rows_word(a4),
-        shift_rows_word(a5),
-        shift_rows_word(a6),
-        shift_rows_word(a7),
-    ];
-}
-
-/// Rotates the columns in row `r` right by `4 - r`.
-#[inline(always)]
-fn inv_shift_rows_word(w: Word) -> Word {
-    let row0 = and(w, ROW0);
-    let row1 = and(w, ROW1);
-    let row2 = and(w, ROW2);
-    let row3 = and(w, ROW3);
-    let row1 = or(shift_right::<12>(row1), shift_left::<4>(row1));
-    let row2 = or(shift_right::<8>(row2), shift_left::<8>(row2));
-    let row3 = or(shift_right::<4>(row3), shift_left::<12>(row3));
-    or(or(row0, row1), or(row2, row3))
-}
-
-#[inline(always)]
-fn inv_shift_rows(batch: &mut Batch) {
-    let [a0, a1, a2, a3, a4, a5, a6, a7] = batch.w;
-    batch.w = [
-        inv_shift_rows_word(a0),
-        inv_shift_rows_word(a1),
-        inv_shift_rows_word(a2),
-        inv_shift_rows_word(a3),
-        inv_shift_rows_word(a4),
-        inv_shift_rows_word(a5),
-        inv_shift_rows_word(a6),
-        inv_shift_rows_word(a7),
-    ];
-}
-
-#[inline(always)]
-fn mix_columns(batch: &mut Batch) {
-    // See https://eprint.iacr.org/2009/129.pdf, section 4.4 and appendix A.
-    let [a0, a1, a2, a3, a4, a5, a6, a7] = batch.w;
-
-    let r0 = rotate_rows_down(a0);
-    let a0_r0 = xor(a0, r0);
-    let r1 = rotate_rows_down(a1);
-    let a1_r1 = xor(a1, r1);
-    let r2 = rotate_rows_down(a2);
-    let a2_r2 = xor(a2, r2);
-    let r3 = rotate_rows_down(a3);
-    let a3_r3 = xor(a3, r3);
-    let r4 = rotate_rows_down(a4);
-    let a4_r4 = xor(a4, r4);
-    let r5 = rotate_rows_down(a5);
-    let a5_r5 = xor(a5, r5);
-    let r6 = rotate_rows_down(a6);
-    let a6_r6 = xor(a6, r6);
-    let r7 = rotate_rows_down(a7);
-    let a7_r7 = xor(a7, r7);
-
-    batch.w = [
-        xor(xor(a7_r7, r0), rotate_rows_twice(a0_r0)),
-        xor(xor(a0_r0, a7_r7), xor(r1, rotate_rows_twice(a1_r1))),
-        xor(xor(a1_r1, r2), rotate_rows_twice(a2_r2)),
-        xor(xor(a2_r2, a7_r7), xor(r3, rotate_rows_twice(a3_r3))),
-        xor(xor(a3_r3, a7_r7), xor(r4, rotate_rows_twice(a4_r4))),
-        xor(xor(a4_r4, r5), rotate_rows_twice(a5_r5)),
-        xor(xor(a5_r5, r6), rotate_rows_twice(a6_r6)),
-        xor(xor(a6_r6, r7), rotate_rows_twice(a7_r7)),
-    ];
-}
-
-/// InvMixColumns, by bsaes-x86_64's decomposition, credited to Jussi
-/// Kivilinna, into a [05 00 04 00] step and then MixColumns:
-///
-/// ```text
-/// | 0e 0b 0d 09 |   | 02 03 01 01 |   | 05 00 04 00 |
-/// | 09 0e 0b 0d | = | 01 02 03 01 | x | 00 05 00 04 |
-/// | 0d 09 0e 0b |   | 01 01 02 03 |   | 04 00 05 00 |
-/// | 0b 0d 09 0e |   | 03 01 01 02 |   | 00 04 00 05 |
-/// ```
-#[inline(always)]
-fn inv_mix_columns(batch: &mut Batch) {
-    let [a0, a1, a2, a3, a4, a5, a6, a7] = batch.w;
-
-    // Each byte becomes 05·a_ij ⊕ 04·a_i(j+2) = 04·(a_ij ⊕ a_i(j+2)) ⊕ a_ij,
-    // where a_i(j+2) is a rotation of the rows by two, and multiplying by
-    // 04 maps bits (b0..b7) to (a6, a6^a7, a0^a7, a1^a6, a2^a6^a7, a3^a7,
-    // a4, a5).
-    let a0_r0 = xor(a0, rotate_rows_twice(a0));
-    let a1_r1 = xor(a1, rotate_rows_twice(a1));
-    let a2_r2 = xor(a2, rotate_rows_twice(a2));
-    let a3_r3 = xor(a3, rotate_rows_twice(a3));
-    let a4_r4 = xor(a4, rotate_rows_twice(a4));
-    let a5_r5 = xor(a5, rotate_rows_twice(a5));
-    let a6_r6 = xor(a6, rotate_rows_twice(a6));
-    let a7_r7 = xor(a7, rotate_rows_twice(a7));
-
-    batch.w = [
-        xor(a0, a6_r6),
-        xor(a1, xor(a6_r6, a7_r7)),
-        xor(a2, xor(a0_r0, a7_r7)),
-        xor(a3, xor(a1_r1, a6_r6)),
-        xor(xor(a4, a2_r2), xor(a6_r6, a7_r7)),
-        xor(a5, xor(a3_r3, a7_r7)),
-        xor(a6, a4_r4),
-        xor(a7, a5_r5),
-    ];
-
-    mix_columns(batch);
-}
-
-// Key schedule.
 
 const RCON: [u8; 10] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
 
-/// Applies the S-box to each byte of a compact block.
+/// SubWord, the S-box on a word's four bytes. Bit `8 * r` of plane `j` is
+/// bit `j` of byte `r`, and the planes' other bits go unused.
 #[inline(always)]
-fn sub_block(input: &Compact) -> Compact {
-    let mut batch = EMPTY;
-    batch.set(input, 0);
-    transpose(&mut batch);
-    sub_bytes(&mut batch);
-    transpose(&mut batch);
-    batch.get(0)
+fn sub_word(word: u32) -> u32 {
+    let [s0, s1, s2, s3, s4, s5, s6, s7] = sub_bytes([
+        word,
+        word >> 1,
+        word >> 2,
+        word >> 3,
+        word >> 4,
+        word >> 5,
+        word >> 6,
+        word >> 7,
+    ]);
+    (s0 & 0x01010101)
+        | ((s1 & 0x01010101) << 1)
+        | ((s2 & 0x01010101) << 2)
+        | ((s3 & 0x01010101) << 3)
+        | ((s4 & 0x01010101) << 4)
+        | ((s5 & 0x01010101) << 5)
+        | ((s6 & 0x01010101) << 6)
+        | ((s7 & 0x01010101) << 7)
 }
 
-/// XORs each word of `v` into the words after it, as each round key word
-/// is the previous one XORed with the word a key length back. This is
-/// reordered from the usual formulation to need no masks.
-#[inline(always)]
-fn propagate(v: Word) -> Word {
-    xor(
-        xor(v, shift_left::<4>(v)),
-        xor(shift_left::<8>(v), shift_left::<12>(v)),
-    )
-}
-
-#[expect(
-    clippy::arithmetic_side_effects,
-    clippy::indexing_slicing,
-    reason = "i in 1..=10, so i - 1 < 10 = RCON.len() and i < 15 = rd_key.len(); j < BLOCK_WORDS"
-)]
-fn setup_key_128(rd_key: &mut [Compact; 15], input: &[u8; 16]) {
-    let mut block = compact_block(input);
-    rd_key[0] = block;
-
-    for i in 1..=10 {
-        let sub = sub_block(&block);
-        for j in 0..BLOCK_WORDS {
-            // Incorporate `rcon` and the transformed word into the first word.
-            let w = xor(block[j], rcon_slice(RCON[i - 1], j));
-            let w = xor(w, shift_right::<12>(rotate_rows_down(sub[j])));
-            block[j] = propagate(w);
-        }
-        rd_key[i] = block;
-    }
-}
-
-#[expect(
-    clippy::arithmetic_side_effects,
-    clippy::indexing_slicing,
-    clippy::unwrap_used,
-    reason = "input is 24 bytes, so split_at(16) leaves 16 and 8; i < 4, so 2 * i + 1 < 10 = RCON.len() and 3 * i + 3 < 15 = rd_key.len(); j < BLOCK_WORDS"
-)]
-fn setup_key_192(rd_key: &mut [Compact; 15], input: &[u8; 24]) {
-    // Each key schedule iteration produces six words, but each block holds
-    // four, so this keeps a sliding window of two blocks, filled to 1.5
-    // blocks at a time, and loops every three blocks or two iterations. On
-    // entry to the loop, `block1` and the first half of `block2` hold the
-    // previous iteration; `block1` is written to `rd_key`, but `block2`,
-    // incomplete, is not.
-    let (lo, hi) = input.split_at(16);
-    let mut block1 = compact_block(lo.try_into().unwrap());
-    rd_key[0] = block1;
-    let mut half_block = [0u8; 16];
-    half_block[..8].copy_from_slice(hi);
-    let mut block2 = compact_block(&half_block);
-
-    for i in 0..4 {
-        let sub = sub_block(&block2);
-        for j in 0..BLOCK_WORDS {
-            let (b1, b2) = (&mut block1[j], &mut block2[j]);
-            // The first two words of the next iteration, which go in the
-            // second half of `block2`, from the first two of the previous,
-            // in the first half of `block1`. `rcon` goes in here too, since
-            // the shifts match.
-            *b2 = or(*b2, shift_left::<8>(xor(*b1, rcon_slice(RCON[2 * i], j))));
-            // Incorporate the transformed word and propagate. The previous
-            // iteration's last word is the second word of `sub`, which goes
-            // into the next iteration's first, the third word of `block2`.
-            *b2 = xor(*b2, and(shift_left::<4>(rotate_rows_down(sub[j])), COL2));
-            *b2 = xor(*b2, and(shift_left::<4>(*b2), COL3));
-
-            // The remaining four words, which fill `block1`, from the
-            // previous iteration's words in the second half of `block1` and
-            // the first half of `block2`.
-            *b1 = or(shift_right::<8>(*b1), shift_left::<8>(*b2));
-            // Incorporate the second word, computed above in `block2`, and
-            // propagate.
-            *b1 = propagate(xor(*b1, shift_right::<12>(*b2)));
-        }
-
-        // Two round keys are done, `block2`'s half of them from the
-        // previous iteration.
-        rd_key[3 * i + 1] = block2;
-        rd_key[3 * i + 2] = block1;
-
-        let sub = sub_block(&block1);
-        for j in 0..BLOCK_WORDS {
-            let (b1, b2) = (&mut block1[j], &mut block2[j]);
-            // The first four words of the next iteration in `block2`, from
-            // the previous iteration's in the second half of `block2` and the
-            // first half of `block1`.
-            *b2 = or(shift_right::<8>(*b2), shift_left::<8>(*b1));
-            // Incorporate `rcon` and the transformed word, from the previous
-            // iteration's last word, the last word of `sub`, and propagate.
-            *b2 = xor(*b2, rcon_slice(RCON[2 * i + 1], j));
-            *b2 = propagate(xor(*b2, shift_right::<12>(rotate_rows_down(sub[j]))));
-
-            // The last two words, in the first half of `block1`, from the
-            // previous iteration's last two, in its second half. Propagate,
-            // then mask off the excess.
-            *b1 = shift_right::<8>(*b1);
-            *b1 = xor(*b1, shift_right::<12>(*b2));
-            *b1 = xor(*b1, shift_left::<4>(*b1));
-            *b1 = and(*b1, COL01);
-        }
-
-        // `block2` is a whole round key; `block1` completes in the next
-        // iteration.
-        rd_key[3 * i + 3] = block2;
-
-        // Swap the blocks to restore the invariant.
-        (block1, block2) = (block2, block1);
-    }
-}
-
-#[expect(
-    clippy::arithmetic_side_effects,
-    clippy::indexing_slicing,
-    clippy::unwrap_used,
-    reason = "input is 32 bytes, so split_at(16) leaves two 16-byte halves; half in 1..8, so half - 1 < 10 = RCON.len() and i = 2 * half <= 14, with i + 1 <= 13 as i = 14 breaks first; j < BLOCK_WORDS"
-)]
-fn setup_key_256(rd_key: &mut [Compact; 15], input: &[u8; 32]) {
-    // Each key schedule iteration produces two round keys.
-    let (lo, hi) = input.split_at(16);
-    let mut block1 = compact_block(lo.try_into().unwrap());
-    rd_key[0] = block1;
-    let mut block2 = compact_block(hi.try_into().unwrap());
-    rd_key[1] = block2;
-
-    for half in 1..8 {
-        let i = 2 * half;
-        let sub = sub_block(&block2);
-        for j in 0..BLOCK_WORDS {
-            // Incorporate `rcon` and the transformed word into the first word.
-            let w = xor(block1[j], rcon_slice(RCON[half - 1], j));
-            block1[j] = propagate(xor(w, shift_right::<12>(rotate_rows_down(sub[j]))));
-        }
-        rd_key[i] = block1;
-
-        if i == 14 {
-            break;
-        }
-
-        let sub = sub_block(&block1);
-        for j in 0..BLOCK_WORDS {
-            // Incorporate the transformed word into the first word.
-            block2[j] = propagate(xor(block2[j], shift_right::<12>(sub[j])));
-        }
-        rd_key[i + 1] = block2;
-    }
-}
-
-/// An expanded AES-128, AES-192, or AES-256 key: aws-lc's `AES_KEY`, the
-/// compact round keys and the round count, which encryption and decryption
-/// share. [`Self::schedule`] bitslices it for use.
+/// An expanded AES-128, AES-192, or AES-256 key: FIPS 197's words, each a
+/// column's bytes in little-endian order, and the round count, which
+/// encryption and decryption share.
 #[derive(Clone)]
 pub(crate) struct NohwKey {
-    rd_key: [Compact; 15],
+    words: [u32; 60],
     rounds: usize,
 }
 
 impl NohwKey {
     /// Expands a 16-, 24-, or 32-byte key.
-    #[expect(
-        clippy::unwrap_used,
-        reason = "each arm matched key.len() to its array's length"
-    )]
     pub(crate) fn new(key: &[u8]) -> Self {
-        let mut rd_key = [[ZERO; BLOCK_WORDS]; 15];
-        let rounds = match key.len() {
-            16 => {
-                setup_key_128(&mut rd_key, key.try_into().unwrap());
-                10
-            }
-            24 => {
-                setup_key_192(&mut rd_key, key.try_into().unwrap());
-                12
-            }
-            32 => {
-                setup_key_256(&mut rd_key, key.try_into().unwrap());
-                14
-            }
-            _ => unreachable!("callers check the AES key length"),
-        };
-        Self { rd_key, rounds }
+        Self::expand(key.as_chunks().0)
     }
 
-    /// The key's length in bytes, from its 10, 12, or 14 rounds.
-    #[cfg(rind_backend = "x86_64")]
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "rounds is 10, 12, or 14, so rounds * 4 - 24 is 16, 24, or 32"
-    )]
-    pub(crate) fn key_len(&self) -> usize {
-        self.rounds * 4 - 24
-    }
-
-    /// The bitsliced round keys, aws-lc's `AES_NOHW_SCHEDULE`: `BATCH_SIZE`
-    /// copies of each.
-    #[allow(
-        clippy::needless_range_loop,
-        reason = "Aeneas translates no loop that writes through an iterator's references"
-    )]
+    /// FIPS 197's KeyExpansion. Its rotation and round constants are for
+    /// words with the first byte lowest.
     #[expect(
         clippy::arithmetic_side_effects,
         clippy::indexing_slicing,
-        reason = "rounds <= 14, so r < 15 = keys.len() = rd_key.len()"
+        reason = "callers pass a key of nk = 4, 6, or 8 words, so the 4 * (nk + 7) <= 60 = words.len() words are in bounds, i >= nk in the second loop, column < nk, and round = i / nk - 1 < 10 = RCON.len() while i < 4 * (nk + 7)"
+    )]
+    fn expand(key: &[[u8; 4]]) -> Self {
+        let nk = key.len();
+        let rounds = nk + 6;
+        let mut words = [0; 60];
+        // Each word needs the one before it, which a register holds for less
+        // than a load from `words`.
+        let mut last = 0;
+        for i in 0..nk {
+            last = u32::from_le_bytes(key[i]);
+            words[i] = last;
+        }
+        // `i % nk` and `i / nk - 1`, without a division, slow on these CPUs.
+        let mut column = 0;
+        let mut round = 0;
+        for i in nk..4 * (rounds + 1) {
+            let mut word = last;
+            if column == 0 {
+                word = sub_word(word).rotate_right(8) ^ u32::from(RCON[round]);
+            } else if nk > 6 && column == 4 {
+                word = sub_word(word);
+            }
+            last = words[i - nk] ^ word;
+            words[i] = last;
+            column += 1;
+            if column == nk {
+                column = 0;
+                round += 1;
+            }
+        }
+        Self { words, rounds }
+    }
+
+    /// The bitsliced round keys, to encrypt and decrypt with.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "rounds <= 14, so r < 15 = keys.len() and 4 * r + 3 < 60 = words.len()"
     )]
     pub(crate) fn schedule(&self) -> Schedule {
-        let mut keys = [EMPTY; 15];
+        let mut keys = [[0; 8]; 15];
         for r in 0..self.rounds + 1 {
-            for i in 0..BATCH_SIZE {
-                keys[r].set(&self.rd_key[r], i);
-            }
-            transpose(&mut keys[r]);
+            let k0 = self.words[4 * r];
+            let k1 = self.words[4 * r + 1];
+            let k2 = self.words[4 * r + 2];
+            let k3 = self.words[4 * r + 3];
+            keys[r] = transpose([k0, k0, k1, k1, k2, k2, k3, k3]);
         }
         Schedule {
             keys,
@@ -1089,15 +688,20 @@ impl NohwKey {
     }
 }
 
-/// x86_64's AES for CPUs without SSSE3 bitslices the round keys again each
-/// call, as aws-lc does: holding them bitsliced would take 1.9 KiB, which
-/// every `AesKey` would then occupy, on every CPU.
+/// x86_64 keeps the words and makes the bitsliced round keys again on each
+/// call, as aws-lc does: holding them would add half a kilobyte to every
+/// `AesKey`, on every CPU.
 #[cfg(rind_backend = "x86_64")]
 impl NohwKey {
+    /// As [`Schedule::key_len`].
+    pub(crate) fn key_len(&self) -> usize {
+        self.schedule().key_len()
+    }
+
     /// Encrypts one block.
     ///
-    /// Out of line: the bitsliced round keys take a 1.9 KiB frame, which
-    /// would otherwise land on every caller of `AesKey`'s.
+    /// Out of line: the bitsliced round keys take half a kilobyte of stack,
+    /// which would otherwise land on every caller of `AesKey`'s.
     #[must_use]
     #[inline(never)]
     pub(crate) fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16] {
@@ -1106,56 +710,49 @@ impl NohwKey {
 
     /// Decrypts one block in place.
     pub(crate) fn decrypt_block(&self, inout: &mut [u8; 16]) {
-        self.schedule().decrypt_block(inout)
+        self.schedule().decrypt_block(inout);
     }
 
-    /// XORs counter-mode keystream into whole blocks, as [`Schedule::ctr32`].
-    pub(crate) fn ctr32(&self, ivec: &[u8; 16], inout: &mut [[u8; 16]]) {
-        if !inout.is_empty() {
-            self.schedule().ctr32(ivec, inout.as_flattened_mut());
+    /// As [`Schedule::ctr32`].
+    pub(crate) fn ctr32(&self, ivec: &[u8; 16], blocks: &mut [[u8; 16]]) {
+        if !blocks.is_empty() {
+            self.schedule().ctr32(ivec, blocks);
         }
     }
 
-    /// Encrypts whole blocks in place in CBC mode, the first chained from
-    /// `iv`.
+    /// As [`Schedule::cbc_encrypt`].
     pub(crate) fn cbc_encrypt(&self, iv: &[u8; 16], blocks: &mut [[u8; 16]]) {
-        if !blocks.is_empty() {
-            self.schedule().cbc_encrypt_blocks(iv, blocks);
-        }
+        self.schedule().cbc_encrypt(iv, blocks);
     }
 
-    /// Decrypts whole blocks in place in CBC mode, the first chained from
-    /// `iv`.
+    /// As [`Schedule::cbc_decrypt`].
     pub(crate) fn cbc_decrypt(&self, iv: &[u8; 16], blocks: &mut [[u8; 16]]) {
-        if !blocks.is_empty() {
-            self.schedule().cbc_decrypt_blocks(iv, blocks);
-        }
+        self.schedule().cbc_decrypt(iv, blocks);
     }
 }
 
 impl Drop for NohwKey {
     fn drop(&mut self) {
-        crate::low::zeroise_value(self);
+        low::zeroise_value(self);
     }
 }
 
 // SAFETY: integers only.
-unsafe impl crate::low::Zeroable for NohwKey {}
+unsafe impl low::Zeroable for NohwKey {}
 
-/// Bitsliced round keys, which encrypt and decrypt `BATCH_SIZE` blocks a
-/// pass. It does not wipe itself: the key types that hold one do.
+/// Bitsliced round keys, both of a lane's blocks holding the same one. It
+/// does not wipe itself: the key types that hold one do.
 #[derive(Clone)]
 pub(crate) struct Schedule {
-    keys: [Batch; 15],
+    keys: [Lane; 15],
     rounds: usize,
 }
 
 // SAFETY: integers only.
-unsafe impl crate::low::Zeroable for Schedule {}
+unsafe impl low::Zeroable for Schedule {}
 
 impl Schedule {
     /// The key's length in bytes, from its 10, 12, or 14 rounds.
-    #[cfg(any(not(rind_backend = "x86_64"), test))]
     #[expect(
         clippy::arithmetic_side_effects,
         reason = "rounds is 10, 12, or 14, so rounds * 4 - 24 is 16, 24, or 32"
@@ -1164,319 +761,190 @@ impl Schedule {
         self.rounds * 4 - 24
     }
 
-    #[inline(always)]
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "round < rounds <= 14 < 15 = keys.len()"
-    )]
-    fn encrypt_batch(&self, batch: &mut Batch) {
-        add_round_key(batch, &self.keys[0]);
-        for round in 1..self.rounds {
-            sub_bytes(batch);
-            shift_rows(batch);
-            mix_columns(batch);
-            add_round_key(batch, &self.keys[round]);
-        }
-        sub_bytes(batch);
-        shift_rows(batch);
-        add_round_key(batch, &self.keys[self.rounds]);
-    }
-
-    #[inline(always)]
-    #[expect(
-        clippy::arithmetic_side_effects,
-        clippy::indexing_slicing,
-        clippy::unwrap_used,
-        reason = "rounds <= 14 < 15 = keys.len(), so the rounds + 1 >= 11 keys have a first and a last"
-    )]
-    fn decrypt_batch(&self, batch: &mut Batch) {
-        // Use the same exclusive end as schedule(), which Aeneas models.
-        let keys = &self.keys[..self.rounds + 1];
-        let (first, rest) = keys.split_first().unwrap();
-        let (last, middle) = rest.split_last().unwrap();
-        add_round_key(batch, last);
-        inv_shift_rows(batch);
-        inv_sub_bytes(batch);
-        for round_key in middle.iter().rev() {
-            add_round_key(batch, round_key);
-            inv_mix_columns(batch);
-            inv_shift_rows(batch);
-            inv_sub_bytes(batch);
-        }
-        add_round_key(batch, first);
-    }
-
     /// Encrypts one block.
     #[must_use]
     pub(crate) fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16] {
-        let mut out = [*block];
-        let mut batch = to_batch(&out);
-        self.encrypt_batch(&mut batch);
-        from_batch(&mut out, &batch);
-        out[0]
+        let mut blocks = [*block];
+        self.encrypt_batch(&mut blocks);
+        let [block] = blocks;
+        block
     }
 
     /// Decrypts one block in place.
     pub(crate) fn decrypt_block(&self, inout: &mut [u8; 16]) {
-        let inout = core::slice::from_mut(inout);
-        let mut batch = to_batch(inout);
-        self.decrypt_batch(&mut batch);
-        from_batch(inout, &batch);
+        self.decrypt_batch(core::slice::from_mut(inout));
     }
 
-    /// XORs counter-mode keystream into `inout`, whose last block may be
-    /// partial.
-    ///
-    /// The counter blocks are `ivec`, then `ivec` with its last four bytes,
-    /// a big-endian counter, incremented with 32-bit wrapping.
-    #[allow(
-        clippy::needless_range_loop,
-        reason = "Aeneas translates no loop that writes through an iterator's references"
-    )]
+    /// XORs counter-mode keystream into whole blocks. The counter blocks are
+    /// `ivec`, then `ivec` with its last four bytes, a big-endian counter,
+    /// incremented with 32-bit wrapping.
     #[expect(
+        clippy::arithmetic_side_effects,
         clippy::indexing_slicing,
-        reason = "n < chunks.len(), and i < 16 * BATCH_SIZE in a whole chunk and i < tail.len() < 16 * BATCH_SIZE in the tail, so i / 16 < BATCH_SIZE = stream.len()"
+        reason = "n < chunks.len(), so n * BATCH is less than the block count"
     )]
-    pub(crate) fn ctr32(&self, ivec: &[u8; 16], inout: &mut [u8]) {
+    pub(crate) fn ctr32(&self, ivec: &[u8; 16], blocks: &mut [[u8; 16]]) {
         let [.., c0, c1, c2, c3] = *ivec;
-        let mut ctr = u32::from_be_bytes([c0, c1, c2, c3]);
-        // By index, a whole batch at a time and then the rest: Aeneas
-        // translates no loop that writes through an iterator's references.
-        let (chunks, tail) = inout.as_chunks_mut::<{ 16 * BATCH_SIZE }>();
+        let ctr = u32::from_be_bytes([c0, c1, c2, c3]);
+        let (chunks, tail) = blocks.as_chunks_mut::<BATCH>();
         for n in 0..chunks.len() {
-            let stream = self.keystream(ivec, ctr, BATCH_SIZE);
-            for i in 0..16 * BATCH_SIZE {
-                chunks[n][i] ^= stream[i / 16][i % 16];
-            }
-            ctr = ctr.wrapping_add(BATCH_SIZE as u32);
+            self.ctr32_batch(ivec, ctr.wrapping_add((n * BATCH) as u32), &mut chunks[n]);
         }
-
         if !tail.is_empty() {
-            let stream = self.keystream(ivec, ctr, tail.len().div_ceil(16));
-            for i in 0..tail.len() {
-                tail[i] ^= stream[i / 16][i % 16];
-            }
+            self.ctr32_batch(ivec, ctr.wrapping_add((chunks.len() * BATCH) as u32), tail);
         }
-    }
-
-    /// The keystream of the `todo` counter blocks from `ivec` with `ctr` as
-    /// its counter, at most `BATCH_SIZE`; the blocks past them are zero.
-    #[inline(always)]
-    #[allow(
-        clippy::needless_range_loop,
-        reason = "Aeneas translates no loop that writes through an iterator's references"
-    )]
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "i < BATCH_SIZE = ivs.len(), and ctr32 passes todo <= BATCH_SIZE"
-    )]
-    fn keystream(&self, ivec: &[u8; 16], ctr: u32, todo: usize) -> [[u8; 16]; BATCH_SIZE] {
-        let mut ivs = [*ivec; BATCH_SIZE];
-        for i in 0..BATCH_SIZE {
-            let [c0, c1, c2, c3] = ctr.wrapping_add(i as u32).to_be_bytes();
-            ivs[i][12] = c0;
-            ivs[i][13] = c1;
-            ivs[i][14] = c2;
-            ivs[i][15] = c3;
-        }
-
-        let mut batch = to_batch(&ivs[..todo]);
-        self.encrypt_batch(&mut batch);
-        let mut stream = [[0u8; 16]; BATCH_SIZE];
-        from_batch(&mut stream[..todo], &batch);
-        stream
     }
 
     /// Encrypts whole blocks in place in CBC mode, the first chained from
-    /// `iv`. CBC encryption is serial, so each block takes a batch of its
-    /// own.
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "each block is one block, from slice::from_mut"
-    )]
-    pub(crate) fn cbc_encrypt_blocks(&self, iv: &[u8; 16], blocks: &mut [[u8; 16]]) {
+    /// `iv`.
+    #[expect(clippy::indexing_slicing, reason = "n < blocks.len()")]
+    pub(crate) fn cbc_encrypt(&self, iv: &[u8; 16], blocks: &mut [[u8; 16]]) {
         let mut prev = *iv;
-        for block in blocks {
-            for (b, p) in block.iter_mut().zip(prev) {
-                *b ^= p;
-            }
-            let block = core::slice::from_mut(block);
-            let mut batch = to_batch(block);
-            self.encrypt_batch(&mut batch);
-            from_batch(block, &batch);
-            prev = block[0];
+        for n in 0..blocks.len() {
+            let mut block = [blocks[n]];
+            xor_block(&mut block[0], &prev);
+            self.encrypt_batch(&mut block);
+            [prev] = block;
+            blocks[n] = prev;
         }
     }
 
     /// Decrypts whole blocks in place in CBC mode, the first chained from
     /// `iv`.
+    #[expect(clippy::indexing_slicing, reason = "n < chunks.len()")]
+    pub(crate) fn cbc_decrypt(&self, iv: &[u8; 16], blocks: &mut [[u8; 16]]) {
+        let mut prev = *iv;
+        let (chunks, tail) = blocks.as_chunks_mut::<BATCH>();
+        for n in 0..chunks.len() {
+            prev = self.cbc_decrypt_batch(prev, &mut chunks[n]);
+        }
+        if !tail.is_empty() {
+            self.cbc_decrypt_batch(prev, tail);
+        }
+    }
+
+    /// Encrypts up to `BATCH` blocks in place.
+    #[inline(always)]
+    fn encrypt_batch(&self, blocks: &mut [[u8; 16]]) {
+        if blocks.len() <= 2 {
+            self.encrypt_lanes::<1>(blocks)
+        } else {
+            self.encrypt_lanes::<LANES>(blocks)
+        }
+    }
+
+    /// Decrypts up to `BATCH` blocks in place.
+    #[inline(always)]
+    fn decrypt_batch(&self, blocks: &mut [[u8; 16]]) {
+        if blocks.len() <= 2 {
+            self.decrypt_lanes::<1>(blocks)
+        } else {
+            self.decrypt_lanes::<LANES>(blocks)
+        }
+    }
+
+    /// Each loop over the lanes runs a whole round, which gives LLVM a body
+    /// too large to unroll before its vectorizer reaches the loop.
+    #[inline(never)]
     #[expect(
         clippy::indexing_slicing,
-        reason = "chunks_mut(BATCH_SIZE) gives chunk.len() <= BATCH_SIZE = copy.len()"
+        reason = "round < rounds <= 14 < 15 = keys.len()"
     )]
-    pub(crate) fn cbc_decrypt_blocks(&self, iv: &[u8; 16], blocks: &mut [[u8; 16]]) {
-        let mut prev = *iv;
-        for chunk in blocks.chunks_mut(BATCH_SIZE) {
-            // Copy the ciphertext, which the next block chains from, before
-            // decrypting in place.
-            let mut copy = [[0u8; 16]; BATCH_SIZE];
-            copy[..chunk.len()].copy_from_slice(chunk);
-
-            let mut batch = to_batch(chunk);
-            self.decrypt_batch(&mut batch);
-            from_batch(chunk, &batch);
-
-            for (block, ct) in chunk.iter_mut().zip(&copy) {
-                for (b, p) in block.iter_mut().zip(prev) {
-                    *b ^= p;
-                }
-                prev = *ct;
+    fn encrypt_lanes<const N: usize>(&self, blocks: &mut [[u8; 16]]) {
+        let mut w = load::<N>(blocks);
+        let key = &self.keys[0];
+        for l in 0..N {
+            let planes = add_round_key(transpose(lane(&w, l)), key);
+            set_lane(&mut w, l, planes);
+        }
+        for round in 1..self.rounds {
+            let key = &self.keys[round];
+            for l in 0..N {
+                let planes = mix_columns(shift_rows(sub_bytes(lane(&w, l))));
+                set_lane(&mut w, l, add_round_key(planes, key));
             }
         }
+        let key = &self.keys[self.rounds];
+        for l in 0..N {
+            let planes = shift_rows(sub_bytes(lane(&w, l)));
+            set_lane(&mut w, l, transpose(add_round_key(planes, key)));
+        }
+        store(blocks, &w);
+    }
+
+    /// As [`Self::encrypt_lanes`].
+    #[inline(never)]
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "1 <= round < rounds, so rounds - round is as well, and rounds <= 14 < 15 = keys.len()"
+    )]
+    fn decrypt_lanes<const N: usize>(&self, blocks: &mut [[u8; 16]]) {
+        let mut w = load::<N>(blocks);
+        let key = &self.keys[self.rounds];
+        for l in 0..N {
+            let planes = add_round_key(transpose(lane(&w, l)), key);
+            set_lane(&mut w, l, inv_sub_bytes(inv_shift_rows(planes)));
+        }
+        for round in 1..self.rounds {
+            let key = &self.keys[self.rounds - round];
+            for l in 0..N {
+                let planes = inv_mix_columns(add_round_key(lane(&w, l), key));
+                set_lane(&mut w, l, inv_sub_bytes(inv_shift_rows(planes)));
+            }
+        }
+        let key = &self.keys[0];
+        for l in 0..N {
+            let planes = add_round_key(lane(&w, l), key);
+            set_lane(&mut w, l, transpose(planes));
+        }
+        store(blocks, &w);
+    }
+
+    /// XORs the keystream of up to `BATCH` counter blocks from `ivec` with
+    /// `ctr` as its counter into `blocks`.
+    #[inline(always)]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "ctr32 passes blocks.len() <= BATCH = stream.len()"
+    )]
+    fn ctr32_batch(&self, ivec: &[u8; 16], ctr: u32, blocks: &mut [[u8; 16]]) {
+        let mut stream = [*ivec; BATCH];
+        for i in 0..blocks.len() {
+            let [c0, c1, c2, c3] = ctr.wrapping_add(i as u32).to_be_bytes();
+            stream[i][12] = c0;
+            stream[i][13] = c1;
+            stream[i][14] = c2;
+            stream[i][15] = c3;
+        }
+        self.encrypt_batch(&mut stream[..blocks.len()]);
+        for i in 0..blocks.len() {
+            xor_block(&mut blocks[i], &stream[i]);
+        }
+    }
+
+    /// Decrypts up to `BATCH` blocks chained from `prev`, and returns the
+    /// last ciphertext block, which the next batch chains from.
+    #[inline(always)]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "cbc_decrypt passes blocks.len() <= BATCH = copy.len()"
+    )]
+    fn cbc_decrypt_batch(&self, mut prev: [u8; 16], blocks: &mut [[u8; 16]]) -> [u8; 16] {
+        // Each block chains from the ciphertext before it, which decrypting
+        // in place overwrites.
+        let mut copy = [[0; 16]; BATCH];
+        copy[..blocks.len()].copy_from_slice(blocks);
+        self.decrypt_batch(blocks);
+        for i in 0..blocks.len() {
+            xor_block(&mut blocks[i], &prev);
+            prev = copy[i];
+        }
+        prev
     }
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    // vpaes is the arm above this one on x86_64, so the two must agree for
-    // every key size: on single blocks, and on CTR runs around the batch
-    // size and across the counter's 32-bit wrap.
-    #[cfg(rind_backend = "x86_64")]
-    #[test]
-    fn matches_vpaes() {
-        use crate::low::x86_64::cpu::HaveSsse3;
-        use crate::low::x86_64::vpaes_x86_64::VpaesKey;
-
-        let Some(token) = HaveSsse3::check() else {
-            return;
-        };
-        let bytes = |n: usize, seed: u32| -> Vec<u8> {
-            (0..n as u32)
-                .map(|i| (i.wrapping_add(seed).wrapping_mul(0x9e3779b9) >> 24) as u8)
-                .collect()
-        };
-        for (key_len, seed) in [16, 24, 32].into_iter().zip(1..) {
-            let key = bytes(key_len, seed);
-            let nohw = NohwKey::new(&key);
-            let vpaes = VpaesKey::new(&key, token);
-
-            let block: [u8; 16] = bytes(16, seed).try_into().unwrap();
-            assert_eq!(
-                nohw.encrypt_block(&block),
-                vpaes.encrypt_block(&block),
-                "{key_len}-byte key, one block"
-            );
-
-            for counter in [0, u32::MAX - 3] {
-                let mut ivec: [u8; 16] = bytes(16, counter).try_into().unwrap();
-                ivec[12..].copy_from_slice(&counter.to_be_bytes());
-                for blocks in [0, 1, 7, 8, 9, 17] {
-                    let input: Vec<[u8; 16]> = bytes(16 * blocks, seed).as_chunks().0.to_vec();
-                    let mut want = input.clone();
-                    vpaes.ctr32(&ivec, &mut want);
-                    let mut got = input;
-                    nohw.ctr32(&ivec, &mut got);
-                    assert_eq!(
-                        got, want,
-                        "{key_len}-byte key, counter {counter}, {blocks} blocks"
-                    );
-                }
-            }
-        }
-    }
-
-    // FIPS-197 Appendix C.1 to C.3, which hold the circuit to AES itself
-    // rather than to another implementation, and decryption inverts them.
-    #[test]
-    fn fips197() {
-        let plaintext = 0x00112233_44556677_8899aabb_ccddeeffu128.to_be_bytes();
-        for (key, ciphertext) in [
-            (
-                &(0..16).collect::<Vec<u8>>(),
-                0x69c4e0d8_6a7b0430_d8cdb780_70b4c55au128,
-            ),
-            (
-                &(0..24).collect::<Vec<u8>>(),
-                0xdda97ca4_864cdfe0_6eaf70a0_ec0d7191u128,
-            ),
-            (
-                &(0..32).collect::<Vec<u8>>(),
-                0x8ea2b7ca_516745bf_eafc4990_4b496089u128,
-            ),
-        ] {
-            let schedule = NohwKey::new(key).schedule();
-            assert_eq!(schedule.key_len(), key.len());
-            let mut block = schedule.encrypt_block(&plaintext);
-            assert_eq!(block, ciphertext.to_be_bytes(), "{}-byte key", key.len());
-            schedule.decrypt_block(&mut block);
-            assert_eq!(block, plaintext, "{}-byte key", key.len());
-        }
-    }
-
-    // Counter mode and CBC against the single-block cipher, around the batch
-    // size, with partial final blocks, and across the counter's 32-bit wrap,
-    // which lands mid-batch and then wraps the batch counter too.
-    #[test]
-    fn modes_match_blocks() {
-        let bytes = |n: usize, seed: u32| -> Vec<u8> {
-            (0..n as u32)
-                .map(|i| (i.wrapping_add(seed).wrapping_mul(0x9e3779b9) >> 24) as u8)
-                .collect()
-        };
-        let add = |ivec: &[u8; 16], n: u32| {
-            let mut out = *ivec;
-            let ctr = u32::from_be_bytes(ivec[12..].try_into().unwrap()).wrapping_add(n);
-            out[12..].copy_from_slice(&ctr.to_be_bytes());
-            out
-        };
-        for (key_len, seed) in [16, 24, 32].into_iter().zip(1..) {
-            let schedule = NohwKey::new(&bytes(key_len, seed)).schedule();
-            let iv: [u8; 16] = bytes(16, seed + 7).try_into().unwrap();
-            for counter in [0, u32::MAX - 3] {
-                let mut ivec = iv;
-                ivec[12..].copy_from_slice(&counter.to_be_bytes());
-                for len in [
-                    0,
-                    1,
-                    15,
-                    16,
-                    17,
-                    16 * BATCH_SIZE - 1,
-                    16 * BATCH_SIZE + 1,
-                    300,
-                ] {
-                    let input = bytes(len, seed);
-                    let mut want = input.clone();
-                    for (i, chunk) in (0..).zip(want.chunks_mut(16)) {
-                        let ks = schedule.encrypt_block(&add(&ivec, i));
-                        chunk.iter_mut().zip(ks).for_each(|(b, k)| *b ^= k);
-                    }
-                    let mut got = input;
-                    schedule.ctr32(&ivec, &mut got);
-                    assert_eq!(
-                        got, want,
-                        "{key_len}-byte key, counter {counter}, {len} bytes"
-                    );
-                }
-            }
-
-            for blocks in [0, 1, BATCH_SIZE - 1, BATCH_SIZE, BATCH_SIZE + 1, 17] {
-                let pt: Vec<[u8; 16]> = bytes(16 * blocks, seed).as_chunks().0.to_vec();
-                let mut ct = pt.clone();
-                schedule.cbc_encrypt_blocks(&iv, &mut ct);
-                let mut prev = iv;
-                for (c, p) in ct.iter().zip(&pt) {
-                    let mut x = *p;
-                    x.iter_mut().zip(prev).for_each(|(b, v)| *b ^= v);
-                    assert_eq!(*c, schedule.encrypt_block(&x), "{key_len}-byte key");
-                    prev = *c;
-                }
-                schedule.cbc_decrypt_blocks(&iv, &mut ct);
-                assert_eq!(ct, pt, "{key_len}-byte key, {blocks} blocks");
-            }
-        }
-    }
-}
+#[path = "aes_nohw/test.rs"]
+mod test;

@@ -4,7 +4,6 @@ public import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.CT
 public import VerifiedGarbage.Proof.AesGcm.AArch64.Stitch.Pre
 import VerifiedGarbage.Proof.Gcm.AArch64.Stitch.Ok
 import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Seal
-import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Entry
 import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Pad
 import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Run
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Run
@@ -14,7 +13,6 @@ import VerifiedGarbage.Proof.AesGcm.AArch64.Rel
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Stitch.Pre
 meta import VerifiedGarbage.Proof.Gcm.AArch64.Stitch.Ok
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Seal
-meta import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Entry
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.Pad
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.PieceCT
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.Rel

@@ -2,18 +2,22 @@ name: regenerate
 
 # Re-runs every importer and generator at the upstream revision it pins and
 # fails on any difference from the committed code, or on an unlisted change in
-# rind's fork of s2n-bignum. Nightly, and on dispatch; a generator, pin, or
-# fork change gates no merge on it.
+# rind's fork of s2n-bignum. Nightly, called by nightly.yml, and on dispatch; a
+# generator, pin, or fork change gates no merge on it.
 on:
-  schedule:
-    - cron: "0 18 * * *"
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to test; empty tests the run's own.
+        type: string
+        default: ""
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: regenerate-${{ github.ref }}
+  group: regenerate-${{ github.workflow }}-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -23,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - uses: ./.github/actions/nix

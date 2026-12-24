@@ -577,7 +577,8 @@ pub(crate) fn mu_internal(tr: &[u8; TR_LEN], message: &[u8]) -> [u8; MU_LEN] {
 
 /// A public key's hash `tr`, and its expansion, `A`, then `t1 * 2^d`, in
 /// the NTT domain, which its second verification keeps for later ones, so a
-/// key used once never holds it. The key's encoding is its owner's, passed
+/// key used once never holds it; a target without compare-and-swap keeps
+/// none. The key's encoding is its owner's, passed
 /// to each verification.
 #[doc(hidden)]
 pub struct VerifyingKey {
@@ -2011,6 +2012,7 @@ mod tests {
             // keeps its own, both failing; the kept one then verifies.
             assert_eq!(verify(b"", b"message"), Err(Error::BadSignature));
             assert_eq!(verify(b"context", b"massage"), Err(Error::BadSignature));
+            #[cfg(target_has_atomic = "32")]
             assert!(verifying.expanded.get_or_build(|| unreachable!()).is_some());
             verify(b"context", b"message").unwrap();
             assert_eq!(verify(b"context", b"massage"), Err(Error::BadSignature));

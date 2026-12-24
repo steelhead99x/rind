@@ -55,8 +55,10 @@ scalar line. SHA3 uses two vector lines with UMLAL and XAR.
 including the row and column loops, stack frame and saved registers.
 `Argon2Ct.lean` checks the branch and address trace for each program
 with public pointers and output mode. The byte checks cover both ELF
-and Mach-O. Dispatch crosses `aapcs64_call.argon2`. The AArch64 instruction
-model remains unaudited.
+and Mach-O. `Argon2Sail.lean` lifts both programs to Arm's Sail model from
+their loaded words, with the same result, frame and trace claims. Dispatch
+crosses `aapcs64_call.argon2`, which reads those Sail runs. The ArmPilot
+slice, the lift and the block specification remain unaudited.
 
 The AVX2 and NEON translations also extract each target's kernel
 constructor. `Rind/<Arch>/Argon2.lean` proves that every combination of
@@ -119,8 +121,10 @@ serialization. `Derive.lean` proves the geometry from the requested cost
 and relates derive and verify to `tag`, which uses H₀ with the requested
 memory cost, the rounded matrix, the final xor and H′. Both public routines
 use empty secret and associated data. The proofs include wrong lengths and
-refused allocations, with unchanged output on derive failure. Verify calls
-the wipe even when matrix allocation fails after reserving the key.
+refused allocations, with unchanged output on derive failure. Verify refuses
+a stored key shorter than 16 bytes before it reserves one, where derive takes
+RFC 9106's 4 bytes. It calls the wipe even when matrix allocation fails after
+reserving the key.
 `Backend.lean` specializes both contracts to `blockG`. The target proofs
 require a legal cost and room for twice the requested block count in
 the modeled `usize` range. The start and offset of a reference are

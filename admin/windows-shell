@@ -139,8 +139,8 @@ release() {
 # Git for Windows' bash, asked to write `charon`, writes over `charon.exe`.
 # `aeneas` runs `-sequential`: on Windows its default pool of OCaml domains
 # runs a translation hundreds of times slower than one domain does, for the
-# same output. The flag is the wrapper's, so `aeneas_cached`'s key, which
-# hashes the options `admin/prove` passes, stays the one Linux computes.
+# same output. `aeneas_cached` in `admin/prove` passes it itself, but
+# `dalek_translate` does not.
 wrap() {
     local dir=$1 bin=$2 charon
     shift 2

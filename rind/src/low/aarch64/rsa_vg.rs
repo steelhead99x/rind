@@ -7,9 +7,9 @@
 //! its words, for a modulus of `w >= 3` words, as `PosInt::pub_montifier`
 //! does in Rust.
 //!
-//! VG proves it correct in Lean, over its own model of the instructions,
-//! which `admin/prove vg` cosimulates, against its `Spec`'s
-//! `publicPrecomputeContract`.
+//! VG proves it correct in Lean against its `Spec`'s
+//! `publicPrecomputeContract`, and `proofs/Rind/Aarch64/VgCallSail.lean`
+//! carries the proof to Arm's Sail model of the instructions.
 
 use core::mem::MaybeUninit;
 

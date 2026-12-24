@@ -11,8 +11,8 @@ open Aeneas Aeneas.Std Result rind.vale rind.simd
 backends in `RunsAes` against FIPS 197. These theorems compose them through `mid::aes`,
 for AES-128, AES-192, and AES-256, and, for header protection, which RFC 9001
 defines for AES-128 and AES-256 alone, through `Rind.X86_64.QuicDispatch`'s
-model of `aead::quic`'s dispatch. `admin/prove` writes the aarch64 copy of
-this file, as it does `QuicDispatch`'s.
+model of `aead::quic`'s dispatch. `admin/prove` writes the aarch64, portable
+and MCU copies of this file, as it does `QuicDispatch`'s.
 -/
 
 namespace rind.x86_64

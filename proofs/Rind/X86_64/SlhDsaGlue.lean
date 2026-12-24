@@ -42,7 +42,7 @@ theorem keccak4x_kernel (h : RunsSha3) {P : Usize} : SlhDsaShake.Kernel (keccak4
     cases v with
     | some _ =>
       simp only
-      step with keccak4x.shake256_vl_spec full hP hlen _ rc_bv out as ⟨r, hr⟩
+      step with keccak4x.shake256_vl_spec full hP hlen out as ⟨r, hr⟩
       exact fun _ => hr
     | none =>
       simp only
@@ -57,7 +57,7 @@ theorem keccak8x_kernel (h : RunsSha3) {P : Usize} : SlhDsaShake.Kernel (keccak8
   cases v with
   | some _ =>
     simp only [low.x86_64.sha3_keccak8_f1600.sha3_keccak8x_shake256]
-    step with keccak8.shake256_spec full hP hlen _ rc_bv out as ⟨r, hr⟩
+    step with keccak8.shake256_spec full hP hlen out as ⟨r, hr⟩
     exact fun _ => hr
   | none => simp
 

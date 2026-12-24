@@ -17,7 +17,7 @@ namespace rind.x86_64.SlhDsaShake
 /-- A SHAKE256 kernel of `L` lanes of `P` parts: it hashes the lanes to 32
 bytes each and returns whether the CPU has it. -/
 abbrev KernelFn (L P : Usize) : Type :=
-  Std.Array (Std.Array (Slice U8) P) L → Std.Array U64 24#usize →
+  Std.Array (Std.Array (Slice U8) P) L →
     Std.Array (Std.Array U8 32#usize) L → Result (Bool × Std.Array (Std.Array U8 32#usize) L)
 
 theorem shake_rate : mid.sha3.SHAKE_256_R_BYTES ⦃ r => r = 136#usize ⦄ := by
@@ -433,7 +433,7 @@ SHAKE256 to 32 bytes. -/
 def Kernel {L P : Usize} (hash : KernelFn L P) : Prop :=
   ∀ (full : Std.Array (Std.Array (Slice U8) P) L) (out : Std.Array (Std.Array U8 32#usize) L),
     ArrayParts full → (arrayMsg full 0 P.val).length < 136 →
-    hash full mid.sha3.RC out ⦃ r => r.1 = true →
+    hash full out ⦃ r => r.1 = true →
       ∀ i < L.val, bv (r.2.val[i]!).val = shake256 (arrayMsg full i P.val) 32 ⦄
 
 theorem shake256_take (M : List Byte) (k n : Nat) (h : k ≤ n) :

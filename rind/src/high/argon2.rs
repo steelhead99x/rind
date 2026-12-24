@@ -10,6 +10,21 @@ use crate::Error;
 use crate::low::{Entry, ct, ct_equal, zeroable, zeroise, zeroise_value};
 use crate::mid::argon2::{Cost, argon2id};
 
+// The shortest stored key `Secret::verify` takes: a shorter one is easier to
+// match by chance.
+const MIN_STORED_LEN: usize = 16;
+
+/// Memory, passes, and lanes to validate with [`Params::new`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Config {
+    /// Memory to use, in KiB.
+    pub memory_kib: u32,
+    /// Number of passes over the memory.
+    pub passes: u32,
+    /// Number of lanes into which the memory is divided.
+    pub lanes: u32,
+}
+
 /// How much memory and time Argon2id spends: RFC 9106's `m`, `t`, and `p`.
 ///
 /// Derive and verify take these from the caller, never from the value they
@@ -38,12 +53,32 @@ impl Params {
         lanes: 4,
     };
 
-    /// Takes `memory_kib` KiB of memory, `passes` passes over it, and `lanes` lanes.
+    /// Validates `config`: `memory_kib` KiB of memory, `passes` passes over
+    /// it, and `lanes` lanes.
     ///
     /// Fails with [`Error::Unsupported`] below RFC 9106's minimums: one pass,
     /// one lane, and 8 KiB per lane, or with 2^24 lanes or more. The memory
     /// is used in whole multiples of 4 KiB per lane, rounding down.
-    pub const fn new(memory_kib: u32, passes: u32, lanes: u32) -> Result<Self, Error> {
+    ///
+    /// The named costs below reproduce [`Self::SECOND_RECOMMENDED`].
+    ///
+    /// ```
+    /// use rind::argon2::{Config, Params};
+    ///
+    /// let params = Params::new(Config {
+    ///     memory_kib: 64 * 1024,
+    ///     passes: 3,
+    ///     lanes: 4,
+    /// })
+    /// .unwrap();
+    /// assert_eq!(params, Params::SECOND_RECOMMENDED);
+    /// ```
+    pub const fn new(config: Config) -> Result<Self, Error> {
+        let Config {
+            memory_kib,
+            passes,
+            lanes,
+        } = config;
         if passes == 0 || lanes == 0 || lanes >= 1 << 24 || (memory_kib as u64) < 8 * lanes as u64 {
             return Err(Error::Unsupported);
         }
@@ -96,7 +131,8 @@ impl Secret {
     /// RFC 9106 allows, `salt` is shorter than 8 bytes, or `out`, the
     /// password, or `salt` is 2^32 bytes or longer, and with
     /// [`Error::OutOfMemory`] if the memory `params` asks for cannot be
-    /// allocated. `out` is unchanged on failure.
+    /// allocated. `out` is unchanged on failure. Use at least 16 bytes for
+    /// stored password hashes checked by [`Secret::verify`].
     pub fn derive(&self, params: Params, salt: &[u8], out: &mut [u8]) -> Result<(), Error> {
         let _entry = Entry::new_secret();
         self.check_lengths(salt, out.len())?;
@@ -108,8 +144,10 @@ impl Secret {
     /// [`Secret::derive`] makes for `params` and `salt`.
     ///
     /// The key derived is as long as `previously_derived`. Fails with
+    /// [`Error::WrongLength`] if that is shorter than 16 bytes, with
     /// [`Error::BadSignature`] if the keys differ, and otherwise as
-    /// [`Secret::derive`] does.
+    /// [`Secret::derive`] does. A shorter stored value is refused because it
+    /// is easier to match.
     pub fn verify(
         &self,
         params: Params,
@@ -117,6 +155,9 @@ impl Secret {
         previously_derived: &[u8],
     ) -> Result<(), Error> {
         let _entry = Entry::new_secret();
+        if previously_derived.len() < MIN_STORED_LEN {
+            return Err(Error::WrongLength);
+        }
         self.check_lengths(salt, previously_derived.len())?;
         // On the heap, since the key may be far larger than a thread's stack.
         let mut key = Vec::new();
@@ -165,39 +206,4 @@ zeroable!(unsafe impl Zeroable for Secret);
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn params() {
-        assert_eq!(
-            Params::new(8, 1, 1),
-            Ok(Params {
-                memory_kib: 8,
-                passes: 1,
-                lanes: 1
-            })
-        );
-        assert_eq!(Params::new(7, 1, 1), Err(Error::Unsupported));
-        assert_eq!(Params::new(8, 0, 1), Err(Error::Unsupported));
-        assert_eq!(Params::new(8, 1, 0), Err(Error::Unsupported));
-        assert_eq!(Params::new(8 * 3, 1, 3).map(|p| p.lanes), Ok(3));
-        assert_eq!(Params::new(8 * 3 - 1, 1, 3), Err(Error::Unsupported));
-        assert_eq!(
-            Params::new(u32::MAX, 1, (1 << 24) - 1).map(|p| p.lanes),
-            Ok((1 << 24) - 1)
-        );
-        assert_eq!(Params::new(u32::MAX, 1, 1 << 24), Err(Error::Unsupported));
-        for recommended in [Params::FIRST_RECOMMENDED, Params::SECOND_RECOMMENDED] {
-            let Params {
-                memory_kib,
-                passes,
-                lanes,
-            } = recommended;
-            assert_eq!(Params::new(memory_kib, passes, lanes), Ok(recommended));
-        }
-    }
-}
-
-#[cfg(all(test, target_pointer_width = "64"))]
 mod test;

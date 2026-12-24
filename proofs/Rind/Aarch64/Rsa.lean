@@ -34,6 +34,39 @@ theorem pss_sha256_verify (h : Runs) (hb : Sha256Blocks) (pk : high.signature.rs
       else (r = .Ok () ↔ RsassaPss N E sha256.hash 32 (bv message.val) (bv signature.val) (some 32)) ⦄ :=
   rsa_pss_sha256_verify_spec h hb pk N E hk (mont_products _) message signature hm
 
+/-! ## RSA-2048 signing -/
+
+/-- A 2048-bit modulus whose factors have at most 1024 bits has factors of
+16 words, a width the private operation is proven at. -/
+private theorem rsa2048_factor_words {kp : high.signature.rsa.KeyPair} {N E D P Q DP DQ QINV : Nat}
+    (hkp : RsaKeyPairOf kp N E D P Q DP DQ QINV) (hN : N.size = 2048) (hP : P.size ≤ 1024) (hQ : Q.size ≤ 1024) :
+    kp.key.p.used.val = 16 ∨ kp.key.p.used.val = 32 := by
+  have hw := (rsa2048_widths N P Q hkp.crt.1 hN hP hQ).2
+  obtain ⟨-, -, -, -, -, -, -, -, -, hpw, -⟩ := hkp
+  exact .inl (hpw.trans hw)
+
+/-- RSA-2048 signing with `sign::PKCS1_SHA256`. -/
+theorem rsa2048_pkcs1_sha256_sign_spec (h : Runs) (hb : Sha256Blocks)
+    (kp : high.signature.rsa.KeyPair) (N E D P Q DP DQ QINV : Nat)
+    (hkp : RsaKeyPairOf kp N E D P Q DP DQ QINV)
+    (hPp : P.Prime) (hQp : Q.Prime) (hN : N.size = 2048) (hP : P.size ≤ 1024) (hQ : Q.size ≤ 1024)
+    (message : Slice U8) (hm : message.length ≤ maxInput) :
+    high.signature.rsa.KeyPair.sign kp high.signature.rsa.sign.PKCS1_SHA256 message ⦃ r =>
+      Pkcs1SignedValid .sha256 N D message r ⦄ :=
+  rsa_pkcs1_sha256_sign_spec h hb kp N E D P Q DP DQ QINV hkp hPp hQp
+    (rsa2048_factor_words hkp hN hP hQ) message hm
+
+/-- RSA-2048 signing with `sign::PSS_SHA256`. -/
+theorem rsa2048_pss_sha256_sign_spec (h : Runs) (hb : Sha256Blocks) (hfill : getrandom.Returns 32#usize)
+    (kp : high.signature.rsa.KeyPair) (N E D P Q DP DQ QINV : Nat)
+    (hkp : RsaKeyPairOf kp N E D P Q DP DQ QINV)
+    (hPp : P.Prime) (hQp : Q.Prime) (hN : N.size = 2048) (hP : P.size ≤ 1024) (hQ : Q.size ≤ 1024)
+    (message : Slice U8) (hm : message.length ≤ maxInput) :
+    high.signature.rsa.KeyPair.sign kp high.signature.rsa.sign.PSS_SHA256 message ⦃ r =>
+      PssSignedValid .sha256 N E D message r ⦄ :=
+  rsa_pss_sha256_sign_spec h hb hfill kp N E D P Q DP DQ QINV hkp hPp hQp
+    (rsa2048_factor_words hkp hN hP hQ) message hm
+
 /-! ## RSA key loading and verification never panic -/
 
 theorem rsa_signature_from_pkcs1_panic_free (h : Runs) (hheld : RsaLoadChecks)
@@ -118,7 +151,7 @@ theorem rsa_pkcs1_sha256_sign_panic_free (h : Runs) (hb : Sha256Blocks)
     (hcrt : kp.key.p.used.val = 16 ∨ kp.key.p.used.val = 32)
     (message : Slice U8) (hm : message.length ≤ maxInput) :
     PanicFree (high.signature.rsa.KeyPair.sign kp high.signature.rsa.sign.PKCS1_SHA256 message) :=
-  .of_spec (rsa_pkcs1_sha256_sign_spec h hb kp N E D P Q DP DQ QINV hkp hcrt message hm)
+  .of_spec (rsa_pkcs1_sign_spec h .sha256 (RsaHash.pkcs1Spec256 hb) kp N E D P Q DP DQ QINV hkp hcrt message hm)
 
 theorem rsa_pkcs1_sha384_sign_panic_free (h : Runs) (hb : RunsSha512)
     (kp : high.signature.rsa.KeyPair) (N E D P Q DP DQ QINV : Nat)
@@ -126,7 +159,7 @@ theorem rsa_pkcs1_sha384_sign_panic_free (h : Runs) (hb : RunsSha512)
     (hcrt : kp.key.p.used.val = 16 ∨ kp.key.p.used.val = 32)
     (message : Slice U8) (hm : message.length ≤ maxInput) :
     PanicFree (high.signature.rsa.KeyPair.sign kp high.signature.rsa.sign.PKCS1_SHA384 message) :=
-  .of_spec (rsa_pkcs1_sha384_sign_spec h hb kp N E D P Q DP DQ QINV hkp hcrt message hm)
+  .of_spec (rsa_pkcs1_sign_spec h .sha384 (RsaHash.pkcs1Spec384 hb) kp N E D P Q DP DQ QINV hkp hcrt message hm)
 
 theorem rsa_pkcs1_sha512_sign_panic_free (h : Runs) (hb : RunsSha512)
     (kp : high.signature.rsa.KeyPair) (N E D P Q DP DQ QINV : Nat)
@@ -134,7 +167,7 @@ theorem rsa_pkcs1_sha512_sign_panic_free (h : Runs) (hb : RunsSha512)
     (hcrt : kp.key.p.used.val = 16 ∨ kp.key.p.used.val = 32)
     (message : Slice U8) (hm : message.length ≤ maxInput) :
     PanicFree (high.signature.rsa.KeyPair.sign kp high.signature.rsa.sign.PKCS1_SHA512 message) :=
-  .of_spec (rsa_pkcs1_sha512_sign_spec h hb kp N E D P Q DP DQ QINV hkp hcrt message hm)
+  .of_spec (rsa_pkcs1_sign_spec h .sha512 (RsaHash.pkcs1Spec512 hb) kp N E D P Q DP DQ QINV hkp hcrt message hm)
 
 theorem rsa_pss_sha256_sign_panic_free (h : Runs) (hb : Sha256Blocks) (hfill : getrandom.Returns 32#usize)
     (kp : high.signature.rsa.KeyPair) (N E D P Q DP DQ QINV : Nat)
@@ -142,7 +175,7 @@ theorem rsa_pss_sha256_sign_panic_free (h : Runs) (hb : Sha256Blocks) (hfill : g
     (hcrt : kp.key.p.used.val = 16 ∨ kp.key.p.used.val = 32)
     (message : Slice U8) (hm : message.length ≤ maxInput) :
     PanicFree (high.signature.rsa.KeyPair.sign kp high.signature.rsa.sign.PSS_SHA256 message) :=
-  .of_spec (rsa_pss_sha256_sign_spec h hb hfill kp N E D P Q DP DQ QINV hkp hcrt message hm)
+  .of_spec (rsa_pss_sign_spec h .sha256 (RsaHash.pssSpec256 hb) hfill kp N E D P Q DP DQ QINV hkp hcrt message hm)
 
 theorem rsa_pss_sha384_sign_panic_free (h : Runs) (hb : RunsSha512) (hfill : getrandom.Returns 48#usize)
     (kp : high.signature.rsa.KeyPair) (N E D P Q DP DQ QINV : Nat)
@@ -150,7 +183,7 @@ theorem rsa_pss_sha384_sign_panic_free (h : Runs) (hb : RunsSha512) (hfill : get
     (hcrt : kp.key.p.used.val = 16 ∨ kp.key.p.used.val = 32)
     (message : Slice U8) (hm : message.length ≤ maxInput) :
     PanicFree (high.signature.rsa.KeyPair.sign kp high.signature.rsa.sign.PSS_SHA384 message) :=
-  .of_spec (rsa_pss_sha384_sign_spec h hb hfill kp N E D P Q DP DQ QINV hkp hcrt message hm)
+  .of_spec (rsa_pss_sign_spec h .sha384 (RsaHash.pssSpec384 hb) hfill kp N E D P Q DP DQ QINV hkp hcrt message hm)
 
 theorem rsa_pss_sha512_sign_panic_free (h : Runs) (hb : RunsSha512) (hfill : getrandom.Returns 64#usize)
     (kp : high.signature.rsa.KeyPair) (N E D P Q DP DQ QINV : Nat)
@@ -158,6 +191,6 @@ theorem rsa_pss_sha512_sign_panic_free (h : Runs) (hb : RunsSha512) (hfill : get
     (hcrt : kp.key.p.used.val = 16 ∨ kp.key.p.used.val = 32)
     (message : Slice U8) (hm : message.length ≤ maxInput) :
     PanicFree (high.signature.rsa.KeyPair.sign kp high.signature.rsa.sign.PSS_SHA512 message) :=
-  .of_spec (rsa_pss_sha512_sign_spec h hb hfill kp N E D P Q DP DQ QINV hkp hcrt message hm)
+  .of_spec (rsa_pss_sign_spec h .sha512 (RsaHash.pssSpec512 hb) hfill kp N E D P Q DP DQ QINV hkp hcrt message hm)
 
 end rind.aarch64

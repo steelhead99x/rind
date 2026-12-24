@@ -1,6 +1,6 @@
 module
 public import VerifiedGarbage.Proof.EcKey.AArch64.Contract
-public import VerifiedGarbage.Proof.Ecdsa.AArch64.Contract
+public import VerifiedGarbage.Spec.Ecdsa.P256
 public import VerifiedGarbage.Proof.Ecdsa.AArch64.Main
 
 import VerifiedGarbage.Proof.Ecdsa.AArch64.BoothTiming
@@ -9,25 +9,10 @@ import VerifiedGarbage.Proof.Ecdsa.AArch64.Verified
 import VerifiedGarbage.Proof.EcKey.AArch64.Verified
 import VerifiedGarbage.Proof.Ecdsa.AArch64.BoothLit
 public import VerifiedGarbage.Impl.P256.Booth
-public import VerifiedGarbage.Proof.Ecdsa.Contract
-import VerifiedGarbage.Proof.EcKey.AArch64.Lit
 import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.Snapshot
 import VerifiedGarbage.Proof.Ecdsa.AArch64.AbiOnce
 
 @[expose] public section
-
-namespace VG.Proof.Ecdsa.AArch64
-open VG VG.AArch64 VG.Impl.Ecdsa.AArch64
-theorem booth_sign_a64 (hL : Weierstrass.Law Spec.P256.curve) (hI : Weierstrass.AArch64.InvSounds)
-    (hcomb : CombCorrect p256 Impl.P256.Booth.comb) (s : State)
-    (hs : signAArch64.pre s) :
-    ∃ t s', Exec isa Impl.P256.Booth.sign s t s' ∧ abiPreserved s s' ∧ signAArch64.post s s' := by
-  obtain ⟨t, s', he, hsv, hpost⟩ := signWith_ok (p256_ok hI) hL Impl.P256.Booth.comb hcomb (pre_of hs)
-  -- Named `sign`, so that `lit_decide` reads its literal.
-  have he : Exec isa Impl.P256.Booth.sign s t s' := he
-  exact ⟨t, s', he, abiPreserved_ofK he (by lit_decide) hsv, hpost⟩
-
-end VG.Proof.Ecdsa.AArch64
 
 namespace VG.Proof.EcKey.AArch64
 open VG VG.AArch64 VG.Impl.Ecdsa.AArch64

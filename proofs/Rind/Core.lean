@@ -10,7 +10,7 @@ Models of the standard-library items rind's translation and theorems use that
 Aeneas's library lacks, each following the Rust standard library, and opaque
 declarations for the random source and assertion formatting, both outside
 the functional spec.
-`Rind.X86_64.Simd` and `Rind.Aarch64.Neon` model intrinsics.
+`Rind.X86_64.Simd` models intrinsics.
 -/
 
 /-- `Option::and_then`. -/
@@ -26,6 +26,12 @@ def core.option.Option.ok_or_else {T E F : Type _}
   | none, f => do
     let e ← inst.call_once f ()
     ok (.Err e)
+
+/-- `Option::unwrap_or_else`. -/
+def core.option.Option.unwrap_or_else {T F : Type _}
+    (inst : core.ops.function.FnOnce F Unit T) : Option T → F → Result T
+  | some x, _ => ok x
+  | none, f => inst.call_once f ()
 
 /-- `Result::ok`. -/
 def core.result.Result.ok {T E : Type _} :

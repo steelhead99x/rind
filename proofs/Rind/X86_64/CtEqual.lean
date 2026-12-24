@@ -1,7 +1,9 @@
 module
 public import Rind.X86_64.Funs
+public import Rind.Slice
 import Rind.Ed25519
-import Rind.X86_64.Generated.CompareFixed
+import Rind.CallDescProof
+import Rind.X86_64.Abi
 import Rind.X86_64.Generated.CompareBytes
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
@@ -9,31 +11,50 @@ open Aeneas Aeneas.Std Result rind.spec
 /-!
 # The constant-time compares on x86_64
 
-The generated contracts bind `ct_compare_16` and `ct_compare_bytes` to rind's
-Lean proofs of their inline assembly. The byte loop's trace depends only on
-the public addresses and length, and every load stays within its prefix. `admin/prove`
-copies the proofs from `bv_flag` onward for AArch64, which has its own bindings.
+The calling rule binds `ct_compare_16`, and a generated contract
+`ct_compare_bytes`, to rind's Lean proofs of their inline assembly. The byte
+loop's trace depends only on the public addresses and length, and every load
+stays within its prefix. `admin/prove` copies the proofs from `bv_flag` onward
+for AArch64, which has its own bindings.
 Armv7 proves the same results over its own generated contracts.
 -/
 
 namespace rind.x86_64
 
-/-- The four words that the comparison reads encode the two blocks. -/
+/-- The halves of two blocks, read as Rust's `u128`s, agree when their bytes do. -/
+private theorem halves {xs ys : List (BitVec 8)} (hx : xs.length = 16) (hy : ys.length = 16) :
+    ((BitVec.fromLEBytes xs).setWidth 64 = (BitVec.fromLEBytes ys).setWidth 64 ∧
+      (BitVec.fromLEBytes xs >>> 64).setWidth 64 = (BitVec.fromLEBytes ys >>> 64).setWidth 64) ↔ xs = ys := by
+  refine ⟨fun ⟨lo, hi⟩ => List.ext_getElem (hx.trans hy.symm) fun i h1 h2 => BitVec.eq_of_getElem_eq fun j hj => ?_,
+    fun h => h ▸ ⟨rfl, rfl⟩⟩
+  have byte {zs : List (BitVec 8)} (h : i < zs.length) : zs[i][j] = (BitVec.fromLEBytes zs).getLsbD (8 * i + j) := by
+    rw [BitVec.getLsbD_eq_getElem (by omega), BitVec.fromLEBytes_getElem]
+    simp [show (8 * i + j) / 8 = i by omega, Nat.mod_eq_of_lt hj, BitVec.getElem_eq_testBit_toNat]
+  rw [byte h1, byte h2]
+  by_cases h : i < 8
+  · simpa [show 8 * i + j < 64 by omega] using congrArg (·.getLsbD (8 * i + j)) lo
+  · simpa [show 8 * i + j - 64 < 64 by omega, show 64 + (8 * i + j - 64) = 8 * i + j by omega]
+      using congrArg (·.getLsbD (8 * i + j - 64)) hi
+
+/-- The result is zero exactly when the two blocks' halves agree. -/
 @[step]
 theorem ct_compare_16_spec (a b : Std.Array U8 16#usize) :
     low.x86_64.cpu.ct_compare_16 a b ⦃ r => (r.val = 0 ↔ a.val = b.val) ⦄ := by
-  apply WP.spec_mono (ct_compare_16_generated a b)
-  intro r hr
-  rw [hr]
-  constructor
-  · intro ⟨hlo, hhi⟩
-    have hlo' := leNat_inj _ _ (by simp) hlo
-    have hhi' := leNat_inj _ _ (by simp) hhi
-    calc a.val = a.val.take 8 ++ a.val.drop 8 := (List.take_append_drop _ _).symm
-      _ = b.val.take 8 ++ b.val.drop 8 := by rw [hlo', hhi']
-      _ = b.val := List.take_append_drop _ _
-  · intro h
-    simp [h]
+  refine sysv_x86_64_call.compare (.compare16 a b) _ fun s ⟨⟨regs, _, _⟩, _, _, _⟩ => ?_
+  simp only [List.forall_mem_cons, abi.Arg.At] at regs
+  obtain ⟨a₀, a₁, b₀, b₁, -⟩ := regs
+  obtain ⟨t, u, run, p⟩ := compare.ct_compare_16_correct.1 s ⟨⟩
+  have rest := p.frame.others
+  simp only [asm.others, Prod.mk.injEq] at rest
+  obtain ⟨y, z, yh, zh, mx, -⟩ := rest
+  refine ⟨t, u, run, ⟨p.frame.gpr, fun _ => by rw [p.frame.xmm, y, z], fun _ => by rw [yh, zh], fun _ => p.frame.k, mx,
+    fun x _ => congrFun p.frame.mem x⟩, fun r out => ?_⟩
+  rw [show r.val = 0 ↔ _ from out.trans (compare.nat_zero _).symm, p.equal, ← BitVec.toNat_eq, ← BitVec.toNat_eq,
+    a₀, a₁, b₀, b₁, halves (by simp) (by simp)]
+  have view (x : Std.Array U8 16#usize) : abi.bytes x = abi.le (w := 8 * 1) (x.val.map (·.bv)) := abi.flatMap_le UScalar.bv x.val
+  rw [view, view]
+  exact ⟨fun h => List.map_injective_iff.mpr (fun x y h => (UScalar.eq_equiv_bv_eq x y).mpr h)
+    (abi.le_inj (k := 1) (by decide) h), fun h => by rw [h]⟩
 
 /-- Bit-vector equality of the two prefixes is equality of the Rust bytes. -/
 @[step]
@@ -120,8 +141,8 @@ theorem ct_equal_word_spec (h : low.entry.Entry.assert_held = ok ()) (x y : Slic
       intro r hr
       rw [hr, ← hl, Nat.min_self, List.take_of_length_le (by simp [Slice.length]),
         List.take_of_length_le (by simp [Slice.length, hl])]
-    step with core.array.TryFromArrayCopySlice.try_from.step 16#usize core.marker.CopyU8 x as ⟨r⟩
-    step with core.array.TryFromArrayCopySlice.try_from.step 16#usize core.marker.CopyU8 y as ⟨r1⟩
+    step with rind.spec.try_from_shared_spec 16#usize x as ⟨r⟩
+    step with rind.spec.try_from_shared_spec 16#usize y as ⟨r1⟩
     split
     · rename_i a1 ha1
       split

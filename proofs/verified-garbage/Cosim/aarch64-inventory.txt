@@ -178,7 +178,7 @@ rind VG.AArch64.Instr.subImm sail
 rind VG.AArch64.Instr.subs sail
 rind VG.AArch64.Instr.umov sail
 rind VG.AArch64.Instr.umulh sail
-rind VG.AArch64.Instr.umull
+rind VG.AArch64.Instr.umull sail
 rind VG.AArch64.VOp.add sail
 rind VG.AArch64.VOp.aesd sail
 rind VG.AArch64.VOp.aese sail
@@ -209,8 +209,8 @@ rind VG.AArch64.VOp.sha256su1 sail
 rind VG.AArch64.VOp.shift sail
 rind VG.AArch64.VOp.sub sail
 rind VG.AArch64.VOp.tbl sail
-rind VG.AArch64.VOp.umlal
-rind VG.AArch64.VOp.umull
+rind VG.AArch64.VOp.umlal sail
+rind VG.AArch64.VOp.umull sail
 rind VG.AArch64.VOp.xar sail
 rind layout.adr sail
 rind layout.call sail

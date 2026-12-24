@@ -2,8 +2,6 @@ module
 
 public import VerifiedGarbage.Proof.AesGcm.X86_64.BlocksVerified
 public import VerifiedGarbage.Spec.Gcm.Precomputed
-public import VerifiedGarbage.Proof.Gcm.Contract
-public import VerifiedGarbage.Proof.Gcm.OutOfPlaceContract
 
 /-!
 # AES-GCM on whole blocks, x86-64: the `_precomputed` functions

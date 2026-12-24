@@ -49,14 +49,14 @@ theorem chacha20_poly1305_open_neon_spec (h : low.aarch64.cpu.HaveSve2.check = o
   chacha20_poly1305_open_neon_spec_of_runs aeadRuns h key nonce aad inout tag hv had hl
 
 theorem seals {s : Option low.aarch64.cpu.HaveSve2} (h : RunsChaCha20Poly1305 s) (len : Nat)
-    (aad : Slice U8) (ha : aad.length < 2 ^ 63) :
+    (aad : Slice U8) :
     Seals aad len :=
-  seals_of_runs aeadRuns h len aad ha
+  seals_of_runs aeadRuns h len aad
 
 theorem opens {s : Option low.aarch64.cpu.HaveSve2} (h : RunsChaCha20Poly1305 s) (len : Nat)
-    (aad : Slice U8) (ha : aad.length < 2 ^ 63) :
+    (aad : Slice U8) :
     Opens aad len :=
-  opens_of_runs aeadRuns h len aad ha
+  opens_of_runs aeadRuns h len aad
 
 namespace witness
 open rind.aarch64.symmetric
@@ -66,12 +66,12 @@ abbrev OpenFacts := SealFacts
 
 theorem sealsZero (h : SealFacts) : Seals (Array.repeat 0#usize 0#u8).to_slice 0 := by
   obtain ⟨he, t, ht⟩ := h
-  exact ⟨he, fun key nonce inout hl hm =>
+  exact ⟨he, fun _ key nonce inout hl hm =>
     chacha20_poly1305_seal_sve2_spec t ht key nonce (Array.repeat 0#usize 0#u8).to_slice inout (by decide) (hl ▸ hm)⟩
 
 theorem opensZero (h : OpenFacts) : Opens (Array.repeat 0#usize 0#u8).to_slice 0 := by
   obtain ⟨he, t, ht⟩ := h
-  exact ⟨he, fun key nonce inout tag hl hm =>
+  exact ⟨he, fun _ key nonce inout tag hl hm =>
     WP.spec_mono (chacha20_poly1305_open_sve2_spec t ht key nonce (Array.repeat 0#usize 0#u8).to_slice inout tag (by decide) (hl ▸ hm))
       (opens_of_vg key nonce (Array.repeat 0#usize 0#u8).to_slice inout tag _ rfl)⟩
 
@@ -101,11 +101,11 @@ theorem openNeon (h : NoSve2) : hypotheses_of% chacha20_poly1305_open_neon_spec 
 
 theorem sealsDispatch (he : Entry) (hh : Held) (hs : SomeSve2) : hypotheses_of% seals := by
   obtain ⟨t, ht⟩ := hs
-  exact ⟨some t, ⟨he, hh, ht⟩, 0, bytes 0#usize, by decide, trivial⟩
+  exact ⟨some t, ⟨he, hh, ht⟩, 0, bytes 0#usize, trivial⟩
 
 theorem opensDispatch (he : Entry) (hh : Held) (hs : SomeSve2) : hypotheses_of% opens := by
   obtain ⟨t, ht⟩ := hs
-  exact ⟨some t, ⟨he, hh, ht⟩, 0, bytes 0#usize, by decide, trivial⟩
+  exact ⟨some t, ⟨he, hh, ht⟩, 0, bytes 0#usize, trivial⟩
 
 theorem chachaSeal (h : SealFacts) : hypotheses_of% chacha20_poly1305_seal :=
   chachaSealOfEmpty (sealsZero h)

@@ -1,6 +1,5 @@
 module
 
-public import VerifiedGarbage.Proof.Ed25519.ScalarMul
 public import VerifiedGarbage.Spec.Ed25519
 
 /-!

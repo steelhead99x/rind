@@ -3,9 +3,10 @@
 //! Read one Rust module on stdin for the named target architecture. Keep calls in source order, including
 //! repeated operands. The generators check the surrounding statements against
 //! the control flow they model, so an extra statement cannot disappear.
-use proc_macro2::{Delimiter, TokenTree};
+use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 use quote::{ToTokens, quote};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::io;
 use syn::ext::IdentExt;
 use syn::parse::{Parse, ParseStream, Parser};
@@ -89,7 +90,7 @@ fn assembly(input: ParseStream) -> Result<Value> {
     let mut clobbers = vec![];
     let mut options = vec![];
     let mut templates = vec![];
-    let mut symbols = std::collections::BTreeMap::new();
+    let mut symbols = BTreeMap::new();
     while !input.is_empty() {
         if input.peek(LitStr) || input.peek2(Token![!]) {
             templates.push(spell(&input.parse::<Expr>()?));
@@ -211,6 +212,80 @@ fn function(
     })
 }
 
+fn substitute(tokens: TokenStream, names: &BTreeMap<String, TokenTree>) -> TokenStream {
+    let mut tokens = tokens.into_iter().peekable();
+    let mut out = vec![];
+    while let Some(mut token) = tokens.next() {
+        if let TokenTree::Group(g) = &token {
+            token = Group::new(g.delimiter(), substitute(g.stream(), names)).into();
+        } else if token.to_string() == "$"
+            && let Some(name) = tokens.peek()
+            && let Some(value) = names.get(&name.to_string())
+        {
+            tokens.next();
+            token = value.clone();
+        }
+        out.push(token);
+    }
+    out.into_iter().collect()
+}
+
+/// The items `call` writes, if its macro is this file's own, has one arm, and
+/// names only identifiers and literals. Any other `$` stays, and parses only
+/// among another macro's tokens, such as a naked function's template. A call
+/// this cannot expand writes nothing, so the generators miss its functions.
+fn written(items: &[Item], call: &syn::ItemMacro) -> Option<Vec<Item>> {
+    let mut rules = items.iter().filter_map(|item| match item {
+        Item::Macro(m) if m.ident.as_ref() == call.mac.path.get_ident() => Some(&m.mac.tokens),
+        _ => None,
+    });
+    let (rule, None) = (rules.next()?, rules.next()) else {
+        return None;
+    };
+    let rule: Vec<_> = rule.clone().into_iter().collect();
+    let [
+        TokenTree::Group(pattern),
+        _,
+        _,
+        TokenTree::Group(body),
+        end @ ..,
+    ] = &rule[..]
+    else {
+        return None;
+    };
+    if end.len() > 1 {
+        return None;
+    }
+    let mut names = BTreeMap::new();
+    let mut pattern = pattern.stream().into_iter();
+    let mut args = call.mac.tokens.clone().into_iter();
+    while let Some(part) = pattern.next() {
+        match (part, args.next()?) {
+            (TokenTree::Punct(p), arg) if p.as_char() == '$' => {
+                let (name, _colon, kind) = (pattern.next()?, pattern.next()?, pattern.next()?);
+                match (kind.to_string().as_str(), &arg) {
+                    ("ident", TokenTree::Ident(_)) | ("literal", TokenTree::Literal(_)) => {
+                        names.insert(name.to_string(), arg);
+                    }
+                    _ => return None,
+                }
+            }
+            (TokenTree::Punct(p), TokenTree::Punct(arg)) if p.as_char() == arg.as_char() => {}
+            // Whatever its pattern binds stays unnamed.
+            (TokenTree::Group(p), TokenTree::Group(arg)) if p.delimiter() == arg.delimiter() => {}
+            _ => return None,
+        }
+    }
+    if args.next().is_some() {
+        return None;
+    }
+    Some(
+        syn::parse2::<syn::File>(substitute(body.stream(), &names))
+            .ok()?
+            .items,
+    )
+}
+
 fn manifest(arch: &str, source: &str) -> Result<Value> {
     // These wrappers pass one machine word per argument. ARMv7 passes
     // words after r3 on the stack. For SysV, power5 has one more word
@@ -250,7 +325,14 @@ fn manifest(arch: &str, source: &str) -> Result<Value> {
             functions.insert(name, json!({"error":"ambiguous function"}));
         }
     };
-    for item in &mut syn::parse_file(source)?.items {
+    let mut file = syn::parse_file(source)?;
+    let calls = file.items.iter().filter_map(|item| match item {
+        Item::Macro(call) => written(&file.items, call),
+        _ => None,
+    });
+    let calls: Vec<_> = calls.flatten().collect();
+    file.items.extend(calls);
+    for item in &mut file.items {
         match item {
             Item::Fn(f) => add(
                 f.sig.ident.to_string(),
@@ -304,6 +386,10 @@ fn manifest(arch: &str, source: &str) -> Result<Value> {
                 }
             }
             Item::Use(u) => items.push(spell(&u.tree)),
+            Item::Type(t) => {
+                t.attrs.retain(|a| !a.path().is_ident("doc"));
+                items.push(spell(t));
+            }
             Item::Static(s) => {
                 s.attrs.retain(|a| !a.path().is_ident("doc"));
                 items.push(spell(s));

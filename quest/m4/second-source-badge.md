@@ -22,7 +22,7 @@ Decided 2026-12-21 (maintainer): ✅ [badge the operation](https://github.com/ki
 
 **What a reader sees.** The cell changes from `? 7` to `?² 7`, and:
 
-- Legend, which already lists only marks the grid uses: "**?² 7**: the seventh proof covers it here and is still unaudited, but each unaudited part has a second, separately written source, and both prove the same result."
+- Legend, which already lists only marks the grid uses (with Rind's `✓` covering functional correctness + Rust panic-freedom and constant time in its own column per [replay-freshness-and-ct-badge](/quest/m1/foundations/replay-freshness-and-ct-badge.md)): "**?² 7**: the seventh proof covers it here and is still unaudited, but each unaudited part has a second, separately written source, and both prove the same result."
 - Under Proofs: "?² `x25519-ecdh`, on x86_64 with AVX-512 IFMA. Not a ✓: its sources are unaudited. A second source proves the same result, and every instruction passes tests on a real CPU." Where it applies, the last part reads "every instruction passes tests on a real CPU, except `VPMADD52LUQ` in its AVX-IFMA form, tested only on Intel's emulator."
 
 The site names no LLM-generated project (`AGENTS.md`) and links the ledger, which does. `docs/benchmarks.md`'s tables show the same glyph.
@@ -31,13 +31,13 @@ The site names no LLM-generated project (`AGENTS.md`) and links the ledger, whic
 
 **The likeliest first row** is `x25519-ecdh` on x86_64 with AVX-512 IFMA, since Kraken lacks IFMA and could otherwise take it to ✓. On [#2494](https://github.com/kixel-ai/rind/pull/2494)'s evidence it still needs all of these:
 
-- **A closed call rule.** The axiom `vg_x25519_exchange_ffi` states the routine's result outright, which hides the instructions behind it. [Closed call rules](/quest/m1/foundations/unify-ffi-axioms.md) replace it.
-- **Maintainer review of that rule.** Rind wrote it, and would write the one for a second machine too, so neither has a second source. [Review](/quest/m1/foundations/maintainer-review-tiny-foundations.md) makes it audited.
-- **An audited specification.** Rind's X25519 specification is already proven equal to the audited one, so state the claim over it rather than the unaudited X25519 and Ed25519 specifications the row reaches today.
+- **A closed generic call rule.** The axiom `vg_x25519_exchange_ffi` states the routine's result outright, which hides the instructions behind it. [Closed call rules](/quest/m1/foundations/unify-ffi-axioms.md) and the generic `CallDesc` descriptor ([generic-abi-descriptor](/quest/m1/foundations/generic-abi-descriptor.md)) replace it.
+- **Maintainer review of that rule.** Rind wrote it, and would write the one for a second machine too, so neither has a second source. Transitive-closure hash-pinned CODEOWNERS sign-off in `HUMAN_REVIEWED_FOUNDATIONS` ([maintainer-review-tiny-foundations](/quest/m1/foundations/maintainer-review-tiny-foundations.md)) brings it under the reviewed trust base (distinct from publicly maintained upstream foundations with named human reviewers).
+- **A grounded specification.** Rind's X25519 specification is already proven equal to the transliterated upstream one, so state the claim over it rather than the unaudited X25519 and Ed25519 specifications the row reaches today.
 - **A second machine.** An unchanged copy of another project's memory and calling-convention model, and of every instruction the routine runs, not just the two IFMA ones the pilot matches. No quest plans that import yet.
 - **The second proof**, over that machine. No quest plans it yet either, and this one only checks and shows it.
 
-Other rows may also need their Rust hand models [thinned](/quest/m1/foundations/thin-rust-hand-models.md) or [moved to assembly](/quest/m1/foundations/simd-to-asm/README.md), since a translation names one model and a second proof can't swap it. One whose theorems claim constant time needs a source for that, as Rattle says nothing of timing.
+Other rows may also need their Rust hand models [thinned](/quest/m1/foundations/thin-rust-hand-models.md) or [moved to assembly](/quest/m1/foundations/simd-to-asm/README.md), since a translation names one model and a second proof can't swap it. Because Rind's `✓` and `?`/`?²` marks cover functional correctness + Rust panic-freedom while constant time has its own badge/column ([replay-freshness-and-ct-badge](/quest/m1/foundations/replay-freshness-and-ct-badge.md)), any separate constant-time proof claim needs its own timing source (as Rattle says nothing of timing).
 
 ## Waiting
 
@@ -45,8 +45,7 @@ Other rows may also need their Rust hand models [thinned](/quest/m1/foundations/
 
 ## Required
 
-- [Record second-source matches and the rule for the ?² badge](/quest/m1/foundations/second-source-evidence.md) - the rule, inventory and registry this enforces
-- [Classify proof marks from statement-level dependencies](/quest/m1/foundations/statement-level-trust-and-burndown.md) - its [open PR](https://github.com/kixel-ai/rind/pull/2494) records the blockers, assumptions and conclusions this checks
+- [Record second-source matches and the rule for the ?² badge](/quest/m4/second-source-evidence.md) - the rule, inventory and registry this enforces
 
 ## Closes
 

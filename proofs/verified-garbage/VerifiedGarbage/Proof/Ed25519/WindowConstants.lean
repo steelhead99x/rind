@@ -1,6 +1,5 @@
 module
 
-public import VerifiedGarbage.Impl.Ed25519.BaseMultiples
 public import VerifiedGarbage.Proof.Ed25519.BaseTable
 public import VerifiedGarbage.Proof.Ed25519.Group.Extended
 import Mathlib.Tactic.Abel
@@ -20,7 +19,7 @@ entry by entry.
 
 namespace VG.Proof.Ed25519
 
-open VG.Spec.Ed25519 VG.Impl.Ed25519 Edwards
+open VG.Spec.Ed25519 Edwards
 open Spec.X25519 (Fe)
 
 /-- The extended point `(x, y, 1, xy)`. -/
@@ -52,26 +51,5 @@ private theorem checkMultiples_ok (p : Point) (a : EPoint dZ) (h : Rep p a) (qs 
       rw [List.getD_cons_succ]
       convert this using 1
       rw [succ_nsmul]; abel
-
-private theorem multiples_check : checkMultiples basePoint baseMultiples = true := by decide +kernel
-
-private theorem multiples_length : baseMultiples.length = 15 := by decide
-
-theorem baseMultiple_rep (i : Nat) (hi : i < 15) :
-    Rep (affPt (baseMultiples.getD i (0, 1))) ((i + 1) • baseAff) := by
-  have h := checkMultiples_ok basePoint baseAff basePoint_rep baseMultiples
-    multiples_check i (multiples_length ▸ hi)
-  rwa [succ_nsmul]
-
-private theorem negTable_eq :
-    negBaseCachedTable = baseMultiples.map fun m => cache (negPoint (affPt m)) := by decide +kernel
-
-theorem negBaseCached_ok (i : Nat) (hi : i < 15) :
-    ∃ q, negBaseCached i = cache q ∧ Rep q ((i + 1) • (-baseAff)) := by
-  refine ⟨negPoint (affPt (baseMultiples.getD i (0, 1))), ?_, ?_⟩
-  · rw [negBaseCached, negTable_eq, List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
-      List.getElem?_map, List.getElem?_eq_getElem (by rw [multiples_length]; omega_using [hi])]
-    rfl
-  · rw [smul_neg]; exact (baseMultiple_rep i hi).neg
 
 end VG.Proof.Ed25519

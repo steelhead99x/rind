@@ -1,7 +1,7 @@
 module
 
 import VerifiedGarbage.Proof.Weierstrass.Words
-public import VerifiedGarbage.Spec.Ecdsa.Rfc6979
+public import VerifiedGarbage.Spec.Hmac
 public import VerifiedGarbage.Proof.Framework.Bswap
 public import VerifiedGarbage.Spec.Ecdsa.Generic
 public import VerifiedGarbage.Spec.P256
@@ -127,11 +127,6 @@ theorem ofBytes_append_zeros (l : List Byte) (k : Nat) :
 
 /-! ## For any curve -/
 
-/-- `rlen` is `R` when `n` has more than `8 (R - 1)` bits, and at most `8 R`. -/
-theorem rlenR {C : Spec.Weierstrass.Curve} {R : Nat} (h₁ : Spec.Ecdsa.nBits C ≤ 8 * R)
-    (h₂ : 8 * R < Spec.Ecdsa.nBits C + 8) : Spec.Ecdsa.Rfc6979.rlen C = R := by
-  rw [Spec.Ecdsa.Rfc6979.rlen]; omega_using [h₁, h₂]
-
 /-- A hash of at least `R` bytes is the number of its leftmost `R`, shifted
 right by the bits of them beyond `nBits`. -/
 theorem hashToInt_takeR {C : Spec.Weierstrass.Curve} {R : Nat} (h₁ : Spec.Ecdsa.nBits C ≤ 8 * R)
@@ -163,18 +158,6 @@ theorem hashToInt_short {C : Spec.Weierstrass.Curve} {h : List Byte} (hl : 8 * h
   have h₂ : Spec.Ecdsa.nBits C = C.n.log2 + 1 := rfl
   exact Nat.le_trans (Nat.pow_le_pow_right (by omega_using []) (by omega_using [hl, h₂])) h₁
 
-/-- `bits2octets` of such a hash: zero bytes, then the hash. -/
-theorem bits2octets_short {C : Spec.Weierstrass.Curve} {R : Nat} (h₁ : Spec.Ecdsa.nBits C ≤ 8 * R)
-    (h₂ : 8 * R < Spec.Ecdsa.nBits C + 8) {h : List Byte} (hl : 8 * h.length < Spec.Ecdsa.nBits C)
-    (hn : C.n ≠ 0) :
-    Spec.Ecdsa.Rfc6979.bits2octets C h = List.replicate (R - h.length) 0 ++ h := by
-  obtain ⟨e₁, e₂⟩ := hashToInt_short hl hn
-  rw [Spec.Ecdsa.Rfc6979.bits2octets, Spec.Ecdsa.Rfc6979.int2octets, Spec.Ecdsa.Rfc6979.bits2int, rlenR h₁ h₂,
-    e₁, Nat.mod_eq_of_lt e₂, show R = (R - h.length) + h.length by omega_using [h₁, hl], toBytes_pad _ _ _ (ofBytes_lt h),
-    toBytes_ofBytes, Nat.add_sub_cancel]
-
-/-! ## For a curve whose `n` has `8 Q` bits -/
-
 /-- A hash of at least `Q` bytes is the number of its leftmost `Q`, for a
 curve whose `n` has `8 Q` bits. -/
 theorem hashToInt_takeQ {C : Spec.Weierstrass.Curve} {Q : Nat} (hq : Spec.Ecdsa.nBits C = 8 * Q)
@@ -192,10 +175,6 @@ theorem hashToInt_takeQ {C : Spec.Weierstrass.Curve} {Q : Nat} (hq : Spec.Ecdsa.
     rw [key, show 8 * h.length - 8 * Q = 8 * (h.length - Q) by omega_using [], Nat.shiftRight_eq_div_pow,
       Nat.add_comm, Nat.add_mul_div_right _ _ (Nat.two_pow_pos _),
       Nat.div_eq_of_lt (by have := ofBytes_lt (h.drop Q); rwa [hd] at this), Nat.zero_add]
-
-theorem rlenQ {C : Spec.Weierstrass.Curve} {Q : Nat} (hq : Spec.Ecdsa.nBits C = 8 * Q) :
-    Spec.Ecdsa.Rfc6979.rlen C = Q := by
-  rw [Spec.Ecdsa.Rfc6979.rlen, hq]; omega_using []
 
 /-- A number below `2^K < 2N` modulo `N`: itself if subtracting `N` borrows,
 the difference `D` if not. -/

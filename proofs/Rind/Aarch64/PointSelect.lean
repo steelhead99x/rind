@@ -1,8 +1,9 @@
 module
 public import Rind.Aarch64.Nist.Funs
 public import Rind.Aarch64.S2nRsa
+public import Rind.Aarch64.Aapcs64Proof
 public import Rind.Aarch64.Abi
-public import Rind.Aarch64.PointSelectAsm
+public import Rind.Aarch64.PointSelectSail
 public import Rind.RsaLemmas
 public import Rind.RowSelect
 @[expose] public section
@@ -18,8 +19,9 @@ derives a mask that is all ones exactly for an index from 1 to 16, copies
 row `index - 1` (row 0 for any other index) with s2n-bignum's
 `bignum_copy_row_from_table`, whose contract `Rind.Aarch64.S2nRsa` states,
 and masks the copy. P-521's, `bignum_aff_point_select_p521`, calls a naked
-NEON routine, whose proof is `Rind.Aarch64.PointSelectAsm` and whose
-binding is `Rind.Aarch64.PointSelectBinding`. Both return row `index` of a
+NEON routine, whose proof is `Rind.Aarch64.PointSelectAsm`, lifted to Arm's
+Sail model in `Rind.Aarch64.PointSelectSail`, and whose call
+`Rind.Aarch64.Aapcs64` describes. Both return row `index` of a
 16-row table, counting from 1, or zeros.
 -/
 
@@ -156,6 +158,7 @@ theorem read_part (m : VG.Mem) (a : VG.Addr) (n k : Nat) (h : k + 8 ≤ n) :
   simp only [BitVec.getLsbD_extractLsb', hj, decide_true, Bool.true_and,
     show 8 * i + j < 64 by omega, Nat.mul_add, Nat.add_assoc]
 
+open abi in
 /-- `bignum_aff_point_select_p521` returns row `index` of P-521's table of
 18-word affine points, or zeros. -/
 @[step]
@@ -163,25 +166,24 @@ theorem bignum_aff_point_select_p521_spec (z : Std.Array U64 18#usize)
     (table : Slice U64) (index : U8) (size : table.length = 288) :
     low.aarch64.bignum_point_select.bignum_aff_point_select_p521 z table index ⦃ r =>
       r.val = tableRow 18 table.val index.val ⦄ := by
-  refine aapcs64_call.pointselect (.pointSelect z table index size) _ ?_
-  intro s a
-  obtain ⟨t, u, run, post⟩ := pointSelect.correct s a.pre
-  refine ⟨t, u, run, ⟨⟨fun r hr => post.frame.gpr r ?_, post.frame.sp, fun r hr => ?_⟩,
-    post.frame.x29, fun x hx => post.mem x (hx _ (by simp))⟩, ?_⟩
-  · intro h
-    simp only [pointSelect.gs, List.mem_cons, List.not_mem_nil, or_false] at h
-    rcases h with rfl | rfl <;> simp [VG.AArch64.preserved] at hr
-  · rw [post.frame.v r ?_]
-    intro h
-    simp only [pointSelect.vs, List.mem_cons, List.not_mem_nil, or_false] at h
-    rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [VG.AArch64.preservedV] at hr
-  rintro r out
+  have len : table.val.length = 288 := size
+  refine aapcs64_call.pointselect (.pointSelect z table index (by omega) size) _ ?_
+  rintro s ⟨⟨regs, -, -⟩, rd, wr⟩
+  simp only [List.forall_mem_cons, Arg.At] at regs
+  obtain ⟨-, ⟨src, -⟩, idx, -⟩ := regs
+  simp only [refs, refMuts, List.filterMap_cons, List.filterMap_nil, slice_length, bytes_length, size_u64, size_array,
+    len] at rd wr
+  obtain ⟨t, u, run, post⟩ := pointSelect.sail.1 () s ⟨rd, wr⟩
+  refine ⟨t, u, run, .of post.frame (show ∀ r ∈ pointSelect.gs, r ∈ aapcs64.volatile by decide)
+    (show ∀ r ∈ pointSelect.vs, r ∈ aapcs64.volatileV by decide) (by decide) fun x hx => ?_, fun r out => ?_⟩
+  · exact post.mem x (hx _ (by simp [Operands.owned, refMuts, pointSelect.out]))
+  change bytes r = memoryBytes _ _ _ ++ [] at out
+  rw [List.append_nil] at out
+  have out := read_words out.symm
   have hidx : pointSelect.index s = index.val := by
     unfold pointSelect.index
-    rw [a.index, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := index.bv.isLt; omega)]
+    rw [show s.vg.gpr .x2 = _ from idx, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := index.bv.isLt; omega)]
     rfl
-  have len : table.val.length = 288 := size
   have hr : r.val.length = 18 := r.property
   -- Word `w` of the output, from the vector `post.out` gives for its half.
   have word (w : Nat) (hw : w < 18) : r.val[w]!.bv =
@@ -212,7 +214,7 @@ theorem bignum_aff_point_select_p521_spec (z : Std.Array U64 18#usize)
   simp only [tableRow, len, hidx]
   by_cases valid : 1 ≤ index.val ∧ index.val ≤ 16
   · simp only [valid, and_self, ↓reduceIte, List.getElem_take, List.getElem_drop]
-    exact a.table (18 * (index.val - 1) + w) (by omega)
+    exact read_words src (18 * (index.val - 1) + w) (by omega)
   · simp only [valid, ↓reduceIte, List.getElem_replicate]
     rfl
 

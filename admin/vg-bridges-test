@@ -39,6 +39,20 @@ class TestInterfaceImports(unittest.TestCase):
                 with self.subTest(module=module, proof=proof), self.assertRaisesRegex(SystemExit, f"proof import via {ABI}: {proof}"):
                     self.check(**{module: f"import {proof}\n"})
 
+    def test_only_bridges_read_the_framework(self):
+        lemmas = "VerifiedGarbage.Proof.Framework.Mem"
+        for root in ("Rind.Aarch64.Generated.VgRsa", "Rind.X86_64.Generated.VgHmac"):
+            BRIDGES["check_interface_imports"](root, [lemmas])
+            with self.assertRaisesRegex(SystemExit, f"proof import via {root}"):
+                BRIDGES["check_interface_imports"](root, [lemmas, "VerifiedGarbage.Proof.Rsa.AArch64"])
+
+    def test_boundary_stays_rechecked(self):
+        root = "Rind.Aarch64.AssemblyBoundary"
+        BRIDGES["check_recheck_imports"](root, ["Rind.VgAuditor", "VerifiedGarbage.Proof.Rsa.AArch64"])
+        for audit in ("Rind.VgAudit", "Rind.VgAudit.Artifacts.Rsa.AArch64"):
+            with self.assertRaisesRegex(SystemExit, f"{root} reaches {audit}"):
+                BRIDGES["check_recheck_imports"](root, ["Rind.Core", audit])
+
     def test_missing_root(self):
         for root in ("Rind.Aarch64.NoSuchRoot", "NoSuchTree.Abi"):
             with self.assertRaisesRegex(SystemExit, f"missing imports via {root}|no interface root {root}"):

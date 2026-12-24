@@ -16,7 +16,7 @@ private theorem usize_size_ge : wordBase ≤ Usize.size := by
 theorem params_new_spec (memory passes lanes : U32)
     (hp : 0 < passes.val) (hl : 0 < lanes.val) (hlmax : lanes.val < 2 ^ 24)
     (hm : 8 * lanes.val ≤ memory.val) :
-    high.argon2.Params.new memory passes lanes ⦃ r =>
+    high.argon2.Params.new { memory_kib := memory, passes, lanes } ⦃ r =>
       r = .Ok { memory_kib := memory, passes, lanes } ⦄ := by
   have hp' : passes ≠ 0#u32 := by scalar_tac
   have hl' : lanes ≠ 0#u32 := by scalar_tac

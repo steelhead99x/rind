@@ -8,7 +8,8 @@ import VerifiedGarbage.Proof.Framework.AArch64.Exec
 meta import VerifiedGarbage.Proof.Framework.AArch64.Exec
 import VerifiedGarbage.Proof.Framework.AArch64.RegUpd
 import VerifiedGarbage.Proof.AesGcm.AArch64.Env
-public import VerifiedGarbage.Proof.AesGcm.AArch64.Gather.Loop
+public import VerifiedGarbage.Proof.AesGcm.AArch64.Gather.Copy
+public import VerifiedGarbage.Spec.Gcm.Precomputed
 public import VerifiedGarbage.Proof.Gcm.Ctr
 import VerifiedGarbage.Proof.Gcm.SealGather
 import VerifiedGarbage.Proof.Cmac.Spec
@@ -417,11 +418,7 @@ reads refer to the caller's original memory, even when source slices overlap. -/
 namespace VG.Proof.AesGcm.AArch64.DirectGather.Fragment
 
 open VG VG.AArch64 VG.AArch64.RegUpd VG.Impl.AesGcm.AArch64.DirectGather
-open VG.Spec.Gcm (gathered gatheredLen)
-open VG.Proof.AesGcm.AArch64.Gather (sb sl pt_succ gl_succ gl_mono slice_mem)
 
 abbrev ds (s : State) := s.gpr .x6
 abbrev num (s : State) := (s.gpr .x7).toNat
-abbrev pt (s : State) (i : Nat) := gathered 64 s.mem (ds s) i
-
 end VG.Proof.AesGcm.AArch64.DirectGather.Fragment

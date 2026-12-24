@@ -57,6 +57,11 @@ wasm:
 miri TARGET="x86_64-unknown-linux-gnu":
     sh/subshell.sh miri -- sh/miri.sh {{TARGET}}
 
+# Check proofs, such as `just prove lean Rind.X86_64.AesGcm`, waiting for a Lean slot before the run's time budget starts (outside `quest gate`, which it runs itself).
+[no-exit-message]
+prove *ARGS:
+    sh/prove.sh {{ARGS}}
+
 # Dispatch every scheduled workflow on the release PR (default: the open one), wait, and record the result on its head.
 release-check *ARGS:
     nix develop --command sh/release-check.sh {{ARGS}}

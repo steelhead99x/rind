@@ -1,6 +1,7 @@
 module
+public import Rind.AssemblyAxiom
 public import Rind.X86_64.CompareAsm
-public import Rind.X86_64.CompareBinding
+public import Rind.X86_64.FunsExternal
 @[expose] public section
 
 open Aeneas Aeneas.Std VG VG.X86_64 Rind.AssemblyAxiom

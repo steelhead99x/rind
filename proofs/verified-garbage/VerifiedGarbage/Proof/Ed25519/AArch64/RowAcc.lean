@@ -1,7 +1,9 @@
 module
 
 public import VerifiedGarbage.Proof.Framework.PlainSimp
-public import VerifiedGarbage.Proof.Ed25519.AArch64.Mem
+public import VerifiedGarbage.Proof.Ed25519.AArch64.Step
+public import VerifiedGarbage.Proof.Framework.Block
+public import VerifiedGarbage.Proof.Ed25519.Word64
 public import VerifiedGarbage.Proof.Framework.AArch64.RegUpd
 public import VerifiedGarbage.Proof.Framework.Bswap
 import VerifiedGarbage.Proof.Framework.AArch64.Exec
@@ -15,7 +17,7 @@ multiplication and reduction use. -/
 namespace VG.Proof.Ed25519.AArch64
 variable {large : Bool}
 
-open VG VG.AArch64 VG.Impl.Ed25519.AArch64 Word64
+open VG VG.AArch64 Word64
 
 /-- The high word of a product, as `umulh` computes it. -/
 abbrev mulHi (a b : Word) : Word := BitVec.ofNat 64 (a.toNat * b.toNat / 2 ^ 64)
@@ -116,86 +118,11 @@ theorem rowFirst_value (a b0 b1 b2 b3 : Word) :
     (mul_lo_hi a b0) (mul_lo_hi a b1) (mul_lo_hi a b2) (mul_lo_hi a b3)
     (mul_le a b0) (mul_le a b1) (mul_le a b2) (mul_le a b3)
 
-/-- Run a straight block of register arithmetic, reading registers through
-the writes (literal registers decide each `if`). -/
-macro "reg_exec" hz:term : tactic => `(tactic| plain_simp_names (
-                   apply WP.of_runBlock
-                   simp only [rowAcc, rowFirst, runBlock_cons, runStep_some, runBlock_nil, exec, read_x,
-                     RegUpd.gpr_write, RegUpd.gpr_addWithCarry, RegUpd.c_addWithCarry, RegUpd.c_write,
-                     BitVec.setWidth_eq, ite_true, ite_false, reduceCtorEq, $hz:term,
-                     Option.some.injEq, exists_eq_left']))
-
 /-- The registers but those written are kept. -/
 macro "reg_keeps" : tactic => `(tactic| plain_simp_names (
                    intro r hr
                    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
                    simp only [RegUpd.gpr_write, RegUpd.gpr_addWithCarry, hr, ite_false]))
-
-theorem rowFirst_ok (s : State) (hz : s.gpr .x10 = 0) :
-    WP isa (.block (rowFirst .x3 .x12 .x13 .x14 .x15 .x4 .x5 .x6 .x7 .x21)) s fun t =>
-      val4 (t.gpr .x4) (t.gpr .x5) (t.gpr .x6) (t.gpr .x7) + 2 ^ 256 * (t.gpr .x21).toNat =
-        (s.gpr .x3).toNat * val4 (s.gpr .x12) (s.gpr .x13) (s.gpr .x14) (s.gpr .x15) ∧
-      Keeps [.x2, .x8, .x9, .x16, .x4, .x5, .x6, .x7, .x21] s t := by
-  reg_exec hz
-  refine ⟨?_, ⟨?_, by simp only [RegUpd.mem_write, RegUpd.mem_addWithCarry],
-      by simp only [RegUpd.rd_write, RegUpd.rd_addWithCarry],
-      by simp only [RegUpd.wr_write, RegUpd.wr_addWithCarry],
-      by simp only [RegUpd.sp_write, RegUpd.sp_addWithCarry]⟩⟩
-  · have h := rowFirst_value (s.gpr .x3) (s.gpr .x12) (s.gpr .x13) (s.gpr .x14) (s.gpr .x15)
-    dsimp only [addCarry, carryOut, mulHi, Size.bits] at h ⊢
-    exact h
-  · reg_keeps
-
-/-- Row 1 of the product, `a₁ · b`, into x5–x7, x21–x22. -/
-theorem rowAcc1_ok (s : State) (hz : s.gpr .x10 = 0) :
-    WP isa (.block (rowAcc .x3 .x12 .x13 .x14 .x15 .x5 .x6 .x7 .x21 .x22)) s fun t =>
-      val4 (t.gpr .x5) (t.gpr .x6) (t.gpr .x7) (t.gpr .x21) + 2 ^ 256 * (t.gpr .x22).toNat =
-        val4 (s.gpr .x5) (s.gpr .x6) (s.gpr .x7) (s.gpr .x21) +
-          (s.gpr .x3).toNat * val4 (s.gpr .x12) (s.gpr .x13) (s.gpr .x14) (s.gpr .x15) ∧
-      Keeps [.x2, .x8, .x9, .x16, .x5, .x6, .x7, .x21, .x22] s t := by
-  reg_exec hz
-  refine ⟨?_, ⟨?_, by simp only [RegUpd.mem_write, RegUpd.mem_addWithCarry],
-      by simp only [RegUpd.rd_write, RegUpd.rd_addWithCarry],
-      by simp only [RegUpd.wr_write, RegUpd.wr_addWithCarry],
-      by simp only [RegUpd.sp_write, RegUpd.sp_addWithCarry]⟩⟩
-  · have h := rowAcc_value (s.gpr .x3) (s.gpr .x12) (s.gpr .x13) (s.gpr .x14) (s.gpr .x15) (s.gpr .x5) (s.gpr .x6) (s.gpr .x7) (s.gpr .x21)
-    dsimp only [addCarry, carryOut, mulHi, Size.bits] at h ⊢
-    exact h
-  · reg_keeps
-
-/-- Row 2 of the product, into x6–x7, x21–x23. -/
-theorem rowAcc2_ok (s : State) (hz : s.gpr .x10 = 0) :
-    WP isa (.block (rowAcc .x3 .x12 .x13 .x14 .x15 .x6 .x7 .x21 .x22 .x23)) s fun t =>
-      val4 (t.gpr .x6) (t.gpr .x7) (t.gpr .x21) (t.gpr .x22) + 2 ^ 256 * (t.gpr .x23).toNat =
-        val4 (s.gpr .x6) (s.gpr .x7) (s.gpr .x21) (s.gpr .x22) +
-          (s.gpr .x3).toNat * val4 (s.gpr .x12) (s.gpr .x13) (s.gpr .x14) (s.gpr .x15) ∧
-      Keeps [.x2, .x8, .x9, .x16, .x6, .x7, .x21, .x22, .x23] s t := by
-  reg_exec hz
-  refine ⟨?_, ⟨?_, by simp only [RegUpd.mem_write, RegUpd.mem_addWithCarry],
-      by simp only [RegUpd.rd_write, RegUpd.rd_addWithCarry],
-      by simp only [RegUpd.wr_write, RegUpd.wr_addWithCarry],
-      by simp only [RegUpd.sp_write, RegUpd.sp_addWithCarry]⟩⟩
-  · have h := rowAcc_value (s.gpr .x3) (s.gpr .x12) (s.gpr .x13) (s.gpr .x14) (s.gpr .x15) (s.gpr .x6) (s.gpr .x7) (s.gpr .x21) (s.gpr .x22)
-    dsimp only [addCarry, carryOut, mulHi, Size.bits] at h ⊢
-    exact h
-  · reg_keeps
-
-/-- Row 3 of the product, into x7, x21–x24. -/
-theorem rowAcc3_ok (s : State) (hz : s.gpr .x10 = 0) :
-    WP isa (.block (rowAcc .x3 .x12 .x13 .x14 .x15 .x7 .x21 .x22 .x23 .x24)) s fun t =>
-      val4 (t.gpr .x7) (t.gpr .x21) (t.gpr .x22) (t.gpr .x23) + 2 ^ 256 * (t.gpr .x24).toNat =
-        val4 (s.gpr .x7) (s.gpr .x21) (s.gpr .x22) (s.gpr .x23) +
-          (s.gpr .x3).toNat * val4 (s.gpr .x12) (s.gpr .x13) (s.gpr .x14) (s.gpr .x15) ∧
-      Keeps [.x2, .x8, .x9, .x16, .x7, .x21, .x22, .x23, .x24] s t := by
-  reg_exec hz
-  refine ⟨?_, ⟨?_, by simp only [RegUpd.mem_write, RegUpd.mem_addWithCarry],
-      by simp only [RegUpd.rd_write, RegUpd.rd_addWithCarry],
-      by simp only [RegUpd.wr_write, RegUpd.wr_addWithCarry],
-      by simp only [RegUpd.sp_write, RegUpd.sp_addWithCarry]⟩⟩
-  · have h := rowAcc_value (s.gpr .x3) (s.gpr .x12) (s.gpr .x13) (s.gpr .x14) (s.gpr .x15) (s.gpr .x7) (s.gpr .x21) (s.gpr .x22) (s.gpr .x23)
-    dsimp only [addCarry, carryOut, mulHi, Size.bits] at h ⊢
-    exact h
-  · reg_keeps
 
 /-- The carry chains of `reduceLo`, on natural numbers. -/
 theorem reduceLo_arith {T0 T1 T2 T3 L0 L1 L2 L3 H0 H1 H2 H3 W0 W1 W2 W3 A
@@ -233,27 +160,5 @@ theorem reduceLo_value (a b0 b1 b2 b3 t0 t1 t2 t3 : Word) (ha : a.toNat ≤ 38) 
     (addCarry_value s3 (mulHi a b2) false) (addCarry_value u (mulHi a b3) d3)
     (mul_lo_hi a b0) (mul_lo_hi a b1) (mul_lo_hi a b2) (mul_lo_hi a b3)
     ha b3.isLt (Bool.toNat_le c3) (Bool.toNat_le d3)
-
-/-- `reduceLo`: 38 times the high half of a product added to its low half, the
-high words of the first two products left in x2 and x8. -/
-theorem reduceLo_ok (s : State) (hz : s.gpr .x10 = 0) (ha : (s.gpr .x11).toNat ≤ 38) :
-    WP isa (.block reduceLo) s fun t =>
-      val4 (t.gpr .x4) (t.gpr .x5) (t.gpr .x6) (t.gpr .x7) + 2 ^ 256 * (t.gpr .x20).toNat +
-          2 ^ 64 * (t.gpr .x2).toNat + 2 ^ 128 * (t.gpr .x8).toNat =
-        val4 (s.gpr .x4) (s.gpr .x5) (s.gpr .x6) (s.gpr .x7) +
-          (s.gpr .x11).toNat * val4 (s.gpr .x21) (s.gpr .x22) (s.gpr .x23) (s.gpr .x24) ∧
-      t.gpr .x2 = mulHi (s.gpr .x11) (s.gpr .x21) ∧ t.gpr .x8 = mulHi (s.gpr .x11) (s.gpr .x22) ∧
-      Keeps [.x2, .x8, .x9, .x16, .x4, .x5, .x6, .x7, .x20] s t := by
-  rw [reduceLo]
-  reg_exec hz
-  refine ⟨?_, trivial, trivial, ⟨?_, by simp only [RegUpd.mem_write, RegUpd.mem_addWithCarry],
-      by simp only [RegUpd.rd_write, RegUpd.rd_addWithCarry],
-      by simp only [RegUpd.wr_write, RegUpd.wr_addWithCarry],
-      by simp only [RegUpd.sp_write, RegUpd.sp_addWithCarry]⟩⟩
-  · have h := reduceLo_value (s.gpr .x11) (s.gpr .x21) (s.gpr .x22) (s.gpr .x23) (s.gpr .x24)
-      (s.gpr .x4) (s.gpr .x5) (s.gpr .x6) (s.gpr .x7) ha
-    dsimp only [addCarry, carryOut, mulHi, Size.bits] at h ⊢
-    exact h
-  · reg_keeps
 
 end VG.Proof.Ed25519.AArch64

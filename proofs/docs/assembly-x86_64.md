@@ -18,7 +18,8 @@
   overlap. The proof covers the saves and restores and shows that a caller's
   return slot outside the output is preserved. The blocks end before the
   return. `MixAddRun.lean` proves that any two executions with the same
-  Jacobian input and affine x have the same output z. `Rind/NistMixAdd.lean`
+  Jacobian input and affine x have the same output z, and `MixAddBridge.lean`
+  carries that to Rust through the generated descriptions. `Rind/NistMixAdd.lean`
   supplies a different affine y with the same x. For equal or opposite
   inputs, the modified sum is infinity. The upstream theorem accepts any
   reduced coordinates for unequal points, so `Rind/X86_64/S2nNist.lean`
@@ -106,6 +107,21 @@
   routine around the call.
   `Rind/X86_64/RsaMont.lean` proves `sqr8x_spec` from `sqr8x_spec_generated`.
 
+- `Rind/X86_64/Sha1Proof.lean`: `sha1.correct`, that
+  `low::x86_64::sha1::sha1_block_data_order_nohw`, aws-lc's integer SHA-1
+  (`RindIsa/X86_64/Sha1.lean`), run from a state its `Pre` holds of (at least
+  one block to read, writes to the state only, both outside the 175 bytes below
+  the stack pointer it owns, the most its 64-byte aligned frame can take, and
+  apart from each other), folds FIPS 180-4's `sha1.compress` over the blocks,
+  changes no other memory outside that frame and no register SysV makes the
+  callee save; that its trace is a function of its pointers, block count and
+  stack pointer (`ConstantTime`); and that some state meets `Pre`. `Sha1Round`
+  proves one round and its message word for every place the unrolled code gives
+  the five working variables, `Sha1Block` the 80 rounds, and `Sha1Loop` the
+  feed-forward and the loop over the blocks. `Kraken/Sha1.lean` binds it to its
+  linked text and, through `Kraken/Returns.lean`, to Kraken's run of its `ret`
+  back to the caller.
+
 - `Rind/X86_64/PolyHashAdProof.lean`: `poly_hash_ad_internal_correct`, that
   rind's copy of aws-lc's AAD hash `poly_hash_ad_internal`, laid out as
   structured code (`RindIsa/X86_64/PolyHashAd.lean`), which each of rind's
@@ -163,6 +179,14 @@
   inputs checked in Lean. The byte shuffle reverses a lane and packed
   addition increments its low counter word modulo 2^32.
 
+- `Rind/X86_64/RattleMatch.lean`: Rind's models of `vpmadd52luq`,
+  `vpmadd52huq`, `vaesenc` and `vaesenclast` leave the same value in the
+  destination register as [Rattle](../upstream-statements/README.md)'s, for
+  every operand value, in every unmasked VEX and EVEX form of the model.
+  Rattle is unaudited, so this is a second source and earns no mark. It
+  leaves out how memory is read, the cleared bits above the operand,
+  encoding, faults and timing.
+
 - `Rind/X86_64/AesGcmAvx2Asm.lean`: `enc_update_constant_time` and
   `dec_update_constant_time`, that rind's copies of BoringSSL's AVX2 AES-GCM
   update kernels, `RindIsa/X86_64/AesGcmAvx2.lean`'s `encUpdate` and
@@ -185,6 +209,14 @@
   `Rind/X86_64/AesCbcVaesCorrect.lean`'s `correct` proves it meets
   `Rind.Spec.Cbc.aesDecryptInvContract`.
 
+- `Rind/X86_64/AesHwCbcEnc.lean`: the serial loop of aws-lc's AES-NI CBC
+  encryption, `RindIsa/X86_64/AesHwCbc.lean`'s `encLoop`, bytes `0x30` to
+  `0x70` of `low::x86_64::aes_cbc::aes_hw_cbc_encrypt`. `encLoop_run` proves
+  it encrypts the blocks in place, and `encLoop_constant_time` that its
+  branches and addresses depend only on the pointers, length and round count.
+  XORPS, AESENC and AESENCLAST have no Kraken witness, so HOL Light's theorem
+  of the whole function still carries the claim.
+
 - `Rind/X86_64/AesGcmAvx512Asm.lean`: the same of rind's copies of
   BoringSSL's AVX-512 update kernels, `RindIsa/X86_64/AesGcmAvx512.lean`'s
   `encUpdate` and `decUpdate`, which mask their last partial vector's load
@@ -200,9 +232,9 @@
   memory and return zero exactly on equality, and the byte loop keeps
   its accumulator below 256 when initialized to zero. The fixed block
   may change RAX, RCX and arithmetic flags. The loop may also change RDI,
-  RSI, RDX and R8. `CompareBinding.lean` maps the fixed block's operands to
-  registers. `CompareBridge.lean` does the same for the byte loop. The
-  layout shares the loop's `cmp`/`je` header to reproduce the emitted bytes.
+  RSI, RDX and R8. `CtEqual.lean` carries the fixed block's proof to Rust
+  through its generated description, and `CompareBridge.lean` maps the byte
+  loop's operands to registers. The layout shares the loop's `cmp`/`je` header to reproduce the emitted bytes.
 
 - `Rind/X86_64/Taint.lean`: `constantTime_of_check`, the same check for
   rind's x86_64 model. It tracks CF apart from ZF, SF, and OF, since `dec`

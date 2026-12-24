@@ -34,6 +34,14 @@ body = '''
 {% if package == "rind" and version == "0.5.0" %}
 x86_64 macOS builds are no longer tested. CI tests macOS on Apple silicon.
 {% endif -%}
+{% if package == "rind" and version == "0.7.0" %}
+`argon2::Params::new` takes one `argon2::Config` with named fields, and `argon2::Secret::verify` refuses a stored value shorter than 16 bytes with `Error::WrongLength`. Re-derive such a value from the password at 16 bytes or more, or reset the password.
+
+| rind 0.6 | rind 0.7 |
+|---|---|
+| `argon2::Params::new(memory_kib, passes, lanes)` | `argon2::Params::new(argon2::Config { memory_kib, passes, lanes })` |
+| `argon2::Secret::verify` with a 4- to 15-byte stored value | `Err(Error::WrongLength)` |
+{% endif -%}
 {% for group, commits in commits | group_by(attribute="group") %}
 ### {{ group | upper_first }}
 

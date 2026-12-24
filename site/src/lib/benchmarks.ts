@@ -1,9 +1,10 @@
-// The benchmarks page's data: `admin/bench-report render` writes
-// benchmarks/report.json, which decides what counts as the fastest, a proof,
-// or a gap, so the page only lays it out.
+// The benchmarks page's data: `admin/bench-report render --site` prints the
+// report, which decides what counts as the fastest, a proof, or a gap, so the
+// page only lays it out.
+import { execFileSync } from "node:child_process";
 import { lex, link, section } from "./markdown";
 import type { Page } from "./pages";
-import { read, repoUrl } from "./repo";
+import { read, repoUrl, root } from "./repo";
 
 // A proof's index in `verified`; the same for a proof limited to an OS other
 // than the host's; or why there is none.
@@ -130,6 +131,23 @@ export interface Gap {
 	reason: string | null;
 }
 
+// What the maintainer signed, and its Lean verbatim.
+export interface Foundation {
+	module: string;
+	declaration: string;
+	category: string;
+	reviewer: string;
+	date: string;
+	// Of the declaration and all it rests on.
+	sha256: string;
+	justification: string;
+	// What it restates, at which commit or version.
+	upstream?: string;
+	// How much hand-written Lean it rests on, itself included.
+	lines: number;
+	source: string;
+}
+
 export interface Report {
 	schema: 1;
 	slower: number;
@@ -142,7 +160,7 @@ export interface Report {
 	standing: [number, number];
 	libraries: { id: string; name: string }[];
 	// Each family is one expandable row in the comparison.
-	sections: { name: string; operations: { id: string; label: string; family: string }[] }[];
+	sections: { name: string; operations: { id: string; label: string; family: string; primitive: boolean }[] }[];
 	hosts: Host[];
 	unmeasured: string[];
 	tiers: {
@@ -156,6 +174,8 @@ export interface Report {
 		groups: { name: string; benchmarks: string[] }[];
 	} | null;
 	gaps: Gap[];
+	// The maintainer's review of each declaration of rind's own that a ✓ rests on, by the key `verified` lists.
+	foundations: Record<string, Foundation>;
 	verified: {
 		library: string;
 		operations: string[];
@@ -166,12 +186,23 @@ export interface Report {
 		note?: string;
 		proof: string;
 		link: string;
+		// The keys in `foundations` of what a ✓ rests on.
+		foundations?: string[];
+		// Whether a ✓ predates the maintainer's signatures and still awaits them.
+		awaiting_review?: boolean;
 	}[];
 }
 
-export const report = JSON.parse(read("benchmarks/report.json")) as Report;
-if (report.schema !== 1) throw new Error(`benchmarks/report.json has schema ${report.schema}; the page reads 1`);
-if (report.tiers === null) throw new Error("benchmarks/report.json has no CPU tiers");
+// Rendered here rather than committed, where any two branches that change it would conflict.
+export const report = JSON.parse(
+	execFileSync("python3", ["admin/bench-report", "render", "--site"], {
+		cwd: root,
+		encoding: "utf8",
+		maxBuffer: Number.POSITIVE_INFINITY,
+	}),
+) as Report;
+if (report.schema !== 1) throw new Error(`the benchmark report has schema ${report.schema}; the page reads 1`);
+if (report.tiers === null) throw new Error("the benchmark report has no CPU tiers");
 export const tiers = report.tiers;
 
 const names = new Map(report.libraries.map((l) => [l.id, l.name]));

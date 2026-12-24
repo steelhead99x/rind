@@ -4,6 +4,8 @@ public import Rind.BytesLayout
 public import Rind.GcmSpec
 public import Rind.Aarch64.Aes.AssemblyExternal
 public import Rind.Aarch64.GhashNeonLayout
+public import Rind.Aarch64.SailCallLayout
+public import Rind.Aarch64.SailMachineLayout
 public import Rind.Aarch64.VpaesLayout
 public import VerifiedGarbage.TCB.AArch64.Target
 @[expose] public section
@@ -135,42 +137,39 @@ inductive CbcSchedule (a : Algorithm) (kw : Words) : {K : Type} → K → Mode �
 /-- The key setup writes 244 bytes of schedule and its stack frame. Only the
 rows of the schedule, its round count and the low word of x0 are observed. -/
 def keyCall {K : Type} (rust : Result (I32 × K)) (view : K → View) (d : Bool) (a : Algorithm)
-    (key : Slice U8) : abi.Call I (I32 × K) where
-  rust := rust
-  code := setKey d
-  entry := KeyPre a (seqNat8ToSeqNat32LE (bvs key.val))
-  frame s u := VG.AArch64.abiPreserved s.vg u.vg ∧ u.x29 = s.x29 ∧
-    abi.Outside [⟨stackKey s, 48⟩, ⟨baseKey s, 244⟩] s.vg.mem u.vg.mem
-  output s u r := r.1.bv = (u.vg.gpr .x0).setWidth 32 ∧
-    (view r.2).rounds = u.vg.mem.read (baseKey s + 240) 4 ∧
-    ∀ i ≤ nr a, (view r.2).row i = u.vg.mem.read (rowAddr (baseKey s) i) 16
+    (key : Slice U8) : ArmPilot.Routine.CallsCall (I32 × K) :=
+  ArmPilot.Routine.callsCall rust (setKey d) (KeyPre a (seqNat8ToSeqNat32LE (bvs key.val)))
+    (fun s u => VG.AArch64.abiPreserved s.vg u.vg ∧ u.x29 = s.x29 ∧
+      abi.Outside [⟨stackKey s, 48⟩, ⟨baseKey s, 244⟩] s.vg.mem u.vg.mem)
+    fun s u r => r.1.bv = (u.vg.gpr .x0).setWidth 32 ∧
+      (view r.2).rounds = u.vg.mem.read (baseKey s + 240) 4 ∧
+      ∀ i ≤ nr a, (view r.2).row i = u.vg.mem.read (rowAddr (baseKey s) i) 16
 
 /-- The schedule at x2 holds the key; the block is read from x0 and
 stored at x1, which equals x0 for an in-place decryption. -/
 def blockCall (rust : Result Block) (d : Bool) (a : Algorithm) (kw : Words) (b : Block) :
-    abi.Call I Block where
-  rust := rust
-  code := blockCode d
-  entry s := BlockPre d a (keyToRoundKeys a kw) s ∧ s.vg.mem.read (src s) 16 = loadBytes b.val
-  frame s u := VG.AArch64.abiPreserved s.vg u.vg ∧ u.x29 = s.x29 ∧
-    abi.Outside [⟨dst s, 16⟩, ⟨frame s, 16⟩] s.vg.mem u.vg.mem
-  output s u r := loadBytes r.val = u.vg.mem.read (dst s) 16
+    ArmPilot.Routine.CallsCall Block :=
+  ArmPilot.Routine.callsCall rust (blockCode d)
+    (fun s => BlockPre d a (keyToRoundKeys a kw) s ∧ s.vg.mem.read (src s) 16 = loadBytes b.val)
+    (fun s u => VG.AArch64.abiPreserved s.vg u.vg ∧ u.x29 = s.x29 ∧
+      abi.Outside [⟨dst s, 16⟩, ⟨frame s, 16⟩] s.vg.mem u.vg.mem)
+    fun s u r => loadBytes r.val = u.vg.mem.read (dst s) 16
 
 /-- The blocks at x0 are rewritten in place, and only CBC writes the IV at x4.
 An empty call passes a zero count in x2. -/
 def modeCall {α : Type} (rust : Result α) (blocksOf : α → Slice Block) (m : Mode) (a : Algorithm)
-    (kw : Words) (iv : Block) (blocks : Slice Block) : abi.Call I α where
-  rust := rust
-  code := modeCode m
-  entry s := if blocks.length = 0 then EmptyPre m s else
-    ∃ j : Job, j.start = s ∧ j.mode = m ∧ j.alg = a ∧ j.ks = keyToRoundKeys a kw ∧
-      j.n = blocks.length ∧ j.iv0 = loadBytes iv.val ∧
-      (∀ i < j.n, j.block i = loadBytes blocks.val[i]!.val) ∧ ModePre j
-  frame s u := VG.AArch64.abiPreserved s.vg u.vg ∧ u.x29 = s.x29 ∧
-    abi.Outside (⟨bottom m s, m.depth⟩ :: ⟨s.vg.gpr .x0, 16 * blocks.length⟩ ::
-      if m = .ctr then [] else [⟨s.vg.gpr .x4, 16⟩]) s.vg.mem u.vg.mem
-  output s u result := (blocksOf result).length = blocks.length ∧
-    ∀ i < blocks.length, loadBytes (blocksOf result).val[i]!.val = u.vg.mem.read (rowAddr (s.vg.gpr .x0) i) 16
+    (kw : Words) (iv : Block) (blocks : Slice Block) : ArmPilot.Routine.CallsCall α :=
+  ArmPilot.Routine.callsCall rust (modeCode m)
+    (fun s => if blocks.length = 0 then EmptyPre m s else
+      ∃ j : Job, j.start = s ∧ j.mode = m ∧ j.alg = a ∧ j.ks = keyToRoundKeys a kw ∧
+        j.n = blocks.length ∧ j.iv0 = loadBytes iv.val ∧
+        (∀ i < j.n, j.block i = loadBytes blocks.val[i]!.val) ∧ ModePre j)
+    (fun s u => VG.AArch64.abiPreserved s.vg u.vg ∧ u.x29 = s.x29 ∧
+      abi.Outside (⟨bottom m s, m.depth⟩ :: ⟨s.vg.gpr .x0, 16 * blocks.length⟩ ::
+        if m = .ctr then [] else [⟨s.vg.gpr .x4, 16⟩]) s.vg.mem u.vg.mem)
+    fun s u result => (blocksOf result).length = blocks.length ∧
+      ∀ i < blocks.length, loadBytes (blocksOf result).val[i]!.val =
+        u.vg.mem.read (rowAddr (s.vg.gpr .x0) i) 16
 
 end rind.aarch64.vpaes
 
@@ -182,7 +181,7 @@ open rind.aarch64.vpaes (Block)
 def pair (w : Std.Array U64 2#usize) : BitVec 128 := w.val[1]!.bv ++ w.val[0]!.bv
 
 /-- `NeonTable::new` passes its zeroed table at x0 and the key's words at x1. -/
-def initCall (h : Std.Array U64 2#usize) : abi.Call I NeonTable where
+def initCall (h : Std.Array U64 2#usize) : ArmPilot.Routine.SailCall NeonTable where
   rust := init_asm (Std.Array.repeat 2#usize 0#u64) h
   code := init
   entry s := InitPre s ∧ s.vg.mem.read (s.vg.gpr .x1) 16 = pair h
@@ -203,7 +202,8 @@ structure Arguments (xi : Block) (t : NeonTable) (bs : Slice Block) (s : S) : Pr
   input : Input (s.vg.rd ++ s.vg.wr) s.vg.mem (s.vg.gpr .x2) (bs.val.map fun b => blockBE b.val)
   count : (s.vg.gpr .x3).toNat = 16 * bs.length
 
-def ghashCall (xi : Block) (t : NeonTable) (bs : Slice Block) : abi.Call I Block where
+def ghashCall (xi : Block) (t : NeonTable) (bs : Slice Block) :
+    ArmPilot.Routine.SailCall Block where
   rust := ghash_asm xi t bs
   code := prog
   entry := Arguments xi t bs

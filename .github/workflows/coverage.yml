@@ -1,15 +1,14 @@
 name: coverage
 
 on:
-  schedule:
-    - cron: "0 18 * * *"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: coverage-${{ github.ref }}
+  group: coverage-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -38,7 +37,10 @@ jobs:
           - os: macos-latest
             tier: native
 
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && github.ref == 'refs/heads/main' && github.repository == 'kixel-ai/rind' && fromJSON('["self-hosted","public-async"]') || matrix.os }}
+    # Hosted even on main: on public-async the x86_64 tiers queued for up to
+    # two hours and ran no faster (TESTING.md, "Coverage and lints back on
+    # hosted runners").
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,13 +49,8 @@ jobs:
 
       - uses: ./.github/actions/nix
 
-      # The dev shell's `sde` runs Intel's binaries in a bubblewrap sandbox,
-      # which needs the unprivileged user namespaces Ubuntu's AppArmor denies
-      # an unprofiled program.
-      # See UPSTREAM.md, "Ubuntu's AppArmor denies Intel SDE's sandbox".
-      - name: Allow user namespaces
-        if: runner.environment != 'self-hosted' && runner.os == 'Linux' && runner.arch == 'X64' && matrix.tier == 'native'
-        uses: ./.github/actions/sde-apparmor
+      - uses: ./.github/actions/userns
+        if: runner.os == 'Linux' && runner.arch == 'X64' && matrix.tier == 'native'
 
       # The summary table in the log is this tier's report.
       - name: Measure coverage

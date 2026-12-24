@@ -288,27 +288,26 @@ theorem quad_unpack (lw : Width) (high : Bool) (a0 a1 a2 a3 b0 b1 b2 b3 : BitVec
   rw [quad, quad, unpack_append _ _ _ _ _ _ rfl, unpack_append _ _ _ _ _ _ rfl,
     unpack_append _ _ _ _ _ _ rfl]
 
-/-- The EVEX.512 operations on `zmm0`–`zmm15` with Kraken semantics. -/
-inductive ZBin (d a b : Xmm) : VG.X86_64.ZBinOp → AvxOperation .W512 → Prop
-  | addD : ZBin d a b .vpaddd (.vpadd .W32 (.avx (z d)) (.avx (z a)) (.avx (z b)))
-  | addQ : ZBin d a b .vpaddq (.vpadd .W64 (.avx (z d)) (.avx (z a)) (.avx (z b)))
-  | addW : ZBin d a b .vpaddw (.vpadd .W16 (.avx (z d)) (.avx (z a)) (.avx (z b)))
-  | bytes : ZBin d a b .vpshufb (.vpshufb (.avx (z d)) (.avx (z a)) (.avx (z b)))
-  | lowD : ZBin d a b .vpunpckldq (.vpunpckl .W32 (.avx (z d)) (.avx (z a)) (.avx (z b)))
-  | highD : ZBin d a b .vpunpckhdq (.vpunpckh .W32 (.avx (z d)) (.avx (z a)) (.avx (z b)))
-  | lowQ : ZBin d a b .vpunpcklqdq (.vpunpckl .W64 (.avx (z d)) (.avx (z a)) (.avx (z b)))
-  | highQ : ZBin d a b .vpunpckhqdq (.vpunpckh .W64 (.avx (z d)) (.avx (z a)) (.avx (z b)))
+abbrev zv (r : VReg) := AvxReg.zmm (vreg r)
 
-theorem ZBin.refines {d a b op j} (form : ZBin d a b op j) :
-    Refines (.zop (.zbin op d a b)) (.avx .W64 .W512 j) := by
-  intro s t k h e
-  simp only [VG.X86_64.exec, VG.X86_64.ZOp.exec, Option.some.injEq] at e
-  subst t
-  refine ⟨rfl, rfl, ?_⟩
-  intro _ p
+/-- The EVEX.512 operations on all 32 registers with Kraken semantics. -/
+inductive ZBin (d a b : VReg) : VG.X86_64.ZBinOp → AvxOperation .W512 → Prop
+  | addD : ZBin d a b .vpaddd (.vpadd .W32 (.avx (zv d)) (.avx (zv a)) (.avx (zv b)))
+  | addQ : ZBin d a b .vpaddq (.vpadd .W64 (.avx (zv d)) (.avx (zv a)) (.avx (zv b)))
+  | addW : ZBin d a b .vpaddw (.vpadd .W16 (.avx (zv d)) (.avx (zv a)) (.avx (zv b)))
+  | bytes : ZBin d a b .vpshufb (.vpshufb (.avx (zv d)) (.avx (zv a)) (.avx (zv b)))
+  | lowD : ZBin d a b .vpunpckldq (.vpunpckl .W32 (.avx (zv d)) (.avx (zv a)) (.avx (zv b)))
+  | highD : ZBin d a b .vpunpckhdq (.vpunpckh .W32 (.avx (zv d)) (.avx (zv a)) (.avx (zv b)))
+  | lowQ : ZBin d a b .vpunpcklqdq (.vpunpckl .W64 (.avx (zv d)) (.avx (zv a)) (.avx (zv b)))
+  | highQ : ZBin d a b .vpunpckhqdq (.vpunpckh .W64 (.avx (zv d)) (.avx (zv a)) (.avx (zv b)))
+
+theorem ZBin.step {d a b op j} (form : ZBin d a b op j) (h : Related s k) :
+    let f (i : Nat) := op.sse.eval (s.vz a i) (s.vz b i)
+    Step (.avx .W64 .W512 j) k (s.setVz d (f 0) (f 1) (f 2) (f 3)) := by
+  intro _ _ p
   cases form <;>
     simp only [Instr.interp, Kraken.Effects.All, AvxOperation.interp, AvxRegOrMem.interp,
-      MachineData.setAvx, h.readZ, zmm_quad, quad_shuffle, shuffledBytes]
+      MachineData.setAvx, h.readVz, quad_shuffle, shuffledBytes]
   -- `simp` does not index these lane lemmas, so `rw` applies them.
   all_goals
     first
@@ -324,7 +323,42 @@ theorem ZBin.refines {d a b op j} (form : ZBin d a b op j) :
       | rw [unpackLowQ, unpackLowQ, unpackLowQ, unpackLowQ]
       | rw [unpackHighQ, unpackHighQ, unpackHighQ, unpackHighQ]
     | skip
-    exact ⟨trivial, rfl, rfl, h.setZ d _ _ _ _⟩
+    exact ⟨trivial, rfl, rfl, h.setVz d _ _ _ _⟩
+
+private theorem setVz_frame (s : Cpu) (d : VReg) (l0 l1 l2 l3 : BitVec 128) :
+    let t := s.setVz d l0 l1 l2 l3
+    (t.mem, t.rd, t.wr) = (s.mem, s.rd, s.wr) ∧ t.mxcsr = s.mxcsr := by
+  cases d <;> exact ⟨rfl, rfl⟩
+
+theorem ZBin.zop {d a b : Xmm} {op j} (form : ZBin (.lo d) (.lo a) (.lo b) op j) :
+    Refines (.zop (.zbin op d a b)) (.avx .W64 .W512 j) := by
+  intro s t k h e
+  simp only [VG.X86_64.exec, VG.X86_64.ZOp.exec, Option.some.injEq] at e
+  subst t
+  exact ⟨rfl, rfl, form.step h⟩
+
+/-- VG names the AES keys in `zmm16`–`zmm31` with a separate operation type. -/
+theorem ZBin.zopH {d a : Xmm} {b : VG.X86_64.HReg} {op' op j} (same : op'.sse = op.sse)
+    (form : ZBin (.lo d) (.lo a) (.hi b) op j) :
+    Refines (.zop (.zbinH op' d a b)) (.avx .W64 .W512 j) := by
+  intro s t k h e
+  simp only [VG.X86_64.exec, VG.X86_64.ZOp.exec, Option.some.injEq, same] at e
+  subst t
+  exact ⟨rfl, rfl, form.step h⟩
+
+theorem ZBin.e5op {d a b : VReg} {op' op j} (same : op'.sse = op.sse) (form : ZBin d a b op j) :
+    Refines (.e5op (.bin op' d a b)) (.avx .W64 .W512 j) := by
+  intro s t k h e
+  simp only [VG.X86_64.exec, VG.X86_64.E5Op.exec, Option.some.injEq, same] at e
+  subst t
+  exact ⟨(setVz_frame ..).1, (setVz_frame ..).2, form.step h⟩
+
+theorem ZBin.zv {d a b : VReg} {op j} (form : ZBin d a b op j) :
+    RindRefines (.zv (.bin op d a b)) (.avx .W64 .W512 j) := by
+  intro s t k h e
+  simp only [exec, ZVOp.exec, Option.some.injEq] at e
+  subst t
+  exact ⟨rfl, rfl, (setVz_frame ..).1, (setVz_frame ..).2, form.step h⟩
 
 /-- `vpsllq` and `vpsrlq` by an immediate (EVEX.512.66.0F.W1 73 /6 and /2). -/
 inductive ZShift : VG.X86_64.ZShiftOp →
@@ -361,29 +395,6 @@ theorem zprorq (d r : Xmm) (n : BitVec 8) : Refines (.zop (.vprorq d r n))
     MachineData.setAvx, h.readZ, zmm_quad, imm8_bits]
   rw [quad_map _ _ (by decide) (by decide), rotateQwords, rotateQwords, rotateQwords, rotateQwords]
   exact ⟨trivial, rfl, rfl, h.setZ d _ _ _ _⟩
-
-/-- The EVEX.512 operations on all 32 registers with Kraken semantics. -/
-inductive E5Bin (d a b : VReg) : VG.X86_64.EBinOp → AvxOperation .W512 → Prop
-  | addQ : E5Bin d a b .vpaddq
-      (.vpadd .W64 (.avx (.zmm (vreg d))) (.avx (.zmm (vreg a))) (.avx (.zmm (vreg b))))
-  | bytes : E5Bin d a b .vpshufb
-      (.vpshufb (.avx (.zmm (vreg d))) (.avx (.zmm (vreg a))) (.avx (.zmm (vreg b))))
-
-theorem E5Bin.refines {d a b op j} (form : E5Bin d a b op j) :
-    Refines (.e5op (.bin op d a b)) (.avx .W64 .W512 j) := by
-  intro s t k h e
-  simp only [VG.X86_64.exec, VG.X86_64.E5Op.exec, Option.some.injEq] at e
-  subst t
-  refine ⟨?_, ?_, ?_⟩
-  · cases d <;> rfl
-  · cases d <;> rfl
-  intro _ p
-  cases form <;>
-    simp only [Instr.interp, Kraken.Effects.All, AvxOperation.interp, AvxRegOrMem.interp,
-      MachineData.setAvx, h.readVz, quad_shuffle, shuffledBytes]
-  all_goals
-    try rw [quad_packed _ _ (by decide) (by decide), packedAddQ, packedAddQ, packedAddQ, packedAddQ]
-    exact ⟨trivial, rfl, rfl, h.setVz d _ _ _ _⟩
 
 theorem ZShift.e5refines {op f} (form : ZShift op f) (d r : VReg) (n : BitVec 8) :
     Refines (.e5op (.shift op d r n))
@@ -538,15 +549,30 @@ theorem eprorq (d r : VReg) (n : BitVec 8) : Refines (.eop (.vprorq d r n))
   exact ⟨trivial, rfl, rfl, h.setVy d _⟩
 
 /-- `vpternlogd zmm, zmm, zmm, imm8` (EVEX.512.66.0F3A.W0 25). -/
-theorem zpternlogd (d a b : Xmm) (n : BitVec 8) : Refines (.zop (.vpternlogd d a b n))
-    (.avx .W64 .W512 (.vpternlogd (.avx (z d)) (.avx (z a)) (.avx (z b)) (imm8 n))) := by
+abbrev ternaryZ (d a b : VReg) (n : BitVec 8) : _root_.Instr :=
+  .avx .W64 .W512 (.vpternlogd (.avx (zv d)) (.avx (zv a)) (.avx (zv b)) (imm8 n))
+
+theorem ternaryZ_step (h : Related s k) (d a b : VReg) (n : BitVec 8) :
+    let f (i : Nat) := VG.X86_64.ternlog (s.vz d i) (s.vz a i) (s.vz b i) n
+    Step (ternaryZ d a b n) k (s.setVz d (f 0) (f 1) (f 2) (f 3)) := by
+  simp only [ternlog_eq]
+  intro _ p
+  simp only [Instr.interp, Kraken.Effects.All, AvxOperation.interp, AvxRegOrMem.interp,
+    MachineData.setAvx, h.readVz, imm8_bits, quad_ternary]
+  exact ⟨trivial, rfl, rfl, h.setVz d _ _ _ _⟩
+
+theorem zpternlogd (d a b : Xmm) (n : BitVec 8) :
+    Refines (.zop (.vpternlogd d a b n)) (ternaryZ (.lo d) (.lo a) (.lo b) n) := by
   intro s t k h e
   simp only [VG.X86_64.exec, VG.X86_64.ZOp.exec, Option.some.injEq] at e
   subst t
-  refine ⟨rfl, rfl, ?_⟩
-  intro _ p
-  simp only [Instr.interp, Kraken.Effects.All, AvxOperation.interp, AvxRegOrMem.interp,
-    MachineData.setAvx, h.readZ, zmm_quad, imm8_bits, quad_ternary, ternlog_eq]
-  exact ⟨trivial, rfl, rfl, h.setZ d _ _ _ _⟩
+  exact ⟨rfl, rfl, ternaryZ_step h (.lo d) (.lo a) (.lo b) n⟩
+
+theorem zvpternlogd (d a b : VReg) (n : BitVec 8) :
+    RindRefines (.zv (.vpternlogd d a b n)) (ternaryZ d a b n) := by
+  intro s t k h e
+  simp only [exec, ZVOp.exec, Option.some.injEq] at e
+  subst t
+  exact ⟨rfl, rfl, (setVz_frame ..).1, (setVz_frame ..).2, ternaryZ_step h d a b n⟩
 
 end Rind.X86_64.Ground

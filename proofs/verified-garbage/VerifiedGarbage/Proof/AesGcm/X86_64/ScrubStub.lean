@@ -1,7 +1,7 @@
 module
 
 public import VerifiedGarbage.Proof.AesGcm.X86_64.Callee
-public import VerifiedGarbage.Proof.Framework.X86_64.ScrubFill
+public import VerifiedGarbage.Proof.Framework.X86_64.ScrubCall
 
 /-!
 # AES-GCM on x86-64: the stubs its cleanups are evaluated on

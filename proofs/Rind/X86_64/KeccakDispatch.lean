@@ -1,6 +1,6 @@
 module
 public import Rind.X86_64.S2nSha3
-public import Rind.X86_64.Keccak8Avx512
+public import Rind.X86_64.KeccakRows
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
@@ -11,7 +11,7 @@ What the routines rind's sponge calls compute, from s2n-bignum's contracts in
 `Rind.X86_64.S2nBignum`: `keccak_f1600_spec`, one state; `keccak4_f1600_spec`,
 four; `keccak_nof4_f1600_spec`, the first `N` of four; and
 `keccak_nof8_f1600_spec`, the first `n` of eight, on AVX-512 through rind's own
-eight-way kernel, which `Rind.X86_64.Keccak8Avx512` proves. The sponge's proof,
+eight-way assembly, which `Rind.X86_64.KeccakRows` states. The sponge's proof,
 which `admin/prove` writes for aarch64 from x86_64's, uses these names on both,
 and `Rind.Aarch64.KeccakDispatch` proves aarch64's.
 -/
@@ -240,7 +240,7 @@ theorem generic_nof8_spec (h : RunsSha3) (n : Usize) (hn : 1 ≤ n.val ∧ n.val
       states_getElem! x i hi4, hx0, getElem!_take' _ _ _ hi4]
 
 /-- `keccak_nof8_f1600_spec`: the first `n` of eight states, all eight at
-once on AVX-512, through `Rind.X86_64.Keccak8Avx512`'s kernel. -/
+once on AVX-512. -/
 theorem keccak_nof8_f1600_spec (h : RunsSha3) (n : Usize) (hn : 1 ≤ n.val ∧ n.val ≤ 8)
     (a : Std.Array (Std.Array U64 25#usize) 8#usize) :
     low.x86_64.sha3_keccak8_f1600.sha3_keccak_nof8_f1600 a n mid.sha3.RC ⦃ r =>
@@ -253,7 +253,7 @@ theorem keccak_nof8_f1600_spec (h : RunsSha3) (n : Usize) (hn : 1 ≤ n.val ∧ 
   | some t =>
     simp only
     split
-    · apply WP.spec_mono (keccak8.permute_spec a mid.sha3.RC rc_bv t)
+    · apply WP.spec_mono (keccakLanes.permute_states_spec a)
       intro r hr
       rw [hr, List.map_take]
     · exact generic_nof8_spec h n hn a

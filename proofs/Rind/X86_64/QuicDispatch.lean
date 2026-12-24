@@ -100,8 +100,8 @@ The model departs from the Rust in three ways, and adds no axiom:
 
 Drops are not modelled, as everywhere in the translation. Of the
 header-protection statics, only `CHACHA20` is here. The AES statics are in
-`Dispatch.lean`. `admin/prove` writes the aarch64, armv7, and
-portable models from this file by renaming the target.
+`AesQuicDispatch.lean`. `admin/prove` writes the aarch64, armv7, portable
+and MCU models from this file by renaming the target.
 -/
 
 namespace rind.x86_64.symmetric

@@ -224,8 +224,8 @@ input, and diverges without failing or panicking otherwise. The
 proof uses s2n-bignum's Keccak-f axiom for the tails. It samples eight
 polynomials at a time on
 `low::x86_64::mlkem_sample_poly_ntt_8x`, which `sample_poly_ntt_8x_avx512_spec`
-proves: it lays each padded input into the eight-way Keccak-f's vectors,
-whose proof `Rind/X86_64/Keccak8Avx512.lean` gives, and of each of three
+proves: it lays each padded input into the eight-way Keccak-f's rows,
+whose proof `Rind/X86_64/KeccakLanesProof.lean` gives, and of each of three
 blocks keeps the 12-bit candidates below `q`, 32 at a time, through
 `VPERMB`, `VPSRLVW`, `VPCMPUW`, and `VPCOMPRESSW` over `Rind/X86_64/Simd.lean`'s
 models and `Rind/X86_64/MlKem/AssemblyExternal.lean`'s hand models of its load and
@@ -268,8 +268,8 @@ for a key that holds its decoded form, as every key rind's arithmetic makes
 does, and, on every CPU whose VG check returns (`VgEncapsChecks`), where x86_64's
 AVX2 check returns (`Simd`), `encaps_mitigated_fips` and `MlKemKem.parse_mitigated_fips`, which accepts a key exactly when FIPS
 203's encapsulation key check (`Encaps.KeyCheck`, section 7.2) does. Where
-VG's encapsulation runs, for ML-KEM-768 on every x86_64 CPU and on aarch64
-CPUs with the SHA-3 instructions, the two compose VG's contracts in
+VG's encapsulation runs, for ML-KEM-768 on every x86_64 CPU and on Apple's
+aarch64 cores, the two compose VG's contracts in
 `Rind/<Arch>/VgMlKem.lean` with `Rind/VgMlKemSpec.lean`, which proves VG's
 FIPS 203 spec SymCrypt's at ML-KEM-768 (`ekCheck_eq`, `encapsInternal_eq`),
 and encapsulation falls back to rind's arithmetic where VG's `SampleNTT`
@@ -320,13 +320,15 @@ result only if all nine samples finish, even for implicit rejection. `decaps_par
 either kind of key that holds `dk` (`DkHolds`, whose encapsulation key holds
 its decoded form or none, `EkHas`).
 
-Aeneas does not translate the layer above those entry points: `high::kem`'s
-`Algorithm` trait and generic keys, and `mid::mlkem`'s `FixedArray`, `Vector`,
-and `Params` impls, whose `algorithms!` impls hold each set's constants and
-the MXCSR mitigation, all require auto traits whose built-in impls it cannot
+Aeneas translates the layer above those entry points, `mid::mlkem`'s key
+methods and `high::kem`'s API, generic over their `Params` or `Algorithm`
+impl. It cannot translate the impls: `mid::mlkem`'s `FixedArray`, `Vector`,
+and `Params` impls, whose `algorithms!` methods hold the MXCSR mitigation, and
+`Algorithm`'s for them all require auto traits whose built-in impls it cannot
 translate. `Rind/X86_64/KemModel.lean`, which `admin/prove` also writes for
-aarch64, armv7, and portable, models that Rust by hand and quotes it, and `admin/prove` checks the
-quote and that no translated function calls a `Params` method.
+aarch64, armv7, and portable, models those impls by hand and quotes them.
+`admin/prove` checks the quote, and `admin/lean_kem_params.py` that no
+translated `_mitigated` function reaches a `Params` method.
 `Rind/X86_64/MlKemApi.lean` proves the API over it on all four targets,
 for each set's impl (`params ps`):
 `DecapsulationKey::from_seed`, `generate`, and `new` return a key that holds

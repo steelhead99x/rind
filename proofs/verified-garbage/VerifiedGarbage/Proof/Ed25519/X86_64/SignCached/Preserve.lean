@@ -3,8 +3,6 @@ module
 public import VerifiedGarbage.Proof.Ed25519.X86_64.PublicKey.Base
 import VerifiedGarbage.Proof.Framework.X86_64.Syms
 import VerifiedGarbage.Proof.Sha512.X86_64.Avx2Rolled.Lit
-import VerifiedGarbage.Proof.Sha512.X86_64.Rolled.Lit
-import VerifiedGarbage.Proof.Sha512.X86_64.ShaNi.Lit
 public import VerifiedGarbage.Impl.Ed25519.X86_64.SignCached
 import VerifiedGarbage.Proof.Framework.X86_64.RegUpd
 import VerifiedGarbage.Proof.Framework.X86_64.Exec

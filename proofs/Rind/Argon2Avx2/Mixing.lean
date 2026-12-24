@@ -9,6 +9,15 @@ namespace Rind.Argon2.Avx2
 
 local notation "V" => BitVec 256
 
+/-- A 256-bit vector's 128-bit half `j`. -/
+def half (x : V) (j : Nat) : BitVec 128 := x.extractLsb' (128 * j) 128
+
+/-- A 256-bit vector's 64-bit lane `i`. -/
+def lane64x4 (x : V) (i : Nat) : BitVec 64 := x.extractLsb' (64 * i) 64
+
+/-- The 256-bit vector of four 64-bit lanes, lane 0 lowest. -/
+def ofLanes64x4 (f : Nat → BitVec 64) : V := f 3 ++ f 2 ++ f 1 ++ f 0
+
 /-- A 256-bit vector's 32-bit lane `i`. -/
 def lane32x8 (x : V) (i : Nat) : BitVec 32 := x.extractLsb' (32 * i) 32
 

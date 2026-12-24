@@ -8,6 +8,28 @@ public import Rind.Aarch64.VpaesPlacement
 @[expose] public section
 open VG Rind.AArch64.Vpaes rind.aarch64.asm rind.vale ArmPilot.Routine
 
+namespace ArmPilot.Routine
+
+variable {im : Image} {p : Addr}
+
+/-- A BL's field is `callWord`'s offset, read without a veneer. -/
+theorem LinkedCode.direct {c : Prog Rind.AArch64.isa} (h : LinkedCode im c p) : Loaded im.direct c p where
+  plain := h.plain
+  address := h.address
+  call _ _ at' := h.branch at'
+
+/-- A function `c` calls, at its symbol. -/
+theorem LoadedCalls.helperOf {c body : Prog Rind.AArch64.isa} {f : String} (h : LoadedCalls im c p)
+    (mem : (f, body) ∈ c.calls) : Loaded im.direct body (im.symbols f) :=
+  (h.callee _ mem).direct
+
+theorem LoadedCalls.helper {c body : Prog Rind.AArch64.isa} {f : String} {k : Nat}
+    (h : LoadedCalls im c p) (at' : c.calls[k]? = some (f, body)) :
+    Loaded im.direct body (im.symbols f) :=
+  h.helperOf (List.mem_of_getElem? at')
+
+end ArmPilot.Routine
+
 namespace rind.aarch64.vpaes
 
 variable {dec : Bool} {alg : Algorithm} {ks : List Quad32} {s : S} {im : Image}
@@ -68,27 +90,14 @@ theorem block_sail_ct {a b : ArmPilot.Machine} {u : S} {keys : List Quad32}
 /-- When both BLs encode their callees' addresses, the paired calls are the
 machines' own word-by-word runs. -/
 theorem block_direct {a b : ArmPilot.Machine} {u : S} {keys : List Quad32}
-    (caller : Loaded im.direct (blockCode dec) a.pc)
-    (helpers : if dec then DecryptHelpers im.direct else EncryptHelpers im.direct) (pc : b.pc = a.pc)
+    (loaded : LoadedCalls im (blockCode dec) a.pc) (pc : b.pc = a.pc)
     (pre : BlockPre dec alg ks s) (other : BlockPre dec alg keys u) (pub : Public s u)
     (rel : ArmPilot.RindRelated s a) (rel' : ArmPilot.RindRelated u b)
     (sym : s.vg.syms = im.symbols) (sym' : u.vg.syms = im.symbols) :
-    Paired im.Runs a b (BlockPost dec alg ks s) (BlockPost dec alg keys u) :=
-  (block_sail_ct caller helpers pc pre other pub rel rel' sym sym').direct
-
-/-! The canonical block run also supplies the checked link-register
-preservation needed by `Lifts.routine`. Constant-time equates its trace with
-every run from the same precondition, and determinism then equates the final
-states. -/
-theorem block_preserves_x30 (dec : Bool) (alg : Algorithm) (ks : List Quad32) :
-    PreservesX30 (blockCode dec) (fun s => BlockPre dec alg ks s) := by
-  intro s t b pre run
-  obtain ⟨t', v, canonical, post⟩ := block_run pre
-  have trace : t' = t := by
-    exact block_ct dec alg _ _ _ _ _ _ ⟨ks, pre⟩ ⟨ks, pre⟩
-      ⟨⟨rfl, rfl, rfl, rfl⟩, rfl, rfl⟩ canonical run
-  rw [trace] at canonical
-  obtain ⟨_, rfl⟩ := Exec.det canonical run
-  exact post.abi.1 .x30 (by decide)
+    Paired im.Runs a b (BlockPost dec alg ks s) (BlockPost dec alg keys u) := by
+  refine (block_sail_ct loaded.direct ?_ pc pre other pub rel rel' sym sym').direct
+  cases dec
+  · exact ⟨loaded.helper (k := 0) rfl, loaded.helper (k := 1) rfl⟩
+  · exact ⟨loaded.helper (k := 0) rfl, loaded.helper (k := 1) rfl⟩
 
 end rind.aarch64.vpaes

@@ -14,7 +14,8 @@ import VerifiedGarbage.Proof.Framework.X86_64.Registration
 import VerifiedGarbage.Proof.Framework.X86_64.StackScratch
 import VerifiedGarbage.Proof.Hmac.AnyKey
 public import VerifiedGarbage.Proof.Sha512.X86_64.Variant
-public import VerifiedGarbage.Proof.Sha256.X86_64.Stream.Md
+public import VerifiedGarbage.Proof.Framework.X86_64.ScrubProved
+public import VerifiedGarbage.Proof.Sha256.Md
 public import VerifiedGarbage.Proof.Framework.X86_64.Depth
 public import VerifiedGarbage.Proof.Framework.X86_64.Abi
 import VerifiedGarbage.Proof.Framework.Offset
@@ -26,12 +27,9 @@ import VerifiedGarbage.Proof.Framework.X86_64.StackArgScratch
 import VerifiedGarbage.Proof.Pbkdf2.Scratch
 public import VerifiedGarbage.Impl.StackScratch.X86_64
 public import VerifiedGarbage.Proof.Framework.X86_64.ResidueScrub
-public import VerifiedGarbage.Proof.Framework.X86_64.ScrubSel
 public import VerifiedGarbage.Proof.Framework.X86_64.CalleeSide
 public import VerifiedGarbage.Proof.Hmac.Scratch
 import VerifiedGarbage.Proof.Sha512.X86_64.Avx2Rolled.Lit
-import VerifiedGarbage.Proof.Sha512.X86_64.Rolled.Lit
-import VerifiedGarbage.Proof.Sha512.X86_64.ShaNi.Lit
 
 /-! ### `Pbkdf2.Md.X86_64.AnyKeyCT`, which only this module used -/
 
@@ -1144,83 +1142,6 @@ end
 
 /-! ### `Sha256.X86_64.Variant`, which only this module used -/
 
-section
-
-/-!
-# Implementations of the SHA-256 compression function on x86-64
-
-A `Compress` is what a function that calls the compression function needs
-of it, so that its proof holds for every implementation: each makes
-SHA-256 a variant of the interface `MdHash` on x86-64
-(`Variants/MdHash/X86_64/Sha256*.lean`, `Proof/Pbkdf2/Md/X86_64/Hashes/Sha256.lean`),
-and each function built on it (in `Generic/MdHash/X86_64/`) is emitted once
-for each of them (see `TCB/Emit.lean`).
--/
-
-@[expose] public section
-
-namespace VG.Proof.Sha256.X86_64
-
-open VG.X86_64
-
-/-- An implementation of the SHA-256 compression function on x86-64. -/
-structure Compress where
-  /-- Its symbol and code. -/
-  callee : Impl.Sha256.X86_64.Stream.Callee
-  /-- It is correct and constant time, and keeps what callers need. -/
-  ok : callee.Ok
-  /-- The same with the scratch space it uses (`Callee.so`), which the
-  functions that call it by name give it. -/
-  okS : MdStream.X86_64.CalleeOk (P := Stream.paramsS callee.so) md callee.code
-  hso : callee.so = 0 ∨ callee.so = 112 ∨ callee.so = 560 := by decide
-  /-- It never loads MXCSR. -/
-  mxcsr : callee.code.allInstrs (fun i => !loadsMxcsr i) = true
-  /-- It never writes the stack pointer. -/
-  spSafe : callee.code.all (fun i => !isa.writesSp i) = true
-  /-- It uses no stack, so that the streaming functions calling it can keep
-  their working space in a frame of their own (`Verified.stackScratch`). -/
-  noStack : callee.code.x86_64Depth = 0 := by lit_decide
-  /-- The level of its vector instructions. -/
-  level : Impl.Scrub.X86_64.VecLevel
-  /-- What the cleanup of a function that calls it needs of its code, at
-  that level (`X86_64.Scrub.calleeSide`), evaluated here, once. -/
-  side : X86_64.Scrub.calleeSide callee.code level.level 0 = true
-  /-- What the names of its callers' instances end with (e.g. `_shani`;
-  nothing for the baseline implementation). -/
-  suffix : String
-  /-- The CPU features its code requires, which its callers require too. -/
-  features : List String
-
-end VG.Proof.Sha256.X86_64
-
-end
-
-end
-
-
-/-!
-# Merkle–Damgård hash functions on x86-64, as variants
-
-An `MdHash` is one Merkle–Damgård hash function with one implementation of
-its compression function: each is a variant of the interface `MdHash` on
-x86-64 (`Variants/MdHash/X86_64/`), and each function built on the hash
-function (in `Generic/MdHash/X86_64/`) is emitted once for each of them (see
-`TCB/Emit.lean`): its streaming `update` and `finalize` (when they are not
-shared by several variants, `stream`), HMAC's `init` and `finalize`, and
-PBKDF2's `iterate` and `pbkdf2`, all named with the variant's `suffix`.
-
-`MdHash.of` builds one from what the proofs need of the hash function's
-code (`HashOK`), what the kernel checks of the code HMAC and PBKDF2 add to
-it (`CoreOK`, once for each hash function and amount of working space) and
-of the functions they call (`Callees`, once for each implementation), and the
-satisfiability of the shared contracts, which the kernel checks for each
-instance. Each variant's functions give its compression function the scratch
-space it uses and take the working space they use (`Hash.wOf`), the functions
-other algorithms call by name (`update_scratch`, HMAC's and PBKDF2's
-`_scratch` functions) too: those callers' proofs take the working space of the
-variant's code, at most that of the hash function's slowest implementation.
--/
-
 @[expose] public section
 
 namespace VG.Proof.Pbkdf2.Md.X86_64
@@ -1267,50 +1188,6 @@ def StreamFn.unscrubbed (f : StreamFn) : Unscrubbed f.api X86_64.target where
 /-- The bits of the result of `f`'s function. -/
 abbrev StreamFn.retBits (f : StreamFn) : Nat :=
   f.api.sig.retBits ((X86_64.abi.withConsts f.unscrubbed.consts).withTables f.api.sig f.unscrubbed.tables).ptrBits
-
-/-- A streaming function `f` of `api` with what its cleanup
-(`Impl.Scrub.X86_64.scrubSel`) needs of it: that its postcondition reads the
-memory on return only within the buffers (`post`), and of its code, the
-level of its vector registers, the runs of granules of its stack that may
-hold secrets, the residue analysis and the cleanup's other conditions
-(`sel`), which the variant evaluates once, where it is defined. -/
-structure StreamFnS (api : Api) where
-  f : StreamFn
-  post : X86_64.Scrub.PostOut f.contract f.retBits
-  sel : X86_64.Scrub.SelScrub f.api.sig f.stack f.retBits f.code
-  api_eq : f.api = api := by exact rfl
-
-/-- `s`'s code as emitted, its code and then its cleanup, meets `api`'s
-contract in constant time and returns without secret residue. -/
-theorem StreamFnS.scrubbed {api : Api} (s : StreamFnS api) :
-    VerifiedScrubbed X86_64.target
-      (Impl.Scrub.X86_64.scrubSel s.sel.level s.f.retBits s.f.stack s.sel.runs s.f.code)
-      (api.contract X86_64.abi s.f.stack) (api.sig.retBits 64) := by
-  obtain ⟨f, post, sel, rfl⟩ := s
-  exact f.ofApi ▸ X86_64.Scrub.SelScrub.scrubbed f.unscrubbed sel post
-
-/-- No instruction of `s`'s code as emitted writes `rsp`. -/
-theorem StreamFnS.spSafeFn {api : Api} (s : StreamFnS api) :
-    (Impl.Scrub.X86_64.scrubSel s.sel.level s.f.retBits s.f.stack s.sel.runs s.f.code).all
-      (fun i => !X86_64.target.isa.writesSp i) = true :=
-  X86_64.Scrub.scrubKs_spSafe s.f.spSafe
-
-/-- A variant's streaming `update` and `finalize` and its one-shot `digest`,
-each with its cleanup, for a hash function whose functions' `Api`s are `u`,
-`f` and `d`, and what the names of the functions emitted for it end with. -/
-structure StreamFns (u f d : Api) where
-  suffix : String
-  update : StreamFnS u
-  finalize : StreamFnS f
-  digest : StreamFnS d
-
-/-- The same for a hash function that shares another's `update` (SHA-224,
-SHA-384, SHA-512/224 and SHA-512/256): its `finalize` and one-shot
-`digest`. -/
-structure StreamFns2 (f d : Api) where
-  suffix : String
-  finalize : StreamFnS f
-  digest : StreamFnS d
 
 /-- The bytes of the frame in which HMAC's `finalize` keeps the working space
 of its `_scratch` form (`H.W` words, the hash function's functions' with the

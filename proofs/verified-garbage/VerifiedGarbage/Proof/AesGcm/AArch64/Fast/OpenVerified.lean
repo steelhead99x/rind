@@ -10,7 +10,6 @@ public import VerifiedGarbage.Proof.Gcm.AArch64.Pmull.Groups
 
 import VerifiedGarbage.Proof.AesGcm.AArch64.Fast.OpenCT
 import VerifiedGarbage.Proof.AesGcm.AArch64.Gather.Verified
-import VerifiedGarbage.Proof.AesGcm.AArch64.Frame
 import VerifiedGarbage.Proof.Framework.AArch64.StackArgScratch
 
 /-!
@@ -72,17 +71,5 @@ theorem openCode_verified (v : GcmImpl) (hMK : Proof.Gcm.AArch64.Pmull.MulKey) :
   split
   · exact fastOpen_verified v hMK
   · exact open_verified v
-
-theorem openCode_framed (v : GcmImpl) (hMK : Proof.Gcm.AArch64.Pmull.MulKey) :
-    Verified AArch64.target
-      (Impl.StackScratch.AArch64.withStackArgScratch 2592 2 (openCode v))
-      (Proof.AesGcm.openRoundsContract AArch64.abi 2592) :=
-  AArch64.Verified.stackArgScratch (sig := Spec.Gcm.openSig) (nm := "work") (e := .u64)
-    (n := 320) (pre := Spec.Gcm.openPre AArch64.abi.ptrBits)
-    (post := Proof.AesGcm.openRoundsPost AArch64.abi.ptrBits) (wa := true) (stack := 0) (bytes := 2592)
-    (leak := some (Spec.Gcm.openLeak AArch64.abi.ptrBits))
-    (openCode_verified v hMK) (by decide) (by decide) (openPre_local _) (openPost_local _)
-    (fun vs m m₁ m₂ r hl _ => Proof.AesGcm.openPostOut_local _ vs m m₁ m₂ r hl) openFrameSat_pre
-    (hleak := openLeak_local _)
 
 end VG.Proof.AesGcm.AArch64

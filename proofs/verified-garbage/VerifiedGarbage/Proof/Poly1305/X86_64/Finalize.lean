@@ -1,7 +1,6 @@
 module
 
 public import VerifiedGarbage.Proof.Poly1305.X86_64.Buffer
-public import VerifiedGarbage.Proof.Poly1305.Contract
 public import VerifiedGarbage.Proof.Poly1305.X86_64.Blocks
 import VerifiedGarbage.Proof.Poly1305.X86_64.Lit
 import VerifiedGarbage.Proof.Poly1305.Limbs64
@@ -529,27 +528,5 @@ theorem finalize_ct : ConstantTime isa Proof.Poly1305.finalizeX86_64.pre
   refine Taint.agree_ofRegs fun r hr => ?_
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
   rcases hr with rfl | rfl | rfl <;> with_reducible assumption
-
-theorem finalize_verified :
-    Verified X86_64.target Impl.Poly1305.X86_64.finalize (Proof.Poly1305.finalizeScratchContract X86_64.abi)
-      :=
-  Verified.of_correct finalize_ok finalize_ct
-    { pre := by
-        sig_implies_pre [Proof.Poly1305.finalizeScratchContract, Proof.Poly1305.finalizeScratchSig, Spec.Poly1305.finalizePost,
-          Proof.Poly1305.finalizeX86_64, X86_64.abi, X86_64.argRegs]
-      post := by
-        intro s s' _ h
-        sig_eval [Proof.Poly1305.finalizeScratchContract, Proof.Poly1305.finalizeScratchSig, Spec.Poly1305.finalizePost, X86_64.abi,
-            X86_64.argRegs]
-        intro key msg hb hc
-        exact h.2 key msg hb (count_mod hc)
-      pub := by
-        sig_implies_pub [Proof.Poly1305.finalizeScratchContract, Proof.Poly1305.finalizeScratchSig, Spec.Poly1305.finalizePost,
-          Proof.Poly1305.finalizeX86_64, X86_64.abi, X86_64.argRegs]
-      sat := by
-        sig_implies_sat [Proof.Poly1305.finalizeScratchContract, Proof.Poly1305.finalizeScratchSig, Spec.Poly1305.finalizePost, X86_64.abi,
-          X86_64.argRegs,
-          Proof.Poly1305.X86_64.finalizeSat]
-          [Proof.Poly1305.X86_64.finalizeSat] using Proof.Poly1305.X86_64.finalizeSat }
 
 end VG.Proof.Poly1305.X86_64

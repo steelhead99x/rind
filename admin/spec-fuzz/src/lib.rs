@@ -1,6 +1,9 @@
+use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+
+use spec_tests::Oracle;
 
 const MAX_FRAME: usize = 128 * 1024;
 
@@ -125,32 +128,35 @@ impl Server {
     }
 }
 
-/// Both persistent oracles used by the same fuzz corpus.
-pub struct Oracles {
-    specs: Server,
-    models: Server,
-}
+/// The persistent oracles used by the same fuzz corpus.
+pub struct Oracles(BTreeMap<Oracle, Server>);
 
 impl Oracles {
-    /// Start both executables before processing any inputs.
+    /// Start every executable before processing any inputs.
     pub fn start() -> Self {
-        let start = |var: &str| {
-            let path = std::env::var_os(var).unwrap_or_else(|| panic!("set {var}"));
-            Server::start(Path::new(&path)).unwrap_or_else(|e| panic!("{var} {path:?}: {e}"))
+        let path =
+            |var: &str| PathBuf::from(std::env::var_os(var).unwrap_or_else(|| panic!("set {var}")));
+        let start = |(oracle, path): (Oracle, PathBuf)| {
+            let server = Server::start(&path);
+            (
+                oracle,
+                server.unwrap_or_else(|e| panic!("{}: {e}", path.display())),
+            )
         };
-        Self {
-            specs: start("SPEC_FUZZ_SERVER"),
-            models: start("SPEC_FUZZ_MODELS"),
-        }
+        let specs = [(Oracle::Specs, path("SPEC_FUZZ_SERVER"))];
+        let models = spec_tests::model_paths(&path("SPEC_FUZZ_MODELS"));
+        Self(specs.into_iter().chain(models).map(start).collect())
     }
 
     /// Route requests by the same registry as the vector driver.
     pub fn ask(&mut self, words: &[&str]) -> String {
-        if spec_tests::is_model(words[0]) {
-            self.models.ask(words)
-        } else {
-            self.specs.ask(words)
-        }
+        let server = self.0.get_mut(&spec_tests::oracle(words[0]));
+        server.expect("every oracle started").ask(words)
+    }
+
+    /// Closes every request stream and checks that each server exits cleanly.
+    pub fn finish(self) -> io::Result<()> {
+        self.0.into_values().try_for_each(Server::finish)
     }
 }
 

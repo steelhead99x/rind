@@ -86,8 +86,8 @@ def RunsPbkdf2 : Prop :=
 theorem vg_derive_spec (run : ∀ a, Pbkdf2Exec (vgHash a) (vgS a)) : RunsPbkdf2 := by
   intro a password salt c out hp hs hc hl
   have hd : pbkdf2Digest (vgHash a) = tagLen a := by cases a <;> rfl
-  apply WP.spec_mono (pbkdf2_ffi _ _ (run a) password salt c out
-    (aapcs64_call.vgpbkdf2 (.derive _ _ _ _ _ hp hs hc (by rw [hd]; exact hl))))
+  apply WP.spec_mono (pbkdf2_ffi _ _ (run a) password salt c out hp hs hc (by rw [hd]; exact hl)
+    (aapcs64_call.vgpbkdf2 (.derive _ _ _ _ _ hp hs hc _)))
   rintro r ⟨hr, post⟩
   rw [pbkdf2Hmac_eq a _ _ _ _ hl] at post
   exact ⟨hr, (Option.some.inj post).symm⟩

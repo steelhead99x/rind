@@ -71,13 +71,13 @@ private theorem valid_image (a : Algorithm) (m : Mode) (ks : List Quad32) (iv : 
 theorem mode_witness (a : Algorithm) (m : Mode) (ks : List Quad32) (iv : Quad32) (data : Nat → Quad32)
     (n : Nat) (pos : 0 < n) (hb : 16*n < 2^63) :
     ∃ j, ModePre j ∧ j.alg = a ∧ j.mode = m ∧ j.ks = ks ∧ j.n = n ∧ j.iv0 = iv ∧
-      ∀ i < n, j.block i = data i := by
+      (∀ i < n, j.block i = data i) ∧ j.start.vg.syms consts = 1024 := by
   have stack (x : Addr) (h : (x-(4096-BitVec.ofNat 64 m.depth)).toNat < m.depth) :
       (x-4016).toNat < 80 := by
     cases m <;> simp only [Mode.depth, reduceCtorEq, ↓reduceIte] at h <;> bv_omega
   refine ⟨modeJob a m ks iv data n,
     ⟨valid_image a m ks iv data n hb,pos,rfl,rfl,rfl,rfl,rfl,?_,rfl,rfl,by simp only [modeJob]; decide,?_,?_,?_,
-      ?_,?_,?_,?_,?_,?_,?_⟩,rfl,rfl,rfl,rfl,?_,?_⟩
+      ?_,?_,?_,?_,?_,?_,?_⟩,rfl,rfl,rfl,rfl,?_,?_,rfl⟩
   · intro _; cases m <;> rfl
   · exact ⟨⟨4016,80⟩,by simp [modeJob],by simp only [modeJob]; cases m <;> decide⟩
   · exact ⟨⟨2048,16⟩,by simp [modeJob],by simp only [modeJob]; decide⟩

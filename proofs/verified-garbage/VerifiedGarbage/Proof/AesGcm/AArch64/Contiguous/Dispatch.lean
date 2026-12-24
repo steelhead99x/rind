@@ -2,7 +2,6 @@ module
 
 public import VerifiedGarbage.Proof.AesGcm.AArch64.Contiguous.Guard
 import VerifiedGarbage.Proof.AesGcm.AArch64.RelBase
-import VerifiedGarbage.Proof.AesGcm.AArch64.DirectGather.Select
 import VerifiedGarbage.Proof.Framework.AArch64.Exec
 import VerifiedGarbage.Proof.Framework.EntryBranch
 import VerifiedGarbage.Proof.Framework.AArch64.Residue

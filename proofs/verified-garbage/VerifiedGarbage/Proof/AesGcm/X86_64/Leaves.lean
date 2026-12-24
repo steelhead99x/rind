@@ -1,16 +1,16 @@
 module
 import VerifiedGarbage.Proof.AesGcm.X86_64.GatherWipe
 import VerifiedGarbage.Proof.AesGcm.X86_64.Prepared.Short
-import VerifiedGarbage.Proof.AesGcm.X86_64.ContiguousMasks
+public import VerifiedGarbage.Proof.AesGcm.X86_64.Fast.CT
+public import VerifiedGarbage.Proof.AesGcm.X86_64.Short.SealFin
+public import VerifiedGarbage.Proof.Gcm.X86_64.StitchAvx8.Ct
+public import VerifiedGarbage.Proof.Gcm.X86_64.Stitch.Lit
+import VerifiedGarbage.Proof.AesGcm.X86_64.ContiguousDeferred
+import VerifiedGarbage.Proof.AesGcm.X86_64.DirectGather.Whole
+import VerifiedGarbage.Proof.Aes.X86_64.BlocksVariant
+import VerifiedGarbage.Proof.AesGcm.X86_64.Loops
 public import VerifiedGarbage.Proof.AesGcm.X86_64.ContiguousEntryCT
-import VerifiedGarbage.Proof.AesGcm.X86_64.Short.BoundedReady
-import VerifiedGarbage.Proof.AesGcm.X86_64.Short.BoundedGuard
 
-public import VerifiedGarbage.Impl.AesGcm.X86_64.BoundedGather
-public import VerifiedGarbage.Proof.AesGcm.X86_64.DirectGather.Verified
-import VerifiedGarbage.Proof.AesGcm.X86_64.DirectGather.General
-import VerifiedGarbage.Proof.AesGcm.X86_64.DirectGather.Bulk
-import VerifiedGarbage.Proof.Framework.X86_64.ScrubFill
 
 public import VerifiedGarbage.Proof.AesGcm.X86_64.Instances
 public import VerifiedGarbage.Proof.Framework.X86_64.StackArgScratch
@@ -20,13 +20,11 @@ public import VerifiedGarbage.Proof.Framework.X86_64.Scrub
 public import VerifiedGarbage.Proof.Framework.X86_64.ResidueScrub
 public import VerifiedGarbage.Proof.AesGcm.X86_64.Flag
 import VerifiedGarbage.Proof.AesGcm.X86_64.Scrub
-import VerifiedGarbage.Proof.AesGcm.X86_64.Prepared16.Verified
 import VerifiedGarbage.Proof.AesGcm.X86_64.Frame
 import VerifiedGarbage.Proof.AesGcm.ScratchPrepared16
 import VerifiedGarbage.Proof.AesGcm.Scratch
 import VerifiedGarbage.Proof.Framework.Omega
 import VerifiedGarbage.Proof.AesGcm.X86_64.Arith
-public import VerifiedGarbage.Proof.Variants.AesGcm.X86_64.VaesVpclmul
 public import VerifiedGarbage.Proof.Gcm.X86_64.Stitch.Setup
 import VerifiedGarbage.Proof.Gcm.X86_64.Stitch.Ok
 public import VerifiedGarbage.Proof.Gcm.X86_64.StitchR.Ok
@@ -35,9 +33,7 @@ import VerifiedGarbage.Proof.Framework.AddrArith
 import VerifiedGarbage.Proof.Framework.Inline
 import VerifiedGarbage.Proof.Framework.X86_64.ResidueTaintSound
 public import VerifiedGarbage.Proof.Framework.X86_64.ScrubChunks
-public import VerifiedGarbage.Proof.Variants.AesGcm.X86_64.AesNiPclmulAvx
 public import VerifiedGarbage.Proof.Variants.AesGcm.X86_64.VaesVpclmulAvx512
-public import VerifiedGarbage.Impl.AesGcm.X86_64.StreamClr
 public import VerifiedGarbage.Proof.AesGcm.X86_64.Blocks.Base
 import VerifiedGarbage.Proof.Framework.X86_64.RegUpd
 import VerifiedGarbage.Proof.Framework.X86_64.Reduce
@@ -163,57 +159,6 @@ pointer on entry being 8 off 16), which asks no proof of what the code
 leaves: the wipe, 32 bytes a store at every level but SSE's, costs the same
 whatever the length of the input. -/
 
-/-- `vg_aes_gcm_open_to_prepared`'s postcondition reads the memory on return
-only within the buffers: the output, as long as the input by the
-precondition. -/
-theorem openToPreparedOut (stack : Nat) :
-    PostOut (Spec.Gcm.openToPreparedContract X86_64.abi stack) (Spec.Gcm.openToPreparedSig.retBits 64) :=
-  postOut_of_local_pre ScrubAbi.plain fun vs m m₁ m₂ r hlen hpre hb h => by
-    match vs, hlen with
-    | [ctx, rounds, nonce, nl, aad, al, src, len, dst, dl, tag, tl], _ =>
-      simp only [Spec.Gcm.openToPreparedSig, Sig.bufs, List.mem_cons, List.not_mem_nil, or_false,
-        forall_eq_or_imp, forall_eq, Elem.size] at hb
-      have hdl : dl.toNat = len.toNat := hpre.2.1
-      intro key hk
-      show (match Spec.Gcm.openResult (Spec.Gcm.aes key) (Spec.Gcm.aes key 0) tl.toNat
-          (Spec.Aes.bytesAt m nonce nl.toNat) (Spec.Aes.bytesAt m src len.toNat)
-          (Spec.Aes.bytesAt m aad al.toNat) (Spec.Aes.bytesAt m tag tl.toNat) with
-        | some pt => r = 1 ∧ Spec.Aes.bytesAt m₂ dst len.toNat = pt
-        | none => r = 0 ∧ Spec.Aes.bytesAt m₂ dst len.toNat = List.replicate len.toNat 0)
-      rw [Scrub.bytesAt_of0 hb.2.2.2.2.1 (by omega_arith)]
-      exact h key hk
-
-/-- `vg_aes_gcm_open_to_prepared` of a variant whose loops read only the key
-context. -/
-def openToWPlain (v : GcmVariant) : Unscrubbed Spec.Gcm.openToPreparedApi X86_64.target where
-  suffix := v.impl.suffix
-  code := openToCode v
-  verified := VG.Proof.AesGcm.Flag.openTo_keyed (openToCode_keyed v)
-  spSafe := openToCode_spAll v
-
-/-- `vg_aes_gcm_seal_gather_prepared`'s postcondition reads the memory on
-return only within the buffers: the output and the tag. -/
-theorem sealGatherPreparedOut (stack : Nat) :
-    PostOut (Spec.Gcm.sealGatherPreparedContract X86_64.abi stack)
-      (Spec.Gcm.sealGatherPreparedSig.retBits 64) :=
-  postOut_of_local ScrubAbi.plain fun vs m m₁ m₂ r hlen hb h => by
-    match vs, hlen with
-    | [ctx, rounds, nonce, nl, aad, al, src, sc, dst, len, tag], _ =>
-      simp only [Spec.Gcm.sealGatherPreparedSig, Sig.bufs, List.mem_cons, List.not_mem_nil, or_false,
-        forall_eq_or_imp, forall_eq, Elem.size] at hb
-      intro key hk hg
-      show _ = (Spec.Aes.bytesAt m₂ dst len.toNat, Spec.Aes.bytesAt m₂ tag 16)
-      rw [Scrub.bytesAt_of0 hb.2.2.2.1 (by omega_arith), Scrub.bytesAt_of0 hb.2.2.2.2 (by decide)]
-      exact h key hk hg
-
-/-! ## The one-shot functions over the prepared powers, wiped whole
-
-The one-shot functions of the variants whose loops read prepared powers (48
-of them, `stitchR`, or 16, `R16`), by the flag or the count on those or on
-the key context: each followed by the clearing of its whole frame, which
-clears `zmm16`–`zmm31` too for the AVX-512 variant's code, which writes
-them. -/
-
 /-- `vg_aes_gcm_open_prepared` of a variant whose loops read the 48 prepared
 powers: by the flag, its code on those or on the key context. -/
 def openRPlain (v : GcmVariant) : Unscrubbed Spec.Gcm.openPreparedApi X86_64.target where
@@ -221,14 +166,6 @@ def openRPlain (v : GcmVariant) : Unscrubbed Spec.Gcm.openPreparedApi X86_64.tar
   code := openCodeF v
   verified := VG.Proof.AesGcm.Flag.open_keyed (Flag.open_ofB (Or.inr rfl) (openCodeF_verified v))
   spSafe := openCodeF_spAll v
-
-/-- `vg_aes_gcm_open_prepared` of a variant whose loops read 16 prepared
-powers: by the count, its code on those or on the key context. -/
-def openR16Plain (v : GcmVariant) (r : R16 v) : Unscrubbed Spec.Gcm.openPreparedApi X86_64.target where
-  suffix := v.impl.suffix
-  code := openCodeF16 v
-  verified := VG.Proof.AesGcm.Flag.open_keyed (Flag.open_ofB (Or.inl rfl) (openCodeF16_verified v r))
-  spSafe := openCodeF16_spAll v
 
 end
 
@@ -521,30 +458,6 @@ theorem openW_of (v : GcmVariant) (s : Bool) (ks : Nat) (hs : v.impl.short = s) 
   exact verifiedScrubbedAllFill (api := Spec.Gcm.openPreparedApi) (ks := ks) (n := blkN) (a := withStackArgScratch 2608 4 (Impl.AesGcm.X86_64.Fn.openCode v.impl.short stub5))
     (openWPlain v) v.lv (openPreparedOut _) hf hks (Nat.le_refl _) (ha := ha)
 
-theorem streamEncryptW_of (v : GcmVariant) (ks : Nat) (hks : ks ≤ v.lv.level)
-    (ha : stubSide (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamEncrypt stub5)) ks blkN 2608 [] = true) :
-    VerifiedScrubbed target (Impl.AesGcm.X86_64.Fn.streamEncryptW v.lv v.impl.callees)
-      (Spec.Gcm.streamEncryptPreparedApi.contract X86_64.abi 2608) 0 := by
-  have hf := streamEncrypt_fill _ (callees_side v)
-  exact verifiedScrubbedAllFill (api := Spec.Gcm.streamEncryptPreparedApi) (ks := ks) (n := blkN) (a := withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamEncrypt stub5))
-    ({ suffix := v.impl.suffix
-       code := withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamEncrypt v.impl.callees)
-       stack := 2608
-       verified := VG.Proof.AesGcm.Flag.streamEncrypt_keyed (Flag.streamEncrypt_of_base (streamEncrypt_framed v.impl))
-       spSafe := X86_64.withStackArgScratch_spSafe (streamEncrypt_spSafe v.impl) }) v.lv (streamEncryptPreparedOut _) hf hks (Nat.le_refl _) (ha := ha)
-
-theorem streamDecryptW_of (v : GcmVariant) (ks : Nat) (hks : ks ≤ v.lv.level)
-    (ha : stubSide (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamDecrypt stub5)) ks blkN 2608 [] = true) :
-    VerifiedScrubbed target (Impl.AesGcm.X86_64.Fn.streamDecryptW v.lv v.impl.callees)
-      (Spec.Gcm.streamDecryptPreparedApi.contract X86_64.abi 2608) 0 := by
-  have hf := streamDecrypt_fill _ (callees_side v)
-  exact verifiedScrubbedAllFill (api := Spec.Gcm.streamDecryptPreparedApi) (ks := ks) (n := blkN) (a := withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamDecrypt stub5))
-    ({ suffix := v.impl.suffix
-       code := withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamDecrypt v.impl.callees)
-       stack := 2608
-       verified := VG.Proof.AesGcm.Flag.streamDecrypt_keyed (Flag.streamDecrypt_of_base (streamDecrypt_framed v.impl))
-       spSafe := X86_64.withStackArgScratch_spSafe (streamDecrypt_spSafe v.impl) }) v.lv (streamDecryptPreparedOut _) hf hks (Nat.le_refl _) (ha := ha)
-
 theorem openR_of (v : GcmVariant) (s : Bool) (ks : Nat) (hs : v.impl.short = s) (hks : ks ≤ v.lvA.level)
     (ha : stubSide (Impl.Gcm.X86_64.Flag.onFlag 48 (withStackArgScratch 2608 4 (Impl.AesGcm.X86_64.Fn.openCodeP s stub5)) (withStackArgScratch 2608 4 (Impl.AesGcm.X86_64.Fn.openCode s stub5))) ks blkN 2632 [] = true) :
     VerifiedScrubbed target (Impl.AesGcm.X86_64.Fn.openP v.lvA 48 v.impl.short (v.impl.withBlk (blkR v)) v.impl.callees)
@@ -556,92 +469,6 @@ theorem openR_of (v : GcmVariant) (s : Bool) (ks : Nat) (hs : v.impl.short = s) 
     (Fill.ite .ae (Fill.seq (Fill.seq (Fill.block []) (Fill.block [])) hp) hb)
   exact verifiedScrubbedAllFill (api := Spec.Gcm.openPreparedApi) (ks := ks) (n := blkN) (a := Impl.Gcm.X86_64.Flag.onFlag 48 (withStackArgScratch 2608 4 (Impl.AesGcm.X86_64.Fn.openCodeP v.impl.short stub5)) (withStackArgScratch 2608 4 (Impl.AesGcm.X86_64.Fn.openCode v.impl.short stub5)))
     (openRPlain v) v.lvA (openPreparedOut _) hf hks (Nat.le_refl _) (ha := ha)
-
-theorem streamEncryptR_of (v : GcmVariant) (ks : Nat) (hks : ks ≤ v.lv.level)
-    (ha : stubSide (Impl.Gcm.X86_64.Flag.onFlag 48 (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamEncrypt stub5)) (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamEncrypt stub5))) ks blkN 2608 [] = true) :
-    VerifiedScrubbed target (Impl.AesGcm.X86_64.Fn.streamEncryptP v.lv 48 (v.impl.withBlk (blkR v)) v.impl.callees)
-      (Spec.Gcm.streamEncryptPreparedApi.contract X86_64.abi 2608) 0 := by
-  have hp := streamEncrypt_fill _ (withBlk_side v (blkR v) (blkR_sides v))
-  have hb := streamEncrypt_fill _ (callees_side v)
-  have hf := Fill.seq (Fill.block (Impl.Gcm.X86_64.Flag.testFlag 48))
-    (Fill.ite .ae (Fill.seq (Fill.seq (Fill.block []) (Fill.block [])) hp) hb)
-  exact verifiedScrubbedAllFill (api := Spec.Gcm.streamEncryptPreparedApi) (ks := ks) (n := blkN) (a := Impl.Gcm.X86_64.Flag.onFlag 48 (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamEncrypt stub5)) (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamEncrypt stub5)))
-    ({ suffix := v.impl.suffix
-       code := streamEncryptCodeF v
-       stack := 2608
-       verified := VG.Proof.AesGcm.Flag.streamEncrypt_keyed
-         (Flag.streamEncrypt_ofB (Or.inr rfl) (streamEncryptCodeF_verified v))
-       spSafe := streamEncryptCodeF_spAll v }) v.lv (streamEncryptPreparedOut _) hf hks (Nat.le_refl _) (ha := ha)
-
-theorem streamDecryptR_of (v : GcmVariant) (ks : Nat) (hks : ks ≤ v.lv.level)
-    (ha : stubSide (Impl.Gcm.X86_64.Flag.onFlag 48 (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamDecrypt stub5)) (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamDecrypt stub5))) ks blkN 2608 [] = true) :
-    VerifiedScrubbed target (Impl.AesGcm.X86_64.Fn.streamDecryptP v.lv 48 (v.impl.withBlk (blkR v)) v.impl.callees)
-      (Spec.Gcm.streamDecryptPreparedApi.contract X86_64.abi 2608) 0 := by
-  have hp := streamDecrypt_fill _ (withBlk_side v (blkR v) (blkR_sides v))
-  have hb := streamDecrypt_fill _ (callees_side v)
-  have hf := Fill.seq (Fill.block (Impl.Gcm.X86_64.Flag.testFlag 48))
-    (Fill.ite .ae (Fill.seq (Fill.seq (Fill.block []) (Fill.block [])) hp) hb)
-  exact verifiedScrubbedAllFill (api := Spec.Gcm.streamDecryptPreparedApi) (ks := ks) (n := blkN) (a := Impl.Gcm.X86_64.Flag.onFlag 48 (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamDecrypt stub5)) (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamDecrypt stub5)))
-    ({ suffix := v.impl.suffix
-       code := Impl.Gcm.X86_64.Flag.onFlag 48
-         (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamDecrypt (v.impl.withBlk (blkR v))))
-         (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamDecrypt v.impl.callees))
-       stack := 2608
-       verified := VG.Proof.AesGcm.Flag.streamDecrypt_keyed (Flag.streamDecrypt_onFlag
-         (streamDecryptPrepared_framed v.impl (blkR v)) (streamDecrypt_framed v.impl))
-       spSafe := VG.X86_64.onFlag_spSafe
-         (X86_64.withStackArgScratch_spSafe (streamDecryptM_spSafe v.impl (blkR v)))
-         (X86_64.withStackArgScratch_spSafe (streamDecrypt_spSafe v.impl)) }) v.lv (streamDecryptPreparedOut _) hf hks (Nat.le_refl _) (ha := ha)
-
-theorem openR16_of (v : GcmVariant) (r : R16 v) (s : Bool) (ks : Nat) (hs : v.impl.short = s) (hks : ks ≤ v.lvA.level)
-    (ha : stubSide (Impl.Gcm.X86_64.Flag.onFlag 16 (withStackArgScratch 2608 4 (Impl.AesGcm.X86_64.Fn.openCodeP s stub5)) (withStackArgScratch 2608 4 (Impl.AesGcm.X86_64.Fn.openCode s stub5))) ks blkN 2632 [] = true) :
-    VerifiedScrubbed target (Impl.AesGcm.X86_64.Fn.openP v.lvA 16 v.impl.short (v.impl.withBlk (blkR16 v)) v.impl.callees)
-      (Spec.Gcm.openPreparedApi.contract X86_64.abi 2632) 32 := by
-  rw [← hs] at ha
-  have hp := openCodeP_fill _ (CalleesSide.mono v.lv_le_lvA (withBlk_side v (blkR16 v) (blkR16_sides v))) v.impl.short
-  have hb := openCode_fill _ (CalleesSide.mono v.lv_le_lvA (callees_side v)) v.impl.short
-  have hf := Fill.seq (Fill.block (Impl.Gcm.X86_64.Flag.testFlag 16))
-    (Fill.ite .ae (Fill.seq (Fill.seq (Fill.block []) (Fill.block [])) hp) hb)
-  exact verifiedScrubbedAllFill (api := Spec.Gcm.openPreparedApi) (ks := ks) (n := blkN) (a := Impl.Gcm.X86_64.Flag.onFlag 16 (withStackArgScratch 2608 4 (Impl.AesGcm.X86_64.Fn.openCodeP v.impl.short stub5)) (withStackArgScratch 2608 4 (Impl.AesGcm.X86_64.Fn.openCode v.impl.short stub5)))
-    (openR16Plain v r) v.lvA (openPreparedOut _) hf hks (Nat.le_refl _) (ha := ha)
-
-theorem streamEncryptR16_of (v : GcmVariant) (ks : Nat) (hks : ks ≤ v.lv.level)
-    (ha : stubSide (Impl.Gcm.X86_64.Flag.onFlag 16 (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamEncrypt stub5)) (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamEncrypt stub5))) ks blkN 2608 [] = true) :
-    VerifiedScrubbed target (Impl.AesGcm.X86_64.Fn.streamEncryptP v.lv 16 (v.impl.withBlk (blkR16 v)) v.impl.callees)
-      (Spec.Gcm.streamEncryptPreparedApi.contract X86_64.abi 2608) 0 := by
-  have hp := streamEncrypt_fill _ (withBlk_side v (blkR16 v) (blkR16_sides v))
-  have hb := streamEncrypt_fill _ (callees_side v)
-  have hf := Fill.seq (Fill.block (Impl.Gcm.X86_64.Flag.testFlag 16))
-    (Fill.ite .ae (Fill.seq (Fill.seq (Fill.block []) (Fill.block [])) hp) hb)
-  exact verifiedScrubbedAllFill (api := Spec.Gcm.streamEncryptPreparedApi) (ks := ks) (n := blkN) (a := Impl.Gcm.X86_64.Flag.onFlag 16 (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamEncrypt stub5)) (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamEncrypt stub5)))
-    ({ suffix := v.impl.suffix
-       code := streamEncryptCodeF16 v
-       stack := 2608
-       verified := VG.Proof.AesGcm.Flag.streamEncrypt_keyed
-         (Flag.streamEncrypt_ofB (Or.inl rfl) (streamEncryptCodeF16_verified v))
-       spSafe := streamEncryptCodeF16_spAll v }) v.lv (streamEncryptPreparedOut _) hf hks (Nat.le_refl _) (ha := ha)
-
-theorem streamDecryptR16_of (v : GcmVariant) (ks : Nat) (hks : ks ≤ v.lv.level)
-    (ha : stubSide (Impl.Gcm.X86_64.Flag.onFlag 16 (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamDecrypt stub5)) (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamDecrypt stub5))) ks blkN 2608 [] = true) :
-    VerifiedScrubbed target (Impl.AesGcm.X86_64.Fn.streamDecryptP v.lv 16 (v.impl.withBlk (blkR16 v)) v.impl.callees)
-      (Spec.Gcm.streamDecryptPreparedApi.contract X86_64.abi 2608) 0 := by
-  have hp := streamDecrypt_fill _ (withBlk_side v (blkR16 v) (blkR16_sides v))
-  have hb := streamDecrypt_fill _ (callees_side v)
-  have hf := Fill.seq (Fill.block (Impl.Gcm.X86_64.Flag.testFlag 16))
-    (Fill.ite .ae (Fill.seq (Fill.seq (Fill.block []) (Fill.block [])) hp) hb)
-  exact verifiedScrubbedAllFill (api := Spec.Gcm.streamDecryptPreparedApi) (ks := ks) (n := blkN) (a := Impl.Gcm.X86_64.Flag.onFlag 16 (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamDecrypt stub5)) (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamDecrypt stub5)))
-    ({ suffix := v.impl.suffix
-       code := Impl.Gcm.X86_64.Flag.onFlag 16
-         (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamDecrypt (v.impl.withBlk (blkR16 v))))
-         (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamDecrypt v.impl.callees))
-       stack := 2608
-       verified := VG.Proof.AesGcm.Flag.streamDecrypt_keyed (Flag.streamDecrypt_onFlag16
-         (streamDecryptPrepared16_framed v.impl (blkR16 v)) (streamDecrypt_framed v.impl))
-       spSafe := VG.X86_64.onFlag_spSafe
-         (X86_64.withStackArgScratch_spSafe (streamDecryptM_spSafe v.impl (blkR16 v)))
-         (X86_64.withStackArgScratch_spSafe (streamDecrypt_spSafe v.impl)) }) v.lv (streamDecryptPreparedOut _) hf hks (Nat.le_refl _) (ha := ha)
-
-/-! ## By the kind of interleaved loops -/
 
 /-- `Spec.Gcm.openPreparedApi`'s function as emitted over `v` meets its contract in
 constant time and returns without secret residue: `openW_of`, its code over
@@ -656,32 +483,6 @@ theorem openW_scrubbed (v : GcmVariant) :
     · exact openW_of _ true 2 rfl (GcmImpl.lv_le _ (StitchName.lv .vaesAvx512)).2.2.2 (by lit_decide)
     · exact openW_of _ false 1 rfl (GcmImpl.lv_le _ (StitchName.lv .aesniAvx)).2.2.2 (by lit_decide)
 
-/-- `Spec.Gcm.streamEncryptPreparedApi`'s function as emitted over `v` meets its contract in
-constant time and returns without secret residue: `streamEncryptW_of`, its code over
-stubs evaluated for each kind of interleaved loops. -/
-theorem streamEncryptW_scrubbed (v : GcmVariant) :
-    VerifiedScrubbed target (Impl.AesGcm.X86_64.Fn.streamEncryptW v.lv v.impl.callees)
-      (Spec.Gcm.streamEncryptPreparedApi.contract X86_64.abi 2608) 0 := by
-  rcases v with ⟨ctr, key, gh, _ | ⟨name, sfx, fs, eP, dP, pP, pR, tP⟩⟩
-  · exact streamEncryptW_of _ 0 (Nat.zero_le _) (by lit_decide)
-  · cases name
-    · exact streamEncryptW_of _ 1 (GcmImpl.lv_le _ (StitchName.lv .vaes)).2.2.2 (by lit_decide)
-    · exact streamEncryptW_of _ 2 (GcmImpl.lv_le _ (StitchName.lv .vaesAvx512)).2.2.2 (by lit_decide)
-    · exact streamEncryptW_of _ 1 (GcmImpl.lv_le _ (StitchName.lv .aesniAvx)).2.2.2 (by lit_decide)
-
-/-- `Spec.Gcm.streamDecryptPreparedApi`'s function as emitted over `v` meets its contract in
-constant time and returns without secret residue: `streamDecryptW_of`, its code over
-stubs evaluated for each kind of interleaved loops. -/
-theorem streamDecryptW_scrubbed (v : GcmVariant) :
-    VerifiedScrubbed target (Impl.AesGcm.X86_64.Fn.streamDecryptW v.lv v.impl.callees)
-      (Spec.Gcm.streamDecryptPreparedApi.contract X86_64.abi 2608) 0 := by
-  rcases v with ⟨ctr, key, gh, _ | ⟨name, sfx, fs, eP, dP, pP, pR, tP⟩⟩
-  · exact streamDecryptW_of _ 0 (Nat.zero_le _) (by lit_decide)
-  · cases name
-    · exact streamDecryptW_of _ 1 (GcmImpl.lv_le _ (StitchName.lv .vaes)).2.2.2 (by lit_decide)
-    · exact streamDecryptW_of _ 2 (GcmImpl.lv_le _ (StitchName.lv .vaesAvx512)).2.2.2 (by lit_decide)
-    · exact streamDecryptW_of _ 1 (GcmImpl.lv_le _ (StitchName.lv .aesniAvx)).2.2.2 (by lit_decide)
-
 /-- `Spec.Gcm.openPreparedApi`'s function as emitted over `v` meets its contract in
 constant time and returns without secret residue: `openR_of`, its code over
 stubs evaluated for each kind of interleaved loops. -/
@@ -694,71 +495,6 @@ theorem openR_scrubbed (v : GcmVariant) :
     · exact openR_of _ false 1 rfl (GcmImpl.lv_le _ ((StitchName.lv .vaes).join .avx)).2.2.2 (by lit_decide)
     · exact openR_of _ true 2 rfl (GcmImpl.lv_le _ ((StitchName.lv .vaesAvx512).join .avx)).2.2.2 (by lit_decide)
     · exact openR_of _ false 1 rfl (GcmImpl.lv_le _ ((StitchName.lv .aesniAvx).join .avx)).2.2.2 (by lit_decide)
-
-/-- `Spec.Gcm.streamEncryptPreparedApi`'s function as emitted over `v` meets its contract in
-constant time and returns without secret residue: `streamEncryptR_of`, its code over
-stubs evaluated for each kind of interleaved loops. -/
-theorem streamEncryptR_scrubbed (v : GcmVariant) :
-    VerifiedScrubbed target (Impl.AesGcm.X86_64.Fn.streamEncryptP v.lv 48 (v.impl.withBlk (blkR v)) v.impl.callees)
-      (Spec.Gcm.streamEncryptPreparedApi.contract X86_64.abi 2608) 0 := by
-  rcases v with ⟨ctr, key, gh, _ | ⟨name, sfx, fs, eP, dP, pP, pR, tP⟩⟩
-  · exact streamEncryptR_of _ 0 (Nat.zero_le _) (by lit_decide)
-  · cases name
-    · exact streamEncryptR_of _ 1 (GcmImpl.lv_le _ (StitchName.lv .vaes)).2.2.2 (by lit_decide)
-    · exact streamEncryptR_of _ 2 (GcmImpl.lv_le _ (StitchName.lv .vaesAvx512)).2.2.2 (by lit_decide)
-    · exact streamEncryptR_of _ 1 (GcmImpl.lv_le _ (StitchName.lv .aesniAvx)).2.2.2 (by lit_decide)
-
-/-- `Spec.Gcm.streamDecryptPreparedApi`'s function as emitted over `v` meets its contract in
-constant time and returns without secret residue: `streamDecryptR_of`, its code over
-stubs evaluated for each kind of interleaved loops. -/
-theorem streamDecryptR_scrubbed (v : GcmVariant) :
-    VerifiedScrubbed target (Impl.AesGcm.X86_64.Fn.streamDecryptP v.lv 48 (v.impl.withBlk (blkR v)) v.impl.callees)
-      (Spec.Gcm.streamDecryptPreparedApi.contract X86_64.abi 2608) 0 := by
-  rcases v with ⟨ctr, key, gh, _ | ⟨name, sfx, fs, eP, dP, pP, pR, tP⟩⟩
-  · exact streamDecryptR_of _ 0 (Nat.zero_le _) (by lit_decide)
-  · cases name
-    · exact streamDecryptR_of _ 1 (GcmImpl.lv_le _ (StitchName.lv .vaes)).2.2.2 (by lit_decide)
-    · exact streamDecryptR_of _ 2 (GcmImpl.lv_le _ (StitchName.lv .vaesAvx512)).2.2.2 (by lit_decide)
-    · exact streamDecryptR_of _ 1 (GcmImpl.lv_le _ (StitchName.lv .aesniAvx)).2.2.2 (by lit_decide)
-
-/-- `Spec.Gcm.openPreparedApi`'s function as emitted over `v` meets its contract in
-constant time and returns without secret residue: `openR16_of`, its code over
-stubs evaluated for each kind of interleaved loops. -/
-theorem openR16_scrubbed (v : GcmVariant) (r : R16 v) :
-    VerifiedScrubbed target (Impl.AesGcm.X86_64.Fn.openP v.lvA 16 v.impl.short (v.impl.withBlk (blkR16 v)) v.impl.callees)
-      (Spec.Gcm.openPreparedApi.contract X86_64.abi 2632) 32 := by
-  rcases v with ⟨ctr, key, gh, _ | ⟨name, sfx, fs, eP, dP, pP, pR, tP⟩⟩
-  · exact openR16_of _ r false 1 rfl (GcmImpl.lv_le _ ((VecLevel.sse).join .avx)).2.2.2 (by lit_decide)
-  · cases name
-    · exact openR16_of _ r false 1 rfl (GcmImpl.lv_le _ ((StitchName.lv .vaes).join .avx)).2.2.2 (by lit_decide)
-    · exact openR16_of _ r true 2 rfl (GcmImpl.lv_le _ ((StitchName.lv .vaesAvx512).join .avx)).2.2.2 (by lit_decide)
-    · exact openR16_of _ r false 1 rfl (GcmImpl.lv_le _ ((StitchName.lv .aesniAvx).join .avx)).2.2.2 (by lit_decide)
-
-/-- `Spec.Gcm.streamEncryptPreparedApi`'s function as emitted over `v` meets its contract in
-constant time and returns without secret residue: `streamEncryptR16_of`, its code over
-stubs evaluated for each kind of interleaved loops. -/
-theorem streamEncryptR16_scrubbed (v : GcmVariant) :
-    VerifiedScrubbed target (Impl.AesGcm.X86_64.Fn.streamEncryptP v.lv 16 (v.impl.withBlk (blkR16 v)) v.impl.callees)
-      (Spec.Gcm.streamEncryptPreparedApi.contract X86_64.abi 2608) 0 := by
-  rcases v with ⟨ctr, key, gh, _ | ⟨name, sfx, fs, eP, dP, pP, pR, tP⟩⟩
-  · exact streamEncryptR16_of _ 0 (Nat.zero_le _) (by lit_decide)
-  · cases name
-    · exact streamEncryptR16_of _ 1 (GcmImpl.lv_le _ (StitchName.lv .vaes)).2.2.2 (by lit_decide)
-    · exact streamEncryptR16_of _ 2 (GcmImpl.lv_le _ (StitchName.lv .vaesAvx512)).2.2.2 (by lit_decide)
-    · exact streamEncryptR16_of _ 1 (GcmImpl.lv_le _ (StitchName.lv .aesniAvx)).2.2.2 (by lit_decide)
-
-/-- `Spec.Gcm.streamDecryptPreparedApi`'s function as emitted over `v` meets its contract in
-constant time and returns without secret residue: `streamDecryptR16_of`, its code over
-stubs evaluated for each kind of interleaved loops. -/
-theorem streamDecryptR16_scrubbed (v : GcmVariant) :
-    VerifiedScrubbed target (Impl.AesGcm.X86_64.Fn.streamDecryptP v.lv 16 (v.impl.withBlk (blkR16 v)) v.impl.callees)
-      (Spec.Gcm.streamDecryptPreparedApi.contract X86_64.abi 2608) 0 := by
-  rcases v with ⟨ctr, key, gh, _ | ⟨name, sfx, fs, eP, dP, pP, pR, tP⟩⟩
-  · exact streamDecryptR16_of _ 0 (Nat.zero_le _) (by lit_decide)
-  · cases name
-    · exact streamDecryptR16_of _ 1 (GcmImpl.lv_le _ (StitchName.lv .vaes)).2.2.2 (by lit_decide)
-    · exact streamDecryptR16_of _ 2 (GcmImpl.lv_le _ (StitchName.lv .vaesAvx512)).2.2.2 (by lit_decide)
-    · exact streamDecryptR16_of _ 1 (GcmImpl.lv_le _ (StitchName.lv .aesniAvx)).2.2.2 (by lit_decide)
 
 end VG.Proof.AesGcm.X86_64
 
@@ -818,22 +554,6 @@ theorem decryptTo_fill {k : Nat} {n : String → Nat} (g c : Fn) (hg : calleeSid
       (Impl.AesGcm.X86_64.BlocksToDec.decryptTo g c) := by
   fill_calls
 
-theorem openSplit_fill {k : Nat} {n : String → Nat} (c : Callees) (T : Fn)
-    (h1 : calleeSide c.ctr.code k (n "c") = true) (h3 : calleeSide c.gh.code k (n "g") = true)
-    (hT : calleeSide T.code k (n "T") = true) :
-    Fill k n (Impl.AesGcm.X86_64.OpenSplit.openSplit stub5 toDecStub)
-      (Impl.AesGcm.X86_64.OpenSplit.openSplit c T) := by
-  fill_calls
-
-/-- `openSplit`'s code over stubs, evaluated once. -/
-theorem openSplit_stub : stubCallee (Impl.AesGcm.X86_64.OpenSplit.openSplit stub5 toDecStub) 0 (fun _ => 24) 56 = true := by
-  lit_decide
-
-theorem openToSplit_fill {k : Nat} {n : String → Nat} (S : Fn) (hS : calleeSide S.code k (n "S") = true) :
-    Fill k n (withStackArgScratch 2624 6 (Impl.AesGcm.X86_64.OpenToSplit.openToSplit splitStub))
-      (withStackArgScratch 2624 6 (Impl.AesGcm.X86_64.OpenToSplit.openToSplit S)) := by
-  fill_calls
-
 /-- `v`'s callees meet `CalleesSide` at the level `lvTW`. -/
 theorem callees_sideTW (v : GcmVariant) : CalleesSide v.lvTW.level v.impl.callees :=
   CalleesSide.mono (level_join_left _ _) (callees_side v)
@@ -849,28 +569,6 @@ theorem blkToDecB_side (v : GcmVariant) : calleeSide (blkToDecB v v.ctrTo).fn.co
     (decryptTo_fill (n := fun _ => 0) _ _ (calleeSide_mono hl (Nat.le_refl 0) v.impl.gh.side)
       (calleeSide_mono (level_join_right _ _) (Nat.le_refl 0) v.ctrTo.side))
     (Nat.zero_le _) (by lit_decide)
-
-/-- `v`'s `vg_aes_gcm_open_split` on the key context. -/
-theorem openSplitFnB_side (v : GcmVariant) : calleeSide (openSplitFnB v v.ctrTo).fn.code v.lvTW.level 56 = true :=
-  have h := callees_sideTW v
-  have m := fun {c : Prog isa} (hc : calleeSide c v.lvTW.level 8 = true) =>
-    calleeSide_mono (Nat.le_refl _) (show 8 ≤ 24 by decide) hc
-  calleeSide_of_fill (ks := 0)
-    (openSplit_fill (n := fun _ => 24) _ _ (m h.ctr) (m h.gh) (blkToDecB_side v))
-    (Nat.zero_le _) openSplit_stub
-
-/-- `Spec.Gcm.openToPreparedApi`'s function on the key context, as emitted
-over `v` (`Impl.AesGcm.X86_64.Fn.openToW`), meets its contract in constant
-time and returns without secret residue. -/
-theorem openToW_scrubbed (v : GcmVariant) :
-    VerifiedScrubbed target (Impl.AesGcm.X86_64.Fn.openToW v.lvTW (openSplitFnB v v.ctrTo).fn)
-      (Spec.Gcm.openToPreparedApi.contract X86_64.abi 2776) 32 :=
-  verifiedScrubbedAllFill (api := Spec.Gcm.openToPreparedApi) (ks := 0) (n := fun _ => 56)
-    (a := withStackArgScratch 2624 6 (Impl.AesGcm.X86_64.OpenToSplit.openToSplit splitStub))
-    (openToWPlain v) v.lvTW (openToPreparedOut _) (openToSplit_fill _ (openSplitFnB_side v))
-    (Nat.zero_le _) (Nat.le_refl _)
-
-/-! ## On prepared powers -/
 
 /-- `open`'s code on 48 prepared powers or on the key context, over stubs. -/
 theorem openCodeF_fill (v : GcmVariant) :
@@ -969,77 +667,6 @@ theorem toDec_fill {k : Nat} {n : String → Nat} (dec : Fn) (hd : calleeSide de
       (Impl.AesGcm.X86_64.BlocksToDec.decrypt dec P al) := by
   cases P <;> fill_calls
 
-/-- `BlocksToDec.decrypt` over stubs, with the out-of-place loops named `n`
-if any, evaluated once for each. -/
-theorem toDec_stub : (n : Option StitchToName) →
-    stubCallee (Impl.AesGcm.X86_64.BlocksToDec.decrypt ⟨"d", .block []⟩ (n.map StitchToName.decToR) true)
-      ((n.map StitchToName.lv).getD .sse).level (fun _ => 8) 24 = true
-  | none => by lit_decide
-  | some .vaes => by lit_decide
-  | some .vaesAvx512 => by lit_decide
-  | some .aesniAvx => by lit_decide
-
-theorem toDecF_side_of (v : GcmVariant) {M : Gcm.X86_64.Stitch.CtxMode} (B : BlkFn M)
-    (hB : calleeSide B.dec.code v.lv.level 8 = true) (st : Option (StitchToDecCode M true)) (n : Option StitchToName)
-    (hst : st.map (·.dec) = n.map StitchToName.decToR) (hn : ((n.map StitchToName.lv).getD .sse).level ≤ v.lvT.level) :
-    calleeSide (BlkToDecFn.ofBlocks "" B st).fn.code v.lvT.level 24 = true := by
-  show calleeSide (Impl.AesGcm.X86_64.BlocksToDec.decrypt B.dec (st.map (·.dec)) true) _ 24 = true
-  rw [hst]
-  exact calleeSide_of_fill (toDec_fill (n := fun _ => 8) _
-    (calleeSide_mono (Nat.le_trans v.lv_le_lvA v.lvA_le_lvT) (Nat.le_refl _) hB) _ true) hn (toDec_stub n)
-
-/-- `v`'s `vg_aes_gcm_decrypt_blocks_to_prepared` meets what the cleanup of
-its callers needs of it. -/
-theorem blkToDecF_side (v : GcmVariant) : calleeSide (blkToDecF v).fn.code v.lvT.level 24 = true := by
-  have hB := (blkF_sides v).2
-  have hl := v.toLv_le_lvT
-  rcases v with ⟨ctr, key, gh, _ | ⟨name, sfx, fs, eP, dP, pP, pR, _ | ⟨tname, tpiece, tpP, tpR, _ | q⟩⟩⟩
-  · exact toDecF_side_of _ _ hB _ none rfl (Nat.zero_le _)
-  · exact toDecF_side_of _ _ hB _ none rfl (Nat.zero_le _)
-  · exact toDecF_side_of _ _ hB _ none rfl (Nat.zero_le _)
-  · cases tname
-    · exact toDecF_side_of _ _ hB _ (some .vaes) rfl hl
-    · exact toDecF_side_of _ _ hB _ (some .vaesAvx512) rfl hl
-    · exact toDecF_side_of _ _ hB _ (some .aesniAvx) rfl hl
-
-/-- `v`'s `vg_aes_gcm_open_split_prepared`, as `openSplitFnB_side`. -/
-theorem openSplitFnF_side (v : GcmVariant) : calleeSide (openSplitFnF v).fn.code v.lvT.level 56 = true :=
-  have h := callees_sideT v
-  have m := fun {c : Prog isa} (hc : calleeSide c v.lvT.level 8 = true) =>
-    calleeSide_mono (Nat.le_refl _) (show 8 ≤ 24 by decide) hc
-  calleeSide_of_fill (ks := 0)
-    (openSplit_fill (n := fun _ => 24) _ _ (m h.ctr) (m h.gh) (blkToDecF_side v))
-    (Nat.zero_le _) openSplit_stub
-
-/-- `v`'s `vg_aes_gcm_decrypt_blocks_to_prepared16` meets what the cleanup of
-its callers needs of it. -/
-theorem blkToDecF16_side (v : GcmVariant) : calleeSide (blkToDecF16 v).fn.code v.lvT.level 24 = true := by
-  have hB := (blkF16_sides v).2
-  have hl := v.toLv_le_lvT
-  rcases v with ⟨ctr, key, gh, _ | ⟨name, sfx, fs, eP, dP, pP, pR, _ | ⟨tname, tpiece, tpP, tpR, _ | q⟩⟩⟩
-  · exact toDecF_side_of _ _ hB _ none rfl (Nat.zero_le _)
-  · exact toDecF_side_of _ _ hB _ none rfl (Nat.zero_le _)
-  · exact toDecF_side_of _ _ hB _ none rfl (Nat.zero_le _)
-  · cases tname
-    · exact toDecF_side_of _ _ hB _ (some .vaes) rfl hl
-    · exact toDecF_side_of _ _ hB _ none rfl (Nat.zero_le _)
-    · exact toDecF_side_of _ _ hB _ (some .aesniAvx) rfl hl
-
-/-- `v`'s `vg_aes_gcm_open_split_prepared16`, as `openSplitFnB_side`. -/
-theorem openSplitFnF16_side (v : GcmVariant) : calleeSide (openSplitFnF16 v).fn.code v.lvT.level 56 = true :=
-  have h := callees_sideT v
-  have m := fun {c : Prog isa} (hc : calleeSide c v.lvT.level 8 = true) =>
-    calleeSide_mono (Nat.le_refl _) (show 8 ≤ 24 by decide) hc
-  calleeSide_of_fill (ks := 0)
-    (openSplit_fill (n := fun _ => 24) _ _ (m h.ctr) (m h.gh) (blkToDecF16_side v))
-    (Nat.zero_le _) openSplit_stub
-
-theorem openToStackF_eq (v : GcmVariant) : openToStackF v = 2776 := by
-  unfold openToStackF openToStackR openToStack; split <;> rfl
-
-theorem openToStackF16_eq (v : GcmVariant) : openToStackF16 v = 2776 := by
-  unfold openToStackF16 openToStackR16 openToStack; split <;> rfl
-
 /-- The stub of `vg_aes_gcm_open_prepared<suffix>_core`. -/
 def openStubO : Fn := ⟨"O", .block []⟩
 
@@ -1048,17 +675,6 @@ def splitStubF : Fn := ⟨"F", .block []⟩
 
 /-- The stack the stubs of `open_to` on prepared powers stand for. -/
 def openToN : String → Nat := fun s => if s = "O" then 2632 else 56
-
-theorem openToP_fill {k : Nat} {n : String → Nat} (t : Nat) (sel : Bool)
-    (w : Impl.ChaCha20Poly1305.X86_64.SealGather.Width) (fO fS S : Fn)
-    (hO : calleeSide fO.code k (n "O") = true) (hF : calleeSide fS.code k (n "F") = true)
-    (hS : calleeSide S.code k (n "S") = true) :
-    Fill k n (Impl.Gcm.X86_64.Flag.onFlag t (Impl.AesGcm.X86_64.Fn.openToCodeP sel w openStubO splitStubF)
-        (withStackArgScratch 2624 6 (Impl.AesGcm.X86_64.OpenToSplit.openToSplit splitStub)))
-      (Impl.Gcm.X86_64.Flag.onFlag t (Impl.AesGcm.X86_64.Fn.openToCodeP sel w fO fS)
-        (withStackArgScratch 2624 6 (Impl.AesGcm.X86_64.OpenToSplit.openToSplit S))) := by
-  unfold Impl.AesGcm.X86_64.Fn.openToCodeP
-  fill_calls
 
 /-- The level of `copyBytes w`: SSE's, VEX's or EVEX's. -/
 def widthLv : Impl.ChaCha20Poly1305.X86_64.SealGather.Width → Nat
@@ -1071,62 +687,11 @@ theorem copyW_cases (i : GcmImpl) : i.copyW = .x16 ∨ i.copyW = .y32 := by
   · exact .inr rfl
   · exact .inl rfl
 
-theorem openToP_stub (t : Nat) (ht : t = 16 ∨ t = 48) (sel : Bool) (w : Impl.ChaCha20Poly1305.X86_64.SealGather.Width)
-    (hw : w = .x16 ∨ w = .y32) :
-    stubSide (Impl.Gcm.X86_64.Flag.onFlag t (Impl.AesGcm.X86_64.Fn.openToCodeP sel w openStubO splitStubF)
-        (withStackArgScratch 2624 6 (Impl.AesGcm.X86_64.OpenToSplit.openToSplit splitStub)))
-      (widthLv w) openToN 2776 [] = true := by
-  rcases ht with rfl | rfl <;> rcases hw with rfl | rfl <;> cases sel <;> lit_decide
-
 theorem width_le (v : GcmVariant) (w : Impl.ChaCha20Poly1305.X86_64.SealGather.Width) (hw : w = .x16 ∨ w = .y32) :
     widthLv w ≤ v.lvT.level := by
   rcases hw with rfl | rfl
   · exact Nat.zero_le _
   · exact v.one_le_lvT
-
-/-- `Spec.Gcm.openToPreparedApi`'s function over `v` on 48 prepared powers or
-the key context, as emitted (`Impl.AesGcm.X86_64.Fn.openToP`), meets its
-contract in constant time and returns without secret residue. -/
-theorem openToR_scrubbed (v : GcmVariant) :
-    VerifiedScrubbed target
-      (Impl.AesGcm.X86_64.Fn.openToP v.lvT 48 v.stitchToDecR.isSome v.impl.copyW (openFnF v).fn (openSplitFnF v).fn
-        (openSplitFnB v v.ctrTo).fn)
-      (Spec.Gcm.openToPreparedApi.contract X86_64.abi 2776) 32 := by
-  have hO := calleeSide_mono v.lvA_le_lvT (show 2632 ≤ openToN "O" by decide) (openCodeF_side v)
-  have hF := calleeSide_mono (Nat.le_refl _) (show 56 ≤ openToN "F" by decide) (openSplitFnF_side v)
-  have hS := calleeSide_mono v.lvTW_le_lvT (show 56 ≤ openToN "S" by decide) (openSplitFnB_side v)
-  have ha := openToP_stub 48 (.inr rfl) v.stitchToDecR.isSome v.impl.copyW (copyW_cases v.impl)
-  exact verifiedScrubbedAllFill (api := Spec.Gcm.openToPreparedApi) (n := openToN) (rb := 32) (stack := 2776)
-    (a := Impl.Gcm.X86_64.Flag.onFlag 48 (Impl.AesGcm.X86_64.Fn.openToCodeP v.stitchToDecR.isSome v.impl.copyW openStubO splitStubF)
-      (withStackArgScratch 2624 6 (Impl.AesGcm.X86_64.OpenToSplit.openToSplit splitStub)))
-    { suffix := v.impl.suffix
-      code := Impl.Gcm.X86_64.Flag.onFlag 48 (openToCodeF v) (openToCode v)
-      stack := 2776
-      verified := VG.Proof.AesGcm.Flag.openTo_keyed (openToStackF_eq v ▸ openToCodeR_onFlag v)
-      spSafe := openToCodeR_onFlag_spAll v } v.lvT (openToPreparedOut _) (openToP_fill 48 _ _ _ _ _ hO hF hS) (width_le v _ (copyW_cases v.impl)) (Nat.le_refl _)
-    (ha := ha)
-
-/-- `Spec.Gcm.openToPreparedApi`'s function over `v` on 16 prepared powers or
-the key context, as emitted (`Impl.AesGcm.X86_64.Fn.openToP`), meets its
-contract in constant time and returns without secret residue. -/
-theorem openToR16_scrubbed (v : GcmVariant) (r : R16 v) :
-    VerifiedScrubbed target
-      (Impl.AesGcm.X86_64.Fn.openToP v.lvT 16 v.stitchToDecR16.isSome v.impl.copyW (openFnF16 v r).fn (openSplitFnF16 v).fn
-        (openSplitFnB v v.ctrTo).fn)
-      (Spec.Gcm.openToPreparedApi.contract X86_64.abi 2776) 32 := by
-  have hO := calleeSide_mono v.lvA_le_lvT (show 2632 ≤ openToN "O" by decide) (openCodeF16_side v)
-  have hF := calleeSide_mono (Nat.le_refl _) (show 56 ≤ openToN "F" by decide) (openSplitFnF16_side v)
-  have hS := calleeSide_mono v.lvTW_le_lvT (show 56 ≤ openToN "S" by decide) (openSplitFnB_side v)
-  have ha := openToP_stub 16 (.inl rfl) v.stitchToDecR16.isSome v.impl.copyW (copyW_cases v.impl)
-  exact verifiedScrubbedAllFill (api := Spec.Gcm.openToPreparedApi) (n := openToN) (rb := 32) (stack := 2776)
-    (a := Impl.Gcm.X86_64.Flag.onFlag 16 (Impl.AesGcm.X86_64.Fn.openToCodeP v.stitchToDecR16.isSome v.impl.copyW openStubO splitStubF)
-      (withStackArgScratch 2624 6 (Impl.AesGcm.X86_64.OpenToSplit.openToSplit splitStub)))
-    { suffix := v.impl.suffix
-      code := Impl.Gcm.X86_64.Flag.onFlag 16 (openToCodeF16 v r) (openToCode v)
-      stack := 2776
-      verified := VG.Proof.AesGcm.Flag.openTo_keyed (openToStackF16_eq v ▸ openToCodeR16_onFlag v r)
-      spSafe := openToCodeR16_onFlag_spAll v r } v.lvT (openToPreparedOut _) (openToP_fill 16 _ _ _ _ _ hO hF hS) (width_le v _ (copyW_cases v.impl)) (Nat.le_refl _)
-    (ha := ha)
 
 end VG.Proof.AesGcm.X86_64
 
@@ -1201,20 +766,6 @@ theorem streamFinishS_fill {k : Nat} {n : String → Nat} (c : Callees) (h : Cal
   obtain ⟨h1, h2, h3, he, hd⟩ := h
   fill_calls
 
-theorem initFn_side (v : GcmVariant) : calleeSide (initFn v.impl).fn.code v.lv.level 2576 = true :=
-  calleeSide_of_fill (ks := 0) (streamInitS_fill _ (callees_side0 v)) (Nat.zero_le _) (by lit_decide)
-
-theorem aadFn_side (v : GcmVariant) : calleeSide (aadFn v.impl).fn.code v.lv.level 2576 = true :=
-  calleeSide_of_fill (ks := 0) (streamAadS_fill _ (callees_side0 v)) (Nat.zero_le _) (by lit_decide)
-
-theorem finFn_side (v : GcmVariant) : calleeSide (finFn v.impl).fn.code v.lv.level 2584 = true :=
-  calleeSide_of_fill (ks := 0) (streamFinishS_fill _ (callees_side0 v)) (Nat.zero_le _) (by lit_decide)
-
-theorem encFn_side (v : GcmVariant) : calleeSide (encFn v.impl).fn.code v.lv.level 2608 = true :=
-  calleeSide_of_fill (ks := 0) (streamEncrypt_fill _ (callees_side v)) (Nat.zero_le _) (by lit_decide)
-
-/-! ## The out-of-place whole-blocks functions -/
-
 theorem blocksTo_fill {k : Nat} {n : String → Nat} (enc : Fn) (he : calleeSide enc.code k (n "e") = true)
     (P : Option (Prog isa)) (al F : Bool) :
     Fill k n (Impl.AesGcm.X86_64.BlocksTo.encrypt ⟨"e", .block []⟩ P al F)
@@ -1231,74 +782,14 @@ theorem blocksTo_stub : (n : Option StitchToName) →
   | some .vaesAvx512 => by lit_decide
   | some .aesniAvx => by lit_decide
 
-theorem blkTo_side_of (v : GcmVariant) {M : Gcm.X86_64.Stitch.CtxMode} (B : BlkFn M)
-    (hB : calleeSide B.enc.code v.lv.level 8 = true) (st : Option (StitchToCode M false)) (n : Option StitchToName)
-    (hst : st.map (·.enc) = n.map StitchToName.enc ∧ encFullTo st = (n.map StitchToName.full).getD false)
-    (hn : ((n.map StitchToName.lv).getD .sse).level ≤ v.lvG.level) :
-    calleeSide (StreamTo.BlkToFn.ofBlocks "" B st).fn.code v.lvG.level 24 = true := by
-  show calleeSide (Impl.AesGcm.X86_64.BlocksTo.encrypt B.enc (st.map (·.enc)) false (encFullTo st)) _ 24 = true
-  rw [hst.1, hst.2]
-  exact calleeSide_of_fill (blocksTo_fill (n := fun _ => 8) _
-    (calleeSide_mono v.lv_le_lvG (Nat.le_refl _) hB) _ false _) hn (blocksTo_stub n)
-
-/-- `v`'s `vg_aes_gcm_encrypt_blocks_to`. -/
-theorem blkTo_side (v : GcmVariant) : calleeSide (blkTo v).fn.code v.lvG.level 24 = true := by
-  have hB := (blkB_sides v).1
-  have hl := v.toLv_le_lvG
-  rcases v with ⟨ctr, key, gh, _ | ⟨name, sfx, fs, eP, dP, pP, pR, _ | ⟨tname, tpiece, tpP, tpR, tpD⟩⟩⟩
-  · exact blkTo_side_of _ _ hB _ none ⟨rfl, rfl⟩ (Nat.zero_le _)
-  · exact blkTo_side_of _ _ hB _ none ⟨rfl, rfl⟩ (Nat.zero_le _)
-  · cases tname
-    · exact blkTo_side_of _ _ hB _ (some .vaes) ⟨rfl, rfl⟩ hl
-    · exact blkTo_side_of _ _ hB _ (some .vaesAvx512) ⟨rfl, rfl⟩ hl
-    · exact blkTo_side_of _ _ hB _ (some .aesniAvx) ⟨rfl, rfl⟩ hl
-
-theorem streamTo_fill {k : Nat} {n : String → Nat} (blk enc : Fn) (hb : calleeSide blk.code k (n "B") = true)
-    (he : calleeSide enc.code k (n "E") = true) :
-    Fill k n (withStackArgScratch 2232 3 (Impl.AesGcm.X86_64.StreamTo.encrypt (fnStub "B") (fnStub "E")))
-      (withStackArgScratch 2232 3 (Impl.AesGcm.X86_64.StreamTo.encrypt blk enc)) := by
-  fill_calls
-
 /-- The stack the stubs of `vg_aes_gcm_stream_encrypt_to` stand for. -/
 def streamToN : String → Nat := fun s => if s = "B" then 24 else 2608
-
-theorem streamTo_stub :
-    stubCallee (withStackArgScratch 2232 3 (Impl.AesGcm.X86_64.StreamTo.encrypt (fnStub "B") (fnStub "E")))
-      0 streamToN 4856 = true := by
-  lit_decide
-
-/-- `v`'s `vg_aes_gcm_stream_encrypt_to`. -/
-theorem toFn_side (v : GcmVariant) : calleeSide (toFn v).fn.code v.lvG.level 4856 = true :=
-  calleeSide_of_fill (streamTo_fill _ _ (calleeSide_mono (Nat.le_refl _) (show 24 ≤ streamToN "B" by decide) (blkTo_side v))
-    (calleeSide_mono v.lv_le_lvG (show 2608 ≤ streamToN "E" by decide) (encFn_side v))) (Nat.zero_le _) streamTo_stub
-
-/-! ## `vg_aes_gcm_seal_split` -/
 
 /-- The stub of `vg_aes_gcm_encrypt_blocks_to`. -/
 def toStub : Fn := fnStub "T"
 
-/-- `GcmImpl.splitFin` over stubs. -/
-def stubSplitFin (s f : Bool) : Prog isa :=
-  if s then Impl.AesGcm.X86_64.Short.finish
-  else if f then Impl.AesGcm.X86_64.Short.finishWith Impl.AesGcm.X86_64.Short.finKsA
-  else Impl.AesGcm.X86_64.SealSplit.finCalls stub5
-
-/-- `GcmImpl.splitMid` over stubs. -/
-def stubSplitMid (s f : Bool) : Prog isa :=
-  if s then Impl.AesGcm.X86_64.SealSplit.runShort stub5 toStub (stubSplitFin s f)
-  else Impl.AesGcm.X86_64.SealSplit.run stub5 toStub (stubSplitFin s f)
-
 /-- The stack the stubs of `seal_split` stand for. -/
 def splitN : String → Nat := fun s => if s = "T" then 24 else 8
-
-theorem splitMid_fill {k : Nat} {n : String → Nat} (i : GcmImpl) (c : Callees) (fTo : Fn)
-    (h : CalleesSideN k n c) (h₀ : CalleesSideN k n i.callees) (hT : calleeSide fTo.code k (n "T") = true) :
-    Fill k n (withStackArgScratch 2616 5 (Impl.AesGcm.X86_64.SealSplit.«seal» (stubSplitMid i.short i.fin)))
-      (withStackArgScratch 2616 5 (Impl.AesGcm.X86_64.SealSplit.«seal» (i.splitMid c fTo))) := by
-  obtain ⟨h1, h2, h3, he, hd⟩ := h
-  obtain ⟨g1, g2, g3, ge, gd⟩ := h₀
-  unfold GcmImpl.splitMid GcmImpl.splitFin stubSplitMid stubSplitFin
-  fill_calls
 
 /-- `v`'s callees meet `CalleesSideN` with the stacks `splitN`. -/
 theorem callees_sideS (v : GcmVariant) {M : Gcm.X86_64.Stitch.CtxMode} (B : BlkFn M) (k : Nat)
@@ -1315,28 +806,6 @@ theorem callees_sideS (v : GcmVariant) {M : Gcm.X86_64.Stitch.CtxMode} (B : BlkF
 def gatherN : String → Nat := fun s =>
   if s = "Se" ∨ s = "SeF" then 2624 else if s = "Sp" ∨ s = "SpF" then 2672 else if s = "To" ∨ s = "ToF" then 4856
   else if s = "Fi" then 2584 else if s = "I" ∨ s = "A" then 2576 else if s = "e" ∨ s = "d" then 8 else 0
-
-theorem gather_fill {k : Nat} {n : String → Nat} (t ts : Nat) (Se Sp I A To Fi : Fn)
-    (hSe : calleeSide Se.code k (n "Se") = true) (hSp : calleeSide Sp.code k (n "Sp") = true)
-    (hI : calleeSide I.code k (n "I") = true) (hA : calleeSide A.code k (n "A") = true)
-    (hTo : calleeSide To.code k (n "To") = true) (hFi : calleeSide Fi.code k (n "Fi") = true) :
-    Fill k n (Impl.AesGcm.X86_64.Fn.sealGatherCode t ts (fnStub "Se") (fnStub "Sp") (fnStub "I") (fnStub "A")
-        (fnStub "To") (fnStub "Fi"))
-      (Impl.AesGcm.X86_64.Fn.sealGatherCode t ts Se Sp I A To Fi) := by
-  fill_calls
-
-/-- `seal_gather` over stubs, copying below `t` bytes and sealing a first
-slice of `ts` bytes in place: those of each kind of out-of-place loops. -/
-theorem gather_stub : (n : Option StitchToName) →
-    stubSide (Impl.AesGcm.X86_64.Fn.sealGatherCode
-        (match n with | some .vaesAvx512 => 768 | some .vaes => 16384 | some .aesniAvx => 3072 | none => 2 ^ 31 - 1)
-        (match n with | some .vaesAvx512 => 752 | some .vaes => 1024 | some .aesniAvx => 384 | none => 2 ^ 31 - 17)
-        (fnStub "Se") (fnStub "Sp") (fnStub "I") (fnStub "A") (fnStub "To") (fnStub "Fi"))
-      0 gatherN 5128 [] = true
-  | none => by lit_decide
-  | some .vaes => by lit_decide
-  | some .vaesAvx512 => by lit_decide
-  | some .aesniAvx => by lit_decide
 
 theorem copyBelow_eq (v : GcmVariant) : copyBelow v =
     match (v.stitch.bind (·.toPart)).map (·.name) with
@@ -1372,32 +841,6 @@ theorem streamEncryptCodeF16_side (v : GcmVariant) : calleeSide (streamEncryptCo
       (streamEncrypt_fill _ (callees_side v))))
     (Nat.zero_le _) (streamEncP_stub 16 (.inl rfl))
 
-theorem streamEncryptClr_fill {k : Nat} (c : Callees) (h : CalleesSide k c) :
-    Fill k blkN (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamEncryptClr stub5 .avx))
-      (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamEncryptClr c .avx)) := by
-  obtain ⟨h1, h2, h3, he, hd⟩ := h
-  fill_calls
-
-theorem streamEncClr_stub :
-    stubCallee (Impl.Gcm.X86_64.Flag.onFlag 16
-        (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamEncryptClr stub5 .avx))
-        (withStackArgScratch 2584 1 (Impl.AesGcm.X86_64.streamEncryptClr stub5 .avx))) 1 blkN 2608 = true := by
-  lit_decide
-
-/-- `v`'s `stream_encrypt` on 16 prepared powers as `seal_gather` calls it
-(`streamEncryptCodeF16S`), at the level `lvA`. -/
-theorem streamEncryptCodeF16S_side (v : GcmVariant) :
-    calleeSide (streamEncryptCodeF16S v) v.lvA.level 2608 = true := by
-  unfold streamEncryptCodeF16S
-  split
-  · exact calleeSide_of_fill
-      (Fill.seq (Fill.block (Impl.Gcm.X86_64.Flag.testFlag 16)) (Fill.ite .ae
-        (Fill.seq (Fill.seq (Fill.block []) (Fill.block []))
-          (streamEncryptClr_fill _ (CalleesSide.mono v.lv_le_lvA (withBlk_side v (blkR16 v) (blkR16_sides v)))))
-        (streamEncryptClr_fill _ (CalleesSide.mono v.lv_le_lvA (callees_side v)))))
-      (Nat.le_trans (level_join_right v.own .avx) (v.impl.lv_le _).2.2.2) streamEncClr_stub
-  · exact calleeSide_mono v.lv_le_lvA (Nat.le_refl _) (streamEncryptCodeF16_side v)
-
 /-- `BlocksTo.encrypt` over a stub on prepared powers, with the out-of-place
 loop named `n` if any, evaluated once for each. -/
 theorem blocksToP_stub : (n : Option StitchToName) →
@@ -1407,16 +850,6 @@ theorem blocksToP_stub : (n : Option StitchToName) →
   | some .vaes => by lit_decide
   | some .vaesAvx512 => by lit_decide
   | some .aesniAvx => by lit_decide
-
-theorem blkToP_legacy_side_of (v : GcmVariant) {M : Gcm.X86_64.Stitch.CtxMode} (B : BlkFn M)
-    (hB : calleeSide B.enc.code v.lv.level 8 = true) (st : Option (StitchToCode M true)) (n : Option StitchToName)
-    (hst : st.map (·.enc) = n.map StitchToName.encR ∧ encFullTo st = (n.map StitchToName.fullR).getD false)
-    (hn : ((n.map StitchToName.lv).getD .sse).level ≤ v.lvG.level) :
-    calleeSide (StreamTo.BlkToFn.ofBlocks "" B st).fn.code v.lvG.level 24 = true := by
-  show calleeSide (Impl.AesGcm.X86_64.BlocksTo.encrypt B.enc (st.map (·.enc)) true (encFullTo st)) _ 24 = true
-  rw [hst.1, hst.2]
-  exact calleeSide_of_fill (blocksTo_fill (n := fun _ => 8) _
-    (calleeSide_mono v.lv_le_lvG (Nat.le_refl _) hB) _ true _) hn (blocksToP_stub n)
 
 theorem encryptPrepared_fill {k : Nat} {n : String → Nat} (c g : Fn) (p : Prog isa) {minimum : Nat}
     (hc : calleeSide c.code k (n "t") = true) (hg : calleeSide g.code k (n "g") = true) :
@@ -1437,107 +870,6 @@ theorem encryptAesniShort_stub :
     stubCallee (Impl.AesGcm.X86_64.BlocksToDec.encryptPrepared ctrToStub ghStub
       Impl.Gcm.X86_64.StitchAvx8.encBuffers true 5) 1 (fun _ => 0) 24 = true := by lit_decide
 
-theorem blkToP_side_of (v : GcmVariant) {M : Gcm.X86_64.Stitch.CtxMode} (B : BlkFn M)
-    (hB : calleeSide B.enc.code v.lv.level 8 = true) (st : Option (StitchToCode M true)) (n : Option StitchToName)
-    (hst : st.map (·.enc) = n.map StitchToName.encR ∧ encFullTo st = (n.map StitchToName.fullR).getD false)
-    (hn : ((n.map StitchToName.lv).getD .sse).level ≤ v.lvG.level)
-    (flags : ∀ nm, n = some nm → v.shortBackend = some nm)
-    (fused : FusedShortOk M) :
-    calleeSide (StreamTo.BlkToFn.ofPreparedBlocks "" v.gh.impl v.ctr.ctrTo B v.shortBackend fused st).fn.code v.lvG.level 24 = true := by
-  cases st with
-  | none =>
-    cases n with
-    | none => exact blkToP_legacy_side_of v B hB none none ⟨rfl,rfl⟩ hn
-    | some nm => simp at hst
-  | some q =>
-    obtain ⟨p,full,ok,pc⟩ := q
-    cases n with
-    | none => simp at hst
-    | some nm =>
-      have he : p = nm.encR := Option.some.inj hst.1
-      have hf : full = true := by
-        cases nm <;> exact hst.2
-      subst p
-      subst full
-      have hc := calleeSide_mono (Nat.le_trans (level_join_right v.lv v.ctrTo.level)
-        (level_join_left (v.lv.join v.ctrTo.level) v.toLv)) (Nat.le_refl _) v.ctrTo.side
-      have hg := calleeSide_mono (Nat.le_trans (v.impl.lv_le v.own).2.2.1 v.lv_le_lvG) (Nat.le_refl _) v.impl.gh.side
-      simp only [StreamTo.BlkToFn.ofPreparedBlocks, flags nm rfl]
-      cases nm
-      · exact calleeSide_of_fill (encryptPrepared_fill (n := fun _ => 0) _ _ _ hc hg) hn encryptVaesShort_stub
-      · exact calleeSide_of_fill (encryptPrepared_fill (n := fun _ => 0) _ _ _ hc hg) hn (encryptPrepared_stub .vaesAvx512)
-      · exact calleeSide_of_fill (encryptPrepared_fill (n := fun _ => 0) _ _ _ hc hg) hn encryptAesniShort_stub
-
-/-- `v`'s `blkToR`. -/
-theorem blkToR_side (v : GcmVariant) : calleeSide (blkToR v).fn.code v.lvG.level 24 = true := by
-  have hB := (blkR_sides v).1
-  have fused : FusedShortOk Gcm.X86_64.Stitch.CtxMode.prepared := ⟨fun _ h =>
-    Gcm.X86_64.StitchR.encToFromTwo_ok 24 (by decide) h, fun _ h =>
-    Gcm.X86_64.StitchAvx8.encBuffers_ok 24 (by decide) h⟩
-  have side := blkToP_side_of v (blkR v) hB v.stitchToR
-  have hl := v.toLv_le_lvG
-  rcases v with ⟨ctr, key, gh, _ | ⟨name, sfx, fs, eP, dP, pP, pR, _ | ⟨tname, tpiece, tpP, _ | q, tpD⟩⟩⟩
-  · exact side none ⟨rfl, rfl⟩ (Nat.zero_le _) (by simp) fused
-  · exact side none ⟨rfl, rfl⟩ (Nat.zero_le _) (by simp) fused
-  · exact side none ⟨rfl, rfl⟩ (Nat.zero_le _) (by simp) fused
-  · cases tname
-    · exact side (some .vaes) ⟨rfl, rfl⟩ hl (by intro nm h; cases h; rfl) fused
-    · exact side (some .vaesAvx512) ⟨rfl, rfl⟩ hl (by intro nm h; cases h; rfl) fused
-    · exact side (some .aesniAvx) ⟨rfl, rfl⟩ hl (by intro nm h; cases h; rfl) fused
-
-/-- `v`'s `blkToF`. -/
-theorem blkToF_side (v : GcmVariant) : calleeSide (blkToF v).fn.code v.lvG.level 24 = true := by
-  have hB := (blkF_sides v).1
-  have fused : FusedShortOk Gcm.X86_64.Stitch.CtxMode.flagged := ⟨fun _ h =>
-    Gcm.X86_64.StitchR.encToFromTwo_ok 24 (by decide) (sPreTo_ofFlagged h), fun _ h =>
-    Gcm.X86_64.StitchAvx8.encBuffers_ok 24 (by decide) (sPreTo_ofFlagged h)⟩
-  have side := blkToP_side_of v (blkF v) hB (v.stitchToR.map StitchToCode.flagged)
-  have hl := v.toLv_le_lvG
-  rcases v with ⟨ctr, key, gh, _ | ⟨name, sfx, fs, eP, dP, pP, pR, _ | ⟨tname, tpiece, tpP, _ | q, tpD⟩⟩⟩
-  · exact side none ⟨rfl, rfl⟩ (Nat.zero_le _) (by simp) fused
-  · exact side none ⟨rfl, rfl⟩ (Nat.zero_le _) (by simp) fused
-  · exact side none ⟨rfl, rfl⟩ (Nat.zero_le _) (by simp) fused
-  · cases tname
-    · exact side (some .vaes) ⟨rfl, rfl⟩ hl (by intro nm h; cases h; rfl) fused
-    · exact side (some .vaesAvx512) ⟨rfl, rfl⟩ hl (by intro nm h; cases h; rfl) fused
-    · exact side (some .aesniAvx) ⟨rfl, rfl⟩ hl (by intro nm h; cases h; rfl) fused
-
-/-- `v`'s `blkToR16`. -/
-theorem blkToR16_side (v : GcmVariant) : calleeSide (blkToR16 v).fn.code v.lvG.level 24 = true := by
-  have hB := (blkR16_sides v).1
-  have fused : FusedShortOk Gcm.X86_64.Stitch.CtxMode.prepared16 := ⟨fun _ h =>
-    Gcm.X86_64.StitchR.encToFromTwo_ok 8 (by decide) h, fun _ h =>
-    Gcm.X86_64.StitchAvx8.encBuffers_ok 8 (by decide) h⟩
-  have side := blkToP_side_of v (blkR16 v) hB v.stitchToR16
-  have hl := v.toLv_le_lvG
-  rcases v with ⟨ctr, key, gh, _ | ⟨name, sfx, fs, eP, dP, pP, pR, _ | ⟨tname, tpiece, tpP, _ | q, tpD⟩⟩⟩
-  · exact side none ⟨rfl, rfl⟩ (Nat.zero_le _) (by simp) fused
-  · exact side none ⟨rfl, rfl⟩ (Nat.zero_le _) (by simp) fused
-  · cases tname <;> exact side none ⟨rfl, rfl⟩ (Nat.zero_le _) (by simp) fused
-  · cases tname
-    · exact side (some .vaes) ⟨rfl, rfl⟩ hl (by intro nm h; cases h; rfl) fused
-    · exact side none ⟨rfl, rfl⟩ (Nat.zero_le _) (by simp) fused
-    · exact side (some .aesniAvx) ⟨rfl, rfl⟩ hl (by intro nm h; cases h; rfl) fused
-
-/-- `v`'s `blkToF16`. -/
-theorem blkToF16_side (v : GcmVariant) : calleeSide (blkToF16 v).fn.code v.lvG.level 24 = true := by
-  have hB := (blkF16_sides v).1
-  have fused : FusedShortOk (Gcm.X86_64.Stitch.CtxMode.flaggedT 16) := ⟨fun _ h =>
-    Gcm.X86_64.StitchR.encToFromTwo_ok 8 (by decide) (sPreTo_ofFlagged16 h), fun _ h =>
-    Gcm.X86_64.StitchAvx8.encBuffers_ok 8 (by decide) (sPreTo_ofFlagged16 h)⟩
-  have side := blkToP_side_of v (blkF16 v) hB (v.stitchToR16.map StitchToCode.flagged16)
-  have hl := v.toLv_le_lvG
-  rcases v with ⟨ctr, key, gh, _ | ⟨name, sfx, fs, eP, dP, pP, pR, _ | ⟨tname, tpiece, tpP, _ | q, tpD⟩⟩⟩
-  · exact side none ⟨rfl, rfl⟩ (Nat.zero_le _) (by simp) fused
-  · exact side none ⟨rfl, rfl⟩ (Nat.zero_le _) (by simp) fused
-  · cases tname <;> exact side none ⟨rfl, rfl⟩ (Nat.zero_le _) (by simp) fused
-  · cases tname
-    · exact side (some .vaes) ⟨rfl, rfl⟩ hl (by intro nm h; cases h; rfl) fused
-    · exact side none ⟨rfl, rfl⟩ (Nat.zero_le _) (by simp) fused
-    · exact side (some .aesniAvx) ⟨rfl, rfl⟩ hl (by intro nm h; cases h; rfl) fused
-
-/-! ## `vg_aes_gcm_seal_split_prepared` -/
-
 /-- The level of the cleanup of `v`'s `seal_gather` on prepared powers:
 `lvG`'s, and VEX's for its path for TLS records (`Fast.sel`). -/
 def GcmVariant.lvGA (v : GcmVariant) : VecLevel := v.lvG.join .avx
@@ -1545,18 +877,6 @@ def GcmVariant.lvGA (v : GcmVariant) : VecLevel := v.lvG.join .avx
 theorem GcmVariant.lvG_le_lvGA (v : GcmVariant) : v.lvG.level ≤ v.lvGA.level := level_join_left _ _
 
 theorem GcmVariant.one_le_lvGA (v : GcmVariant) : 1 ≤ v.lvGA.level := level_join_right v.lvG .avx
-
-/-- `GcmImpl.splitPre` over stubs. -/
-def stubSplitPre : Option OnePassName → Prog isa
-  | some .r => Impl.AesGcm.X86_64.SealSplit.prefixS ctrStub toStub OnePassName.r.code
-  | some .z => Impl.AesGcm.X86_64.SealSplit.prefixN toStub OnePassName.z.code
-  | none => Impl.AesGcm.X86_64.SealSplit.«prefix» toStub
-
-/-- `v`'s `vg_aes_gcm_stream_encrypt_to_prepared`. -/
-theorem toFnF_side (v : GcmVariant) : calleeSide (toFnF v).fn.code v.lvG.level 4856 = true :=
-  calleeSide_of_fill (streamTo_fill _ _ (calleeSide_mono (Nat.le_refl _) (show 24 ≤ streamToN "B" by decide) (blkToF_side v))
-    (calleeSide_mono v.lv_le_lvG (show 2608 ≤ streamToN "E" by decide) (streamEncryptCodeF_side v))) (Nat.zero_le _)
-    streamTo_stub
 
 theorem GcmVariant.lvA_le_lvGA (v : GcmVariant) : v.lvA.level ≤ v.lvGA.level := by
   unfold GcmVariant.lvA GcmVariant.lvGA GcmVariant.lvG GcmVariant.lv GcmImpl.lv
@@ -1566,54 +886,11 @@ theorem GcmVariant.lvA_le_lvGA (v : GcmVariant) : v.lvA.level ≤ v.lvGA.level :
   generalize v.ctrTo.level = d
   cases a <;> cases b <;> cases c <;> cases d <;> decide
 
-/-- `v`'s `vg_aes_gcm_stream_encrypt_to_prepared16`. -/
-theorem toFnF16_side (v : GcmVariant) : calleeSide (toFnF16 v).fn.code v.lvGA.level 4856 = true :=
-  calleeSide_of_fill (streamTo_fill _ _
-    (calleeSide_mono v.lvG_le_lvGA (show 24 ≤ streamToN "B" by decide) (blkToF16_side v))
-    (calleeSide_mono v.lvA_le_lvGA (show 2608 ≤ streamToN "E" by decide) (streamEncryptCodeF16S_side v)))
-    (Nat.zero_le _) streamTo_stub
-
-/-! ## `vg_aes_gcm_seal_gather_prepared` on prepared powers -/
-
-theorem gatherP_fill {k : Nat} {n : String → Nat} (c : Nat) (lg : Bool) (t ts : Nat)
-    (SeF SpF ToF Se Sp To I A Fi : Fn)
-    (hSeF : calleeSide SeF.code k (n "SeF") = true) (hSpF : calleeSide SpF.code k (n "SpF") = true)
-    (hToF : calleeSide ToF.code k (n "ToF") = true)
-    (hSe : calleeSide Se.code k (n "Se") = true) (hSp : calleeSide Sp.code k (n "Sp") = true)
-    (hI : calleeSide I.code k (n "I") = true) (hA : calleeSide A.code k (n "A") = true)
-    (hTo : calleeSide To.code k (n "To") = true) (hFi : calleeSide Fi.code k (n "Fi") = true) :
-    Fill k n (Impl.Gcm.X86_64.Flag.onFlag c
-        (Impl.AesGcm.X86_64.Fn.sealGatherCodeP lg t ts (fnStub "SeF") (fnStub "SpF") (fnStub "I") (fnStub "A")
-          (fnStub "ToF") (fnStub "Fi") false)
-        (Impl.AesGcm.X86_64.Fn.sealGatherCode t ts (fnStub "Se") (fnStub "Sp") (fnStub "I") (fnStub "A")
-          (fnStub "To") (fnStub "Fi")))
-      (Impl.Gcm.X86_64.Flag.onFlag c (Impl.AesGcm.X86_64.Fn.sealGatherCodeP lg t ts SeF SpF I A ToF Fi false)
-        (Impl.AesGcm.X86_64.Fn.sealGatherCode t ts Se Sp I A To Fi)) := by
-  fill_calls
-
 /-- `streamInit`, `streamAad` and `streamFinish` over stubs, as stubs of
 their instances, which `seal_gather` on 16 prepared powers inlines. -/
 def initStub : Fn := ⟨"I", withStackScratch 2568 .r8 (Impl.AesGcm.X86_64.streamInit stub5)⟩
 def aadStub : Fn := ⟨"A", withStackScratch 2568 .r9 (Impl.AesGcm.X86_64.streamAad stub5)⟩
 def finStub : Fn := ⟨"Fi", withStackArgScratch 2576 0 (Impl.AesGcm.X86_64.streamFinish stub5)⟩
-
-theorem gatherP16_fill {k : Nat} {n : String → Nat} (c : Nat) (lg : Bool) (t ts : Nat)
-    (SeF SpF ToF Se Sp To I A Fi : Fn)
-    (hSeF : calleeSide SeF.code k (n "SeF") = true) (hSpF : calleeSide SpF.code k (n "SpF") = true)
-    (hToF : calleeSide ToF.code k (n "ToF") = true)
-    (hSe : calleeSide Se.code k (n "Se") = true) (hSp : calleeSide Sp.code k (n "Sp") = true)
-    (hI : calleeSide I.code k (n "I") = true) (hA : calleeSide A.code k (n "A") = true)
-    (hTo : calleeSide To.code k (n "To") = true) (hFi : calleeSide Fi.code k (n "Fi") = true)
-    (fI : Fill k n initStub.code I.code) (fA : Fill k n aadStub.code A.code) (fFi : Fill k n finStub.code Fi.code) :
-    Fill k n (Impl.Gcm.X86_64.Flag.onFlag c
-        (Impl.AesGcm.X86_64.Fn.sealGatherCodeP lg t ts (fnStub "SeF") (fnStub "SpF") initStub aadStub
-          (fnStub "ToF") finStub true)
-        (Impl.AesGcm.X86_64.Fn.sealGatherCode t ts (fnStub "Se") (fnStub "Sp") (fnStub "I") (fnStub "A")
-          (fnStub "To") (fnStub "Fi")))
-      (Impl.Gcm.X86_64.Flag.onFlag c (Impl.AesGcm.X86_64.Fn.sealGatherCodeP lg t ts SeF SpF I A ToF Fi true)
-        (Impl.AesGcm.X86_64.Fn.sealGatherCode t ts Se Sp I A To Fi)) := by
-  fill_calls
-  all_goals first | exact fI | exact fA | exact fFi
 
 /-- The shapes of `seal_gather` by the kind of out-of-place loops. -/
 def gLong (n : Option StitchToName) : Bool := match n with | some .vaesAvx512 => true | _ => false
@@ -1621,30 +898,6 @@ def gT (n : Option StitchToName) : Nat :=
   match n with | some .vaesAvx512 => 768 | some .vaes => 16384 | some .aesniAvx => 3072 | none => 2 ^ 31 - 1
 def gTs (n : Option StitchToName) : Nat :=
   match n with | some .vaesAvx512 => 752 | some .vaes => 1024 | some .aesniAvx => 384 | none => 2 ^ 31 - 17
-
-theorem gatherP_stub (c : Nat) (hc : c = 16 ∨ c = 48) : (n : Option StitchToName) →
-    stubSide (Impl.Gcm.X86_64.Flag.onFlag c
-        (Impl.AesGcm.X86_64.Fn.sealGatherCodeP (gLong n) (gT n) (gTs n) (fnStub "SeF") (fnStub "SpF") (fnStub "I")
-          (fnStub "A") (fnStub "ToF") (fnStub "Fi") false)
-        (Impl.AesGcm.X86_64.Fn.sealGatherCode (gT n) (gTs n) (fnStub "Se") (fnStub "Sp") (fnStub "I") (fnStub "A")
-          (fnStub "To") (fnStub "Fi")))
-      1 gatherN 5128 [] = true
-  | none => by rcases hc with rfl | rfl <;> lit_decide
-  | some .vaes => by rcases hc with rfl | rfl <;> lit_decide
-  | some .vaesAvx512 => by rcases hc with rfl | rfl <;> lit_decide
-  | some .aesniAvx => by rcases hc with rfl | rfl <;> lit_decide
-
-theorem gatherP16_stub : (n : Option StitchToName) →
-    stubSide (Impl.Gcm.X86_64.Flag.onFlag 16
-        (Impl.AesGcm.X86_64.Fn.sealGatherCodeP (gLong n) (gT n) (gTs n) (fnStub "SeF") (fnStub "SpF") initStub
-          aadStub (fnStub "ToF") finStub true)
-        (Impl.AesGcm.X86_64.Fn.sealGatherCode (gT n) (gTs n) (fnStub "Se") (fnStub "Sp") (fnStub "I") (fnStub "A")
-          (fnStub "To") (fnStub "Fi")))
-      1 gatherN 5128 [] = true
-  | none => by lit_decide
-  | some .vaes => by lit_decide
-  | some .vaesAvx512 => by lit_decide
-  | some .aesniAvx => by lit_decide
 
 theorem tlsLong_eq (v : GcmVariant) : tlsLong v = gLong ((v.stitch.bind (·.toPart)).map (·.name)) := rfl
 theorem copyBelow_eq' (v : GcmVariant) : copyBelow v = gT ((v.stitch.bind (·.toPart)).map (·.name)) := rfl
@@ -1673,12 +926,6 @@ theorem openW_spSafeFn (v : GcmVariant) :
     (Impl.AesGcm.X86_64.Fn.openW v.lv v.impl.short v.impl.callees).all (fun i => !VG.X86_64.isa.writesSp i) = true :=
   scrubKs_spSafe ((openWPlain v).spSafe)
 
-/-- `openToPreparedApi`'s function over `v`: its code writes the stack pointer only in its frames
-and calls (the registration's `spSafe`). -/
-theorem openToW_spSafeFn (v : GcmVariant) :
-    (Impl.AesGcm.X86_64.Fn.openToW v.lvTW (openSplitFnB v v.ctrTo).fn).all (fun i => !VG.X86_64.isa.writesSp i) = true :=
-  scrubKs_spSafe ((openToWPlain v).spSafe)
-
 /-- `streamEncryptPreparedApi`'s function over `v`: its code writes the stack pointer only in its
 frames and calls (the registration's `spSafe`). -/
 theorem streamEncryptW_spSafeFn (v : GcmVariant) :
@@ -1697,13 +944,6 @@ theorem openR_spSafeFn (v : GcmVariant) :
     (Impl.AesGcm.X86_64.Fn.openP v.lvA 48 v.impl.short (v.impl.withBlk (blkR v)) v.impl.callees).all (fun i => !VG.X86_64.isa.writesSp i) = true :=
   scrubKs_spSafe ((openRPlain v).spSafe)
 
-/-- `openToPreparedApi`'s function over `v`: its code writes the stack pointer only in its frames
-and calls (the registration's `spSafe`). -/
-theorem openToR_spSafeFn (v : GcmVariant) :
-    (Impl.AesGcm.X86_64.Fn.openToP v.lvT 48 v.stitchToDecR.isSome v.impl.copyW (openFnF v).fn (openSplitFnF v).fn
-            (openSplitFnB v v.ctrTo).fn).all (fun i => !VG.X86_64.isa.writesSp i) = true :=
-  scrubKs_spSafe (openToCodeR_onFlag_spAll v)
-
 /-- `streamEncryptPreparedApi`'s function over `v`: its code writes the stack pointer only in its
 frames and calls (the registration's `spSafe`). -/
 theorem streamEncryptR_spSafeFn (v : GcmVariant) :
@@ -1717,19 +957,6 @@ theorem streamDecryptR_spSafeFn (v : GcmVariant) :
   scrubKs_spSafe (VG.X86_64.onFlag_spSafe
         (X86_64.withStackArgScratch_spSafe (streamDecryptM_spSafe v.impl (blkR v)))
         (X86_64.withStackArgScratch_spSafe (streamDecrypt_spSafe v.impl)))
-
-/-- `openPreparedApi`'s function over `v`, on 16 prepared powers: its code writes the stack pointer
-only in its frames and calls (the registration's `spSafe`). -/
-theorem openR16_spSafeFn (v : GcmVariant) (r : R16 v) :
-    (Impl.AesGcm.X86_64.Fn.openP v.lvA 16 v.impl.short (v.impl.withBlk (blkR16 v)) v.impl.callees).all (fun i => !VG.X86_64.isa.writesSp i) = true :=
-  scrubKs_spSafe ((openR16Plain v r).spSafe)
-
-/-- `openToPreparedApi`'s function over `v`, on 16 prepared powers: its code writes the stack
-pointer only in its frames and calls (the registration's `spSafe`). -/
-theorem openToR16_spSafeFn (v : GcmVariant) (r : R16 v) :
-    (Impl.AesGcm.X86_64.Fn.openToP v.lvT 16 v.stitchToDecR16.isSome v.impl.copyW (openFnF16 v r).fn
-            (openSplitFnF16 v).fn (openSplitFnB v v.ctrTo).fn).all (fun i => !VG.X86_64.isa.writesSp i) = true :=
-  scrubKs_spSafe (openToCodeR16_onFlag_spAll v r)
 
 /-- `streamEncryptPreparedApi`'s function over `v`, on 16 prepared powers: its code writes the stack
 pointer only in its frames and calls (the registration's `spSafe`). -/
@@ -1756,331 +983,27 @@ open VG.Impl.Scrub.X86_64 (VecLevel scrubAll)
 open VG.Impl.Gcm.X86_64.Flag (onFlag)
 open VG.Impl.StackScratch.X86_64 (withStackArgScratch)
 
-abbrev baseCore (c : Callees) (ctr : Fn) := enter (general c ctr none)
-abbrev readyCore (c : Callees) (ctr f : Fn) := dispatch (quick f) (general c ctr (some f))
-abbrev baseStub := Finished (baseCore stub5 ctrToStub)
-abbrev readyStub := Finished (readyCore stub5 ctrToStub (fnStub "B"))
-abbrev rawStub := withStackArgScratch 2616 5 baseStub
-abbrev flagStub (n : Nat) := onFlag n (withStackArgScratch 2616 5 readyStub) rawStub
-
-private theorem fillBase {k : Nat} {c : Callees} {ctr : Fn} (hs : CalleesSide k c)
-    (ht : calleeSide ctr.code k 24=true) :
-    Fill k (fun _ => 24) baseStub (Finished (baseCore c ctr)) := by
-  obtain ⟨a,b,g,e,d⟩ := hs
-  have ac := calleeSide_mono (Nat.le_refl k) (show 8≤24 by decide) a
-  have gh := calleeSide_mono (Nat.le_refl k) (show 8≤24 by decide) g
-  fill_calls
-
-private theorem fillReady {k : Nat} {c : Callees} {ctr f : Fn} (hs : CalleesSide k c)
-    (ht : calleeSide ctr.code k 24=true) (hf : calleeSide f.code k 24=true) :
-    Fill k (fun _ => 24) readyStub (Finished (readyCore c ctr f)) := by
-  obtain ⟨a,b,g,e,d⟩ := hs
-  have ac := calleeSide_mono (Nat.le_refl k) (show 8≤24 by decide) a
-  have gh := calleeSide_mono (Nat.le_refl k) (show 8≤24 by decide) g
-  fill_calls
-
-private theorem sp_general (v : GcmImpl) (ctr : Fn) (f : Option Fn)
-    (ht : ctr.code.all (fun i => !isa.writesSp i)=true)
-    (hf : ∀ b∈f,b.code.all (fun i => !isa.writesSp i)=true) :
-    (general v.callees ctr f).all (fun i => !isa.writesSp i)=true := by
-  have a := seal_spSafe v
-  simp only [Impl.AesGcm.X86_64.«seal»,Code.all,Bool.and_eq_true] at a
-  obtain ⟨_,aa,_,_,⟨tg,_⟩,_⟩ := a
-  have tail : (Impl.AesGcm.X86_64.cryptTailG v.callees true).all (fun i => !isa.writesSp i)=true := by
-    simp only [Impl.AesGcm.X86_64.cryptTailG,Code.all,GcmImpl.callees,v.ctr.spSafe]
-    decide +kernel
-  cases f with
-  | none =>
-    simp only [general,pieces,Option.map_none,Option.getD_none,whole,Code.all,ht,aa,tg,tail,Bool.true_and,Bool.and_true]
-    decide +kernel
-  | some b =>
-    have bf := hf b rfl
-    simp only [general,pieces,Option.map_some,Option.getD_some,bulk,callSeal,whole,Code.all,bf,ht,aa,tg,tail,Bool.true_and,Bool.and_true]
-    decide +kernel
-
-private theorem baseStub_ok : stubCallee baseStub 0 (fun _=>24) 56 = true := by lit_decide
-private theorem readyStub_ok : stubCallee readyStub 1 (fun _=>24) 56 = true := by lit_decide
-
-private theorem of_side {p : Prog isa} {k : Nat} (sp : (Finished p).all (fun i => !isa.writesSp i)=true)
-    (hc : calleeSide (Finished p) k 56=true) : CoreSafe p := by
-  simp only [calleeSide_eq, lvAll_eq, Bool.and_eq_true,decide_eq_true_eq] at hc
-  refine ⟨sp,hc.1.1,?_⟩
-  have both := (Code.allInstrs_eq _ _).symm.trans hc.1.2
-  exact (Code.allInstrs_eq _ _).trans (List.all_eq_true.mpr (fun i hi => (Bool.and_eq_true_iff.mp (List.all_eq_true.mp both i hi)).2))
-
-theorem baseSafe (v : GcmImpl) (ctr : Fn) {k : Nat} (hs : CalleesSide k v.callees)
-    (ht : calleeSide ctr.code k 24=true) (sp : ctr.code.all (fun i => !isa.writesSp i)=true) :
-    CoreSafe (baseCore v.callees ctr) := by
-  apply of_side _ (calleeSide_of_fill (fillBase hs ht) (Nat.zero_le _) baseStub_ok)
-  have g := sp_general v ctr none sp (by simp)
-  simp only [baseCore,enter,Code.all,g,Bool.and_true]
-  decide +kernel
-
-theorem preparedSafe (v : GcmImpl) (ctr f : Fn) {k : Nat} (hk : 1≤k) (hc : CalleesSide k v.callees)
-    (ht : calleeSide ctr.code k 24=true) (hf : calleeSide f.code k 24=true)
-    (sp : ctr.code.all (fun i => !isa.writesSp i)=true) (fp : f.code.all (fun i => !isa.writesSp i)=true) :
-    CoreSafe (readyCore v.callees ctr f) := by
-  apply of_side _ (calleeSide_of_fill (fillReady hc ht hf) hk readyStub_ok)
-  have g := sp_general v ctr (some f) sp (fun b hb => (Option.mem_some_iff.mp hb) ▸ fp)
-  have q : (quick f).all (fun i => !isa.writesSp i)=true := by
-    simp only [quick,firstBlocks,callSeal,Code.all,fp,Bool.and_true]
-    decide +kernel
-  simp only [readyCore,dispatch,enter,Code.all,g,q,Bool.and_true]
-  decide +kernel
-
 private theorem frameFill {k : Nat} {a b : Prog isa} (f : Fill k (fun _=>24) a b) :
     Fill k (fun _=>24) (withStackArgScratch 2616 5 a) (withStackArgScratch 2616 5 b) :=
   .frame _ _ (.seq (.block _) f)
-
-private theorem raw_ok : stubSide rawStub 0 (fun _=>24) 2672 []=true := by lit_decide
-private theorem flag_ok {n : Nat} (hn : n=16 ∨ n=48) : stubSide (flagStub n) 1 (fun _=>24) 2672 []=true := by
-  rcases hn with rfl|rfl <;> lit_decide
-
-abbrev publicContract := Spec.Gcm.sealGatherPreparedApi.contract X86_64.abi 2672
-
-theorem base_scrub {c : Callees} {ctr : Fn} (lv : VecLevel) (hs : CalleesSide lv.level c)
-    (ct : calleeSide ctr.code lv.level 24=true)
-    (verified : Verified target (plain c ctr) publicContract) (safe : CoreSafe (baseCore c ctr)) :
-    VerifiedScrubbed target (scrubAll lv 0 2672 (plain c ctr)) publicContract 0 :=
-  verifiedScrubbedAllFill (api:=Spec.Gcm.sealGatherPreparedApi)
-    { suffix := "", code := plain c ctr, stack := 2672, verified := verified, spSafe := withStackArgScratch_spSafe safe.sp }
-    lv (sealGatherPreparedOut _) (frameFill (fillBase hs ct)) (Nat.zero_le _) (Nat.le_refl _) (ha:=raw_ok)
-
-theorem prepared_scrub {c : Callees} {ctr b : Fn} (lv : VecLevel) (hk : 1≤lv.level) {n : Nat} (hn : n=16 ∨ n=48)
-    (hs : CalleesSide lv.level c) (ct : calleeSide ctr.code lv.level 24=true) (bt : calleeSide b.code lv.level 24=true)
-    (verified : Verified target (onFlag n (prepared c ctr b) (plain c ctr)) publicContract)
-    (rs : CoreSafe (readyCore c ctr b)) (ws : CoreSafe (baseCore c ctr)) :
-    VerifiedScrubbed target (scrubAll lv 0 2672 (onFlag n (prepared c ctr b) (plain c ctr))) publicContract 0 := by
-  have f := Fill.seq (Fill.block (Impl.Gcm.X86_64.Flag.testFlag n))
-    (Fill.ite .ae (Fill.seq (Fill.seq (Fill.block []) (Fill.block [])) (frameFill (fillReady hs ct bt))) (frameFill (fillBase hs ct)))
-  exact verifiedScrubbedAllFill (api:=Spec.Gcm.sealGatherPreparedApi)
-    { suffix := "", code := onFlag n (prepared c ctr b) (plain c ctr), stack := 2672, verified := verified,
-      spSafe := onFlag_spSafe (withStackArgScratch_spSafe rs.sp) (withStackArgScratch_spSafe ws.sp) }
-    lv (sealGatherPreparedOut _) f hk (Nat.le_refl _) (ha:=flag_ok hn)
-
-abbrev boundedCore (c : Callees) (ctr f : Fn) :=
-  dispatch (withBounded (quick f)) (withBounded (general c ctr (some f)))
-private abbrev boundedStub := Finished (boundedCore stub5 ctrToStub (fnStub "B"))
-
-private theorem fillBounded {k : Nat} {c : Callees} {ctr f : Fn} (hs : CalleesSide k c)
-    (ht : calleeSide ctr.code k 24=true) (hf : calleeSide f.code k 24=true) :
-    Fill k (fun _ => 24) boundedStub (Finished (boundedCore c ctr f)) := by
-  obtain ⟨a,b,g,e,d⟩ := hs
-  have ac := calleeSide_mono (Nat.le_refl k) (show 8≤24 by decide) a
-  have gh := calleeSide_mono (Nat.le_refl k) (show 8≤24 by decide) g
-  repeat (any_goals (first
-    | exact Fill.refl _
-    | refine Fill.seq ?_ ?_
-    | exact Fill.hole _ _ (by assumption)
-    | refine Fill.ite _ ?_ ?_
-    | refine Fill.loop _ ?_
-    | refine Fill.call _ _ ?_
-    | refine Fill.frame _ _ ?_))
-
-private theorem boundedStub_ok : stubCallee boundedStub 2 (fun _=>24) 56 = true := by lit_decide
-private theorem boundedFlag_ok :
-    stubSide (onFlag 48 (withStackArgScratch 2616 5 boundedStub) rawStub) 2 (fun _=>24) 2672 []=true := by lit_decide
-
-private theorem bounded_sp {p : Prog isa} (h : p.all (fun i => !isa.writesSp i)=true) :
-    (withBounded p).all (fun i => !isa.writesSp i)=true := by
-  simp only [withBounded, Code.all, h, Bool.true_and]
-  decide +kernel
-
-theorem boundedSafe (v : GcmImpl) (ctr f : Fn) {k : Nat} (hk : 2≤k) (hc : CalleesSide k v.callees)
-    (ht : calleeSide ctr.code k 24=true) (hf : calleeSide f.code k 24=true)
-    (sp : ctr.code.all (fun i => !isa.writesSp i)=true) (fp : f.code.all (fun i => !isa.writesSp i)=true) :
-    CoreSafe (boundedCore v.callees ctr f) := by
-  apply of_side _ (calleeSide_of_fill (fillBounded hc ht hf) hk boundedStub_ok)
-  have g := bounded_sp (sp_general v ctr (some f) sp (fun b hb => (Option.mem_some_iff.mp hb) ▸ fp))
-  have q : (quick f).all (fun i => !isa.writesSp i)=true := by
-    simp only [quick,firstBlocks,callSeal,Code.all,fp,Bool.and_true]
-    decide +kernel
-  have bq := bounded_sp q
-  simp only [boundedCore,dispatch,enter,Code.all,g,bq,Bool.and_true]
-  decide +kernel
-
-theorem bounded_scrub {c : Callees} {ctr b : Fn} (lv : VecLevel) (hk : 2≤lv.level)
-    (hs : CalleesSide lv.level c) (ct : calleeSide ctr.code lv.level 24=true) (bt : calleeSide b.code lv.level 24=true)
-    (verified : Verified target (onFlag 48 (preparedBounded c ctr b) (plain c ctr)) publicContract)
-    (rs : CoreSafe (boundedCore c ctr b)) (ws : CoreSafe (baseCore c ctr)) :
-    VerifiedScrubbed target (scrubAll lv 0 2672 (onFlag 48 (preparedBounded c ctr b) (plain c ctr))) publicContract 0 := by
-  have f := Fill.seq (Fill.block (Impl.Gcm.X86_64.Flag.testFlag 48))
-    (Fill.ite .ae (Fill.seq (Fill.seq (Fill.block []) (Fill.block [])) (frameFill (fillBounded hs ct bt))) (frameFill (fillBase hs ct)))
-  exact verifiedScrubbedAllFill (api:=Spec.Gcm.sealGatherPreparedApi)
-    { suffix := "", code := onFlag 48 (preparedBounded c ctr b) (plain c ctr), stack := 2672, verified := verified,
-      spSafe := onFlag_spSafe (withStackArgScratch_spSafe rs.sp) (withStackArgScratch_spSafe ws.sp) }
-    lv (sealGatherPreparedOut _) f hk (Nat.le_refl _) (ha:=boundedFlag_ok)
 
 end VG.Proof.AesGcm.X86_64.DirectGather
 
 /-! Dispatch the verified gather entry to the bounded whole-record call or its existing bulk implementation. -/
 namespace VG.Proof.AesGcm.X86_64.DirectGather
-open VG VG.X86_64 Gather Short Layout VG.Impl.AesGcm.X86_64.DirectGather
-open VG.Impl.AesGcm.X86_64 (Fn Callees)
-open VG.Proof.Gcm.X86_64.Stitch (CtxMode)
-variable {s t u v : State} {fallback : Prog isa}
-
-theorem Layout.withBounded_wp (p : Layout (CtxMode.flaggedT 48) s) (hf : ShortFacts) (e : Initial s u)
-    (next : ∀ w, Initial s w → WP isa fallback w (BodyDone (CtxMode.flaggedT 48) s)) :
-    WP isa (withBounded fallback) u (BodyDone (CtxMode.flaggedT 48) s) := by
-  refine WP.seq (WP.mono (p.testBoth e) fun w h => WP.ite (decide ¬Eligible s) (by simp only [eval,h.2])
-    (fun _ => next _ h.1) (fun ok => ?_))
-  have good := Classical.not_not.mp (of_decide_eq_false ok)
-  exact p.gather_wp hf (FitsCount.hasPair good.2) (IsShortAt.full good.1) h.1
-
-theorem Layout.withBounded_rel (p : Layout (CtxMode.flaggedT 48) s) (q : Layout (CtxMode.flaggedT 48) t)
-    (hf : ShortFacts) (pb : Pub s t) (e : Initial s u) (f : Initial t v)
-    (next : ∀ x y, Initial s x → Initial t y → RelCT isa (fun a b => a=x ∧ b=y) fallback (fun _ _ => True)) :
-    RelCT isa (fun a b => a=u ∧ b=v) (withBounded fallback) (fun _ _ => True) := by
-  have check := (rel_next (p.testBoth_rel q pb) (fun _ h => p.testBoth h) (fun _ h => q.testBoth h)).mono
-    (P':=fun a b => a=u ∧ b=v) (fun _ _ h => by obtain ⟨rfl,rfl⟩ := h; exact ⟨e,f⟩) (fun _ _ h => h)
-  refine RelCT.seq check (rel_ite_e (fun _ _ h => by simp only [h.1.2,h.2.2,pubEligible pb]) ?_ ?_)
-  · intro x y a b x' y' h ex ey
-    exact next x y h.1.1.1 h.1.2.1 x y a b x' y' ⟨rfl,rfl⟩ ex ey
-  · intro x y a b x' y' h ex ey
-    have sh := Classical.not_not.mp (of_decide_eq_false (Option.some.inj (h.1.1.2.symm.trans h.2)))
-    exact p.gather_rel q hf pb (FitsCount.hasPair sh.2) (IsShortAt.full sh.1) x y a b x' y' ⟨h.1.1.1,h.1.2.1⟩ ex ey
-
-theorem bounded_rounds (hf : ShortFacts) {c : Callees} {ctr : Fn} (T : BlocksTo.SealFn (CtxMode.flaggedT 48))
-    (h : InitializedProof (CtxMode.flaggedT 48) (general c ctr (some T.fn)))
-    (safe : CoreSafe (dispatch (withBounded (quick T.fn)) (withBounded (general c ctr (some T.fn))))) :
-    Verified X86_64.target (preparedBounded c ctr T.fn) (Proof.AesGcm.Flag.sealGatherFlaggedRoundsContract 48 X86_64.abi 2672) :=
-  ready_framed (by decide)
-    (fun p => p.dispatch_wp (fun _ e g => p.withBounded_wp hf e (fun _ ex => p.quick_wp hf T (by decide) ex g))
-      (fun _ e => p.withBounded_wp hf e (fun _ ex => h.run p ex)))
-    (fun p q pb => p.dispatch_rel q pb (fun _ _ e f g => p.withBounded_rel q hf pb e f
-      (fun _ _ ex fx => p.quick_rel q hf T (by decide) pb ex fx g)) (fun _ _ e f =>
-        p.withBounded_rel q hf pb e f (fun _ _ ex fx => h.rel p q pb ex fx))) safe
-
-end VG.Proof.AesGcm.X86_64.DirectGather
-
-/-! Instantiate direct gather sealing for the key-only, 16-power and 48-power callers. -/
-namespace VG.Proof.AesGcm.X86_64.DirectGather
 open VG VG.X86_64 VG.X86_64.Scrub
 open VG.Impl.AesGcm.X86_64 (Callees Fn)
-open VG.Impl.AesGcm.X86_64.DirectGather (general directBase directPrepared directSeal)
 open VG.Impl.Scrub.X86_64 (VecLevel)
 open VG.Proof.Gcm.X86_64.Stitch (CtxMode)
 
 abbrev ctrFn (v : GcmVariant) : Fn := ⟨v.ctrTo.callee.name,v.ctrTo.callee.code⟩
-abbrev PlainOk (v : GcmVariant) :=
-  InitializedProof CtxMode.base (general v.impl.callees (ctrFn v) none)
-abbrev ReadyOk (v : GcmVariant) {n : Nat} (b : BlocksTo.SealFn (CtxMode.flaggedT n)) :=
-  InitializedProof (CtxMode.flaggedT n) (general v.impl.callees (ctrFn v) (some b.fn))
-
-private theorem generalProof (v : GcmVariant) {M : CtxMode} {f : Option Fn}
-    (wp : PrefixWP M f) (ct : PrefixCT M f) :
-    InitializedProof M (general v.impl.callees (ctrFn v) f) where
-  run := general_wp v.impl v.ctrTo wp
-  rel := general_rel v.impl v.ctrTo wp ct
-
-theorem plainProof (v : GcmVariant) : PlainOk v :=
-  generalProof v plainPrefix_wp plainPrefix_rel
-
-theorem readyProof (v : GcmVariant) {n : Nat} (b : BlocksTo.SealFn (CtxMode.flaggedT n)) : ReadyOk v b :=
-  generalProof v (bulkPrefix_wp b) (bulkPrefix_rel b)
-
 theorem ctr_side (v : GcmVariant) :
     calleeSide (ctrFn v).code v.lvTW.level 24 = true :=
   calleeSide_mono (level_join_right _ _) (Nat.zero_le _) v.ctrTo.side
 
-theorem plain_safe (v : GcmVariant) : CoreSafe (baseCore v.impl.callees (ctrFn v)) :=
-  baseSafe v.impl (ctrFn v) (callees_sideTW v) (ctr_side v) v.ctrTo.spSafe
-
-/-- The key-context-only gather clears the stack and registers used by its counter backend. -/
-theorem base_verified (v : GcmVariant) :
-    VerifiedScrubbed target (directBase v.lvTW v.impl.callees (ctrFn v)) publicContract 0 :=
-  base_scrub v.lvTW (callees_sideTW v) (ctr_side v)
-    (plain_public (plain_rounds (plainProof v) (plain_safe v))) (plain_safe v)
-
-theorem base_spSafe (v : GcmVariant) :
-    (directBase v.lvTW v.impl.callees (ctrFn v)).all (fun i => !isa.writesSp i)=true :=
-  scrubKs_spSafe (withStackArgScratch_spSafe (plain_safe v).sp)
-
 theorem lvG_le_T (v : GcmVariant) : v.lvG.level ≤ v.lvT.level := by
   exact join_mono_left _ (join_mono_left _ v.lv_le_lvA)
 
-private theorem ready_safe (v : GcmVariant) {n : Nat} (b : BlocksTo.SealFn (CtxMode.flaggedT n))
-    (bt : calleeSide b.fn.code v.lvG.level 24=true) : CoreSafe (readyCore v.impl.callees (ctrFn v) b.fn) :=
-  preparedSafe v.impl (ctrFn v) b.fn v.one_le_lvT (callees_sideT v)
-    (calleeSide_mono v.lvTW_le_lvT (Nat.le_refl _) (ctr_side v))
-    (calleeSide_mono (lvG_le_T v) (Nat.le_refl _) bt) v.ctrTo.spSafe b.spAll
-
-/-- A prepared context can use the fixed-shape and general direct entries; both preserve its public contract. -/
-theorem prepared_verified (v : GcmVariant) (n : Nat) (hn : n=16 ∨ n=48) (b : BlocksTo.SealFn (CtxMode.flaggedT n))
-    (bt : calleeSide b.fn.code v.lvG.level 24=true) :
-    VerifiedScrubbed target (directPrepared v.lvT n v.impl.callees (ctrFn v) b.fn) publicContract 0 := by
-  have ht : 16≤n ∧ n≤48 := by rcases hn with rfl|rfl <;> decide
-  have cs := calleeSide_mono v.lvTW_le_lvT (Nat.le_refl _) (ctr_side v)
-  have bs := calleeSide_mono (lvG_le_T v) (Nat.le_refl _) bt
-  have ws := plain_safe v
-  have rs := ready_safe v b bt
-  exact prepared_scrub v.lvT v.one_le_lvT hn (callees_sideT v) cs bs (prepared_public hn
-    (prepared_rounds ht.1 ht.2 Short.shortFacts b (readyProof v b) rs) (plain_rounds (plainProof v) ws)) rs ws
-
-theorem prepared_spSafe (v : GcmVariant) (n : Nat) (b : BlocksTo.SealFn (CtxMode.flaggedT n))
-    (bt : calleeSide b.fn.code v.lvG.level 24=true) :
-    (directPrepared v.lvT n v.impl.callees (ctrFn v) b.fn).all (fun i => !isa.writesSp i)=true :=
-  scrubKs_spSafe (onFlag_spSafe (withStackArgScratch_spSafe (ready_safe v b bt).sp)
-    (withStackArgScratch_spSafe (plain_safe v).sp))
-
-theorem selected_verified (v : GcmVariant) (n : Nat) (hn : n=16 ∨ n=48)
-    (leaf : Option (BlocksTo.SealFn (CtxMode.flaggedT n)))
-    (side : ∀ b ∈ leaf, calleeSide b.fn.code v.lvG.level 24 = true) :
-    VerifiedScrubbed target (directSeal v.lvTW v.lvT n v.impl.callees (ctrFn v) (leaf.map (·.fn))) publicContract 0 := by
-  cases leaf with
-  | none => exact base_verified v
-  | some b => exact prepared_verified v n hn b (side b (by simp))
-
-theorem selected_spSafe (v : GcmVariant) (n : Nat) (leaf : Option (BlocksTo.SealFn (CtxMode.flaggedT n)))
-    (side : ∀ b ∈ leaf, calleeSide b.fn.code v.lvG.level 24 = true) :
-    (directSeal v.lvTW v.lvT n v.impl.callees (ctrFn v) (leaf.map (·.fn))).all (fun i => !isa.writesSp i)=true := by
-  cases leaf with
-  | none => exact base_spSafe v
-  | some b => exact prepared_spSafe v n b (side b (by simp))
-
-open VG.Impl.AesGcm.X86_64.DirectGather (directSeal48)
-
-theorem boundedSelected (v : GcmVariant) (leaf : Option (BlocksTo.SealFn (VG.Proof.Gcm.X86_64.Stitch.CtxMode.flaggedT 48)))
-    (side : ∀ b ∈ leaf, X86_64.Scrub.calleeSide b.fn.code v.lvG.level 24=true) :
-    let code := Impl.AesGcm.X86_64.DirectGather.directSeal48 v.lvTW v.lvT v.impl.short v.impl.callees (DirectGather.ctrFn v) (leaf.map (·.fn))
-    VerifiedScrubbed X86_64.target code DirectGather.publicContract 0 ∧ code.all (fun i => !X86_64.isa.writesSp i)=true := by
-  dsimp only
-  cases leaf with
-  | none => exact ⟨DirectGather.base_verified v,DirectGather.base_spSafe v⟩
-  | some b =>
-    have bt := side b (by simp)
-    simp only [Option.map_some, Impl.AesGcm.X86_64.DirectGather.directSeal48]
-    split
-    · next eligible =>
-      have level : 2≤v.lvT.level := by rw [eligible.2]; decide
-      have cs := X86_64.Scrub.calleeSide_mono v.lvTW_le_lvT (Nat.le_refl _) (DirectGather.ctr_side v)
-      have bs := X86_64.Scrub.calleeSide_mono (DirectGather.lvG_le_T v) (Nat.le_refl _) bt
-      have ws := DirectGather.plain_safe v
-      have rs := DirectGather.boundedSafe v.impl (DirectGather.ctrFn v) b.fn level (callees_sideT v) cs bs v.ctrTo.spSafe b.spAll
-      have h := DirectGather.prepared_public (.inr rfl)
-        (DirectGather.bounded_rounds Short.shortFacts b (DirectGather.readyProof v b) rs)
-        (DirectGather.plain_rounds (DirectGather.plainProof v) ws)
-      have basic := DirectGather.bounded_scrub v.lvT level (callees_sideT v) cs bs h rs ws
-      rw [eligible.2] at basic
-      have sp := X86_64.onFlag_spSafe (t := 48)
-        (c₁ := Impl.AesGcm.X86_64.DirectGather.preparedBounded v.impl.callees (DirectGather.ctrFn v) b.fn)
-        (c₂ := Impl.AesGcm.X86_64.DirectGather.plain v.impl.callees (DirectGather.ctrFn v))
-        (X86_64.withStackArgScratch_spSafe rs.sp)
-        (X86_64.withStackArgScratch_spSafe ws.sp)
-      exact ⟨X86_64.Scrub.GatherWipe.verified .gather (X86_64.SpSafe.of_all sp)
-        (fun _ _ pub => pub.1.1.1) h.2.1 basic, X86_64.Scrub.GatherWipe.spSafe .gather sp⟩
-    · exact ⟨DirectGather.prepared_verified v 48 (.inr rfl) b bt,DirectGather.prepared_spSafe v 48 b bt⟩
-
-theorem bounded_selected_verified (v : GcmVariant) (leaf : Option (BlocksTo.SealFn (CtxMode.flaggedT 48)))
-    (side : ∀ b ∈ leaf, X86_64.Scrub.calleeSide b.fn.code v.lvG.level 24=true) :
-    VerifiedScrubbed X86_64.target (directSeal48 v.lvTW v.lvT v.impl.short v.impl.callees (ctrFn v) (leaf.map (·.fn))) publicContract 0 :=
-  (boundedSelected v leaf side).1
-
-theorem bounded_selected_spSafe (v : GcmVariant) (leaf : Option (BlocksTo.SealFn (CtxMode.flaggedT 48)))
-    (side : ∀ b ∈ leaf, X86_64.Scrub.calleeSide b.fn.code v.lvG.level 24=true) :
-    (directSeal48 v.lvTW v.lvT v.impl.short v.impl.callees (ctrFn v) (leaf.map (·.fn))).all (fun i => !isa.writesSp i)=true :=
-  (boundedSelected v leaf side).2
 
 end VG.Proof.AesGcm.X86_64.DirectGather
 
@@ -2326,37 +1249,6 @@ private theorem masksCoreSide :
 
 private theorem masksSide :
     stubSide (framed (softwareBody stub5 ctrToStub (fnStub "aes"))) 0 allowance 2640 []=true := by lit_decide
-
-private theorem spMasks (v : GcmImpl) {ctr : Fn} (ct : Sp ctr.code) : Sp (core (softwareBody v.callees ctr maskAES)) := by
-  obtain ⟨aa,_,tag⟩ := spParts v
-  have sep := separateSp (ctr:=ctr) v ct
-  have enc : Sp maskAES.code := Proof.Aes.X86_64.BlocksImpl.scalar.encSpSafe
-  have gh : Sp v.callees.gh.code := v.gh.spSafe
-  unfold Sp at *
-  simp only [Impl.AesGcm.X86_64.oneTag,Impl.AesGcm.X86_64.tag,Code.all,Bool.and_eq_true] at tag
-  have pad := tag.2.1
-  have lens := tag.2.2.2.1
-  simp only [core,softwareBody,chooseBatch,batchMasks,batchKeys,batchText,batchAuth,gh,maskFinish,maskChoice,alignedTag,directEcbTag,VG.Impl.AesGcm.X86_64.Contiguous.oneMask,bulk,finishMasks,VG.Impl.AesGcm.X86_64.Contiguous.makeMasks,VG.Impl.AesGcm.X86_64.Contiguous.call,
-    VG.Impl.AesGcm.X86_64.Contiguous.maskXor,maskAuth,Code.all,aa,sep,enc,pad,lens,Bool.true_and,Bool.and_true]
-  decide +kernel
-
-/-- The software AES backends share one bounded counter batch for both layouts. -/
-theorem masks (v : GcmVariant) : Certificate (preparedMasks v.lvTW v.impl.callees (ctrFn v)) := by
-  let ctr := ctrFn v
-  have hc : calleeSide ctr.code v.lvTW.level 8=true :=
-    calleeSide_mono (level_join_right _ _) (show 0≤8 by decide) v.ctrTo.side
-  have enc : calleeSide maskAES.code v.lvTW.level 8=true :=
-    calleeSide_mono (Nat.zero_le _) (show 0≤8 by decide) Proof.Aes.X86_64.BlocksImpl.scalar.encSide
-  have fill := masksFill (callees_sideTW v) hc enc
-  have sp := spMasks (ctr:=ctr) v.impl v.ctrTo.spSafe
-  have safe := rawSafe sp (calleeSide_of_fill fill (Nat.zero_le _) masksCoreSide)
-  have p : RecordProof CtxMode.base (softwareBody v.impl.callees ctr maskAES) :=
-    ⟨softwareRecord_ok v.impl v.ctrTo,softwareRecord_ct v.impl v.ctrTo,safe⟩
-  have raw := plainPublic (framedVerified (P:=preparedP) p preparedLocal (fun h => ⟨h.1,trivial⟩) prepInhabited)
-  have wrapper : Sp (framed (softwareBody v.impl.callees ctr maskAES)) := withStackArgScratch_spSafe sp
-  exact ⟨verifiedScrubbedAllFill (api:=sealContiguousPreparedApi)
-    {suffix:="",code:=_,stack:=2640,verified:=raw,spSafe:=wrapper} v.lvTW outputLocal (frameFill fill)
-    (Nat.zero_le _) (Nat.le_refl _) (ha:=masksSide),scrubKs_spSafe wrapper⟩
 
 private theorem stitched {M : CtxMode} (v : GcmVariant) (wide : Bool) (leaf : BlocksTo.SealFn M)
     (level : (if wide then 2 else 1)≤v.lvT.level)

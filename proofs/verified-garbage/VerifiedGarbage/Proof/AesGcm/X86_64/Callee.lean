@@ -116,19 +116,6 @@ theorem nosp_of {c : Prog isa} (h : ((instrs c).all fun i => !Taint.clobbers i .
 
 namespace KeyImpl
 
-/-- `vg_aes_expand_key_scratch`, in the baseline ISA. -/
-def scalar : KeyImpl := by
-  refine {
-    fn := ⟨"vg_aes_expand_key_scratch", Impl.Aes.X86_64.expandKey⟩
-    depth := ?_
-    ok := Proof.Aes.X86_64.expandKey_correct
-    ct := Proof.Aes.X86_64.expandKey_ct
-    nosp := nosp_of ((Code.allInstrs_eq _ _).symm.trans ?_)
-    mxcsr := ?_
-    spSafe := Code.all_of_allInstrs ?_
-    features := [] }
-  taint_decide_all
-
 /-- `vg_aes_expand_key_scratch_aesni`. -/
 def aesni : KeyImpl := by
   refine {

@@ -28,7 +28,11 @@ fuzz_target!(|input: Input| {
         u32::from(input.passes % 4),
         u32::from(input.lanes % 8),
     );
-    let ours_params = ours::Params::new(memory_kib, passes, lanes);
+    let ours_params = ours::Params::new(ours::Config {
+        memory_kib,
+        passes,
+        lanes,
+    });
     let theirs_params = argon2::Params::new(memory_kib, passes, lanes, None);
     // RustCrypto refuses only what RFC 9106 does, as rind does.
     assert_eq!(
@@ -66,10 +70,16 @@ fuzz_target!(|input: Input| {
     }
     assert_eq!(ours_out, theirs_out);
 
+    let mut stored = ours_out;
+    input.edit.apply(&mut stored);
+    let actual = secret.verify(ours_params, salt, &stored);
+    if stored.len() < 16 {
+        assert_eq!(actual, Err(rind::Error::WrongLength));
+        return;
+    }
+
     // An edited tag verifies exactly when it is RustCrypto's derivation of
     // its own length, which an edit that also cuts bytes can still be.
-    let mut stored = ours_out.clone();
-    input.edit.apply(&mut stored);
     let expected = match stored.len() == len {
         true => stored == theirs_out,
         false => {
@@ -80,5 +90,5 @@ fuzz_target!(|input: Input| {
                 && stored == again
         }
     };
-    assert_eq!(secret.verify(ours_params, salt, &stored).is_ok(), expected);
+    assert_eq!(actual.is_ok(), expected);
 });

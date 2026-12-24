@@ -1,8 +1,7 @@
 module
 
 public import VerifiedGarbage.Impl.Sha512.X86_64.Avx2Rolled
-public import VerifiedGarbage.Impl.Sha512.X86_64.Rolled
-public import VerifiedGarbage.Impl.Sha512.X86_64.ShaNi
+public import VerifiedGarbage.Impl.Sha512.X86_64
 public import VerifiedGarbage.Impl.MdStream.X86_64
 
 /-!
@@ -49,10 +48,7 @@ structure Callee where
   code : Prog isa
   so : Nat
 
-def Callee.scalar : Callee := ⟨"vg_sha512_compress", Rolled.compress, 192⟩
 def Callee.avx2 : Callee := ⟨"vg_sha512_compress_avx2", Avx2Rolled.compress, 1328⟩
-def Callee.shani : Callee := ⟨"vg_sha512_compress_shani", ShaNi.compress, 0⟩
-
 def init (iv : Spec.Sha512.HashValue) : Prog isa :=
   .block ((List.range 8).flatMap fun k => [.movImm64 .rax iv[k]!, .store (at_ .rdi (8 * k)) .rax])
 

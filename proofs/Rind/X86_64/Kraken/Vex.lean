@@ -255,6 +255,66 @@ theorem vpternlogd (l : VG.X86_64.VLen) (d a b : Xmm) (n : BitVec 8) :
     MachineData.setAvx, h.readV, imm8_bits, join_ternary, ternlog_eq]
   exact ⟨trivial, rfl, rfl, h.setV l d _ _⟩
 
+private theorem pack128 (lo hi : BitVec 128) : BitVec.ofBitVec128x2 (lo, hi) = hi ++ lo := by
+  change (0#256 ||| lo.setWidth 256 <<< (128 * 0)) ||| hi.setWidth 256 <<< (128 * 1) = _
+  simp only [Nat.reduceMul, BitVec.shiftLeft_zero, BitVec.zero_or]
+  rw [BitVec.or_comm, ← BitVec.setWidth_append_eq_shiftLeft_setWidth_or, BitVec.setWidth_eq]
+
+/-- Kraken names the halves through its lane tuples. -/
+private theorem halves (x : BitVec 256) :
+    x.toBitVec128x2 = (x.extractLsb' 0 128, x.extractLsb' 128 128) := rfl
+
+private theorem permute2_append (a b : Nat → BitVec 128) (n : BitVec 8) :
+    (a 1 ++ a 0).permute2Halves (b 1 ++ b 0) n =
+      VG.X86_64.perm2Lanes a b n 1 ++ VG.X86_64.perm2Lanes a b n 0 := by
+  have low (u w : BitVec 128) : (w ++ u).extractLsb' 0 128 = u :=
+    BitVec.extractLsb'_append_eq_right
+  have high (u w : BitVec 128) : (w ++ u).extractLsb' 128 128 = w :=
+    BitVec.extractLsb'_append_eq_left
+  have clear (j : Nat) : (n.extractLsb' j 4).getLsbD 3 = n.getLsbD (j + 3) := by simp
+  have sel (j : Nat) : (n.extractLsb' j 4).extractLsb' 0 2 = n.extractLsb' j 2 := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [BitVec.getLsbD_extractLsb', Nat.zero_add]
+    simp [hi, show i < 4 by omega]
+  unfold BitVec.permute2Halves
+  rw [halves, halves, low, high, low, high]
+  dsimp only
+  rw [pack128, clear, clear, sel, sel]
+  unfold VG.X86_64.perm2Lanes
+  simp only [Nat.mul_zero, Nat.mul_one, Nat.zero_add, Nat.reduceAdd]
+  have pick (c : BitVec 2) : (match c.toNat with | 0 => a 0 | 1 => a 1 | 2 => b 0 | _ => b 1) =
+      if c.toNat < 2 then a (c.toNat % 2) else b (c.toNat % 2) := by
+    have bound : c.toNat < 4 := c.isLt
+    generalize c.toNat = m at bound ⊢
+    obtain rfl | rfl | rfl | rfl : m = 0 ∨ m = 1 ∨ m = 2 ∨ m = 3 := by omega
+    all_goals rfl
+  rw [← pick, ← pick]
+  rfl
+
+theorem permute2_join (a b : Nat → BitVec 128) (n : BitVec 8) :
+    (join .l256 (a 0) (a 1)).permute2Halves (join .l256 (b 0) (b 1)) n =
+      join .l256 (VG.X86_64.perm2Lanes a b n 0) (VG.X86_64.perm2Lanes a b n 1) :=
+  permute2_append a b n
+
+/-- Each immediate nibble selects one of the four source lanes or zero. -/
+theorem vperm2i128 (d a b : Xmm) (n : BitVec 8) : Refines (.vop (.vperm2i128 d a b n))
+    (.avx .W64 .W256 (.vperm2i128 (.avx (y d)) (.avx (y a)) (.avx (y b)) (imm8 n))) := by
+  intro s t k h e
+  simp only [VG.X86_64.exec, VG.X86_64.VOp.exec, Option.some.injEq] at e
+  subst t
+  refine ⟨rfl, rfl, ?_⟩
+  intro _ p
+  have ra := h.readV .l256 a
+  have rb := h.readV .l256 b
+  dsimp only [v] at ra rb
+  simp only [Instr.interp, Kraken.Effects.All, AvxOperation.interp, AvxRegOrMem.interp,
+    MachineData.setAvx, imm8_bits, ra, rb]
+  have w := h.setV .l256 d (VG.X86_64.perm2Lanes (s.lane a) (s.lane b) n 0)
+    (VG.X86_64.perm2Lanes (s.lane a) (s.lane b) n 1)
+  rw [← permute2_join] at w
+  exact ⟨trivial, rfl, rfl, w⟩
+
 /-- `vmovq xmm, r64` (VEX.128.66.0F.W1 6E). -/
 theorem vmovq (d : Xmm) (r : Gpr) : Refines (.vop (.vmovq d r))
     (.avx .W64 .W128 (.vmovIn .W64 (x d) (.reg (g r)))) := by

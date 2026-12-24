@@ -4,7 +4,6 @@ public import Rind.X86_64.AgreementKeyWitnesses
 public import Rind.X86_64.P521Agreement
 public import Rind.X86_64.Ed25519
 public import Rind.X86_64.X25519Agreement
-public import Rind.X86_64.X448
 @[expose] public section
 
 open Aeneas Aeneas.Std Result rind.spec rind.vale
@@ -41,30 +40,6 @@ theorem p521Agree (h : Runs) : hypotheses_of% p521_agree :=
 
 theorem p521Secret : hypotheses_of% p521_shared_secret :=
   ⟨Array.repeat 66#usize 0#u8, trivial⟩
-
-private abbrev scalar448 := Array.repeat 56#usize 0#u8
-
-theorem x448Generate (h : Runs) (hf : getrandom.Returns 56#usize) :
-    hypotheses_of% x448_generate := by
-  obtain ⟨r, out, hr⟩ := getrandom.fill_returns hf
-  exact ⟨h, r, out, hr, trivial⟩
-
-theorem x448FromScalar (h : Runs) : hypotheses_of% x448_from_scalar :=
-  ⟨h, scalar448.to_slice, trivial⟩
-
-theorem x448Public (h : Runs) : hypotheses_of% x448_public_key := by
-  obtain ⟨_, hk⟩ := WP.spec_exists (x448_from_scalar h scalar448.to_slice)
-  rw [ite_eq_left (by decide)] at hk
-  obtain ⟨key, _, hkey⟩ := hk
-  exact ⟨key, _, hkey, trivial⟩
-
-theorem x448Agree (h : Runs) (held : low.entry.Entry.assert_held = ok ()) :
-    hypotheses_of% x448_agree := by
-  let k : high.agreement.Keyed high.agreement.X448Curve mid.x448.PrivateKey := ⟨scalar448, ()⟩
-  let pk : high.agreement.PublicKey := ⟨high.agreement.X448, Array.repeat 133#usize 0#u8, 56#usize⟩
-  exact ⟨h, held, ⟨.X448 k, pk⟩, k, rfl, scalar448.to_slice, trivial⟩
-
-theorem x448Secret : hypotheses_of% x448_shared_secret := ⟨scalar448, trivial⟩
 
 -- BEGIN x86_64
 private abbrev scalar := Array.repeat 4#usize 0#u64

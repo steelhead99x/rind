@@ -20,7 +20,6 @@ meta import VerifiedGarbage.Proof.Framework.Contract
 meta import VerifiedGarbage.Proof.Poly1305.X86_64.Ifma.Lit
 meta import VerifiedGarbage.Proof.Framework.RegionsSub
 meta import VerifiedGarbage.Proof.Poly1305.X86_64.Avx2.Lit
-public import VerifiedGarbage.Proof.Poly1305.Contract
 import VerifiedGarbage.Proof.Poly1305.X86_64.Avx512.Lit
 public import VerifiedGarbage.Proof.Poly1305.X86_64.Variant
 public import VerifiedGarbage.Proof.Poly1305.X86_64.Avx512.Group
@@ -56,7 +55,6 @@ meta import VerifiedGarbage.Proof.Poly1305.Limbs64
 import VerifiedGarbage.Proof.Framework.X86_64.RegUpd
 import VerifiedGarbage.Proof.Framework.TaintOps
 meta import VerifiedGarbage.Proof.Framework.TaintOps
-meta import VerifiedGarbage.Proof.Poly1305.Contract
 meta import VerifiedGarbage.Proof.Framework.X86_64.RegUpd
 
 /-! ### `Poly1305.X86_64.Avx512.Blocks`, which this module and modules that import it used -/

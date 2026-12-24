@@ -41,7 +41,7 @@ unset CHECK_QUEUE CHECK_MODULES
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 mkdir "$fixture/sh" "$fixture/bin"
-cp sh/{ci,changed,dispatch,doctest-env}.sh sh/portable-rustflags sh/affected.py "$fixture/sh/"
+cp sh/{ci,changed,dispatch,doctest-env}.sh sh/portable.rustflags sh/affected.py "$fixture/sh/"
 cd "$fixture"
 while IFS= read -r variable; do
     unset "$variable"
@@ -279,11 +279,11 @@ fi
 
 
 # admin/prove keeps its own copy of the portable flags, which its proof cache
-# keys hash, so it must match sh/portable-rustflags.
-shared=$(grep -v '^#' "$root/sh/portable-rustflags")
+# keys hash, so it must match sh/portable.rustflags.
+shared=$(<"$root/sh/portable.rustflags")
 proved=$(sed -n "s/^portable_cfg='\\(.*\\)'$/\\1/p" "$root/admin/prove")
 if [[ -z "$shared" || "$proved" != "$shared" ]]; then
-    printf 'admin/prove portable_cfg (%s) differs from sh/portable-rustflags (%s)\n' "$proved" "$shared" >&2
+    printf 'admin/prove portable_cfg (%s) differs from sh/portable.rustflags (%s)\n' "$proved" "$shared" >&2
     exit 1
 fi
 

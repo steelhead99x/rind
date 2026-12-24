@@ -7,7 +7,6 @@ import VerifiedGarbage.Proof.Framework.X86_64.Exec
 import VerifiedGarbage.Proof.Framework.X86_64.RegUpd
 import VerifiedGarbage.Proof.Framework.Mem
 import VerifiedGarbage.Proof.Framework.Lit
-import VerifiedGarbage.Proof.Sha512.X86_64.Avx2.Lit
 import VerifiedGarbage.Proof.Framework.X86_64.Reduce
 
 /-!

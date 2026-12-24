@@ -3,7 +3,7 @@ public import Rind.X86_64.Constructors.Types
 public import Rind.X86_64.Setup.Funs
 @[expose] public section
 open Aeneas Aeneas.Std Result
-open rind.x86_64.setup rind.x86_64.kdf
+open rind.x86_64.setup rind.x86_64.kdf rind.x86_64.mlkem
 
 /-!
 Each supported static has a distinct ID. Use it to identify the quoted table,
@@ -99,18 +99,6 @@ pub static DHKEM_X25519_HKDF_SHA256: Kem = dhkem!(
         kdf: &hkdf::HKDF_SHA256,
         public_len: 32,
         scalar_len: 32,
-        candidate_mask: None,
-    }
-);
-
-pub static DHKEM_X448_HKDF_SHA512: Kem = dhkem!(
-    0x0021,
-    "DHKEM(X448, HKDF-SHA512)",
-    DhKem {
-        agreement: &agreement::X448,
-        kdf: &hkdf::HKDF_SHA512,
-        public_len: 56,
-        scalar_len: 56,
         candidate_mask: None,
     }
 );
@@ -216,11 +204,11 @@ def dh (d : high.hpke.DhKem) : Table where
   load b := liftKey (high.hpke.DhKem.pair d) (high.agreement.PrivateKey.from_scalar d.agreement b)
   parse := high.hpke.DhKem.parse d
 
-def pq (A : high.kem.Algorithm) (sk : high.kem.DecapsulationKey A → high.hpke.Decap)
-    (pk : high.kem.EncapsulationKey A → high.hpke.Encap) : Table :=
-  let pair := fun k : high.kem.DecapsulationKey A => ok (sk k, pk k.public)
-  let load := fun b => liftKey pair (high.kem.DecapsulationKey.from_seed A b)
-  { generate := liftKey pair (high.kem.DecapsulationKey.generate A)
+def pq (A : high.kem.Impl) (sk : high.kem.Impl.DecapsulationKey A → high.hpke.Decap)
+    (pk : high.kem.Impl.EncapsulationKey A → high.hpke.Encap) : Table :=
+  let pair := fun k : high.kem.Impl.DecapsulationKey A => ok (sk k, pk k.public)
+  let load := fun b => liftKey pair (high.kem.DecapsulationKey.from_seed A.inst b)
+  { generate := liftKey pair (high.kem.DecapsulationKey.generate A.inst)
     derive := fun kem ikm =>
       if kem.private_len.val > 66 then ok (.Err .WrongLength) else do
         let (r, seed) ← high.hpke.labeled_derive_seed kem ikm (Array.repeat kem.private_len 0#u8).to_slice
@@ -228,14 +216,13 @@ def pq (A : high.kem.Algorithm) (sk : high.kem.DecapsulationKey A → high.hpke.
         | .Err _ => ok (.Err .WrongLength)
         | .Ok _ => load seed
     load
-    parse := fun b => liftKey (fun k => ok (pk k)) (high.kem.EncapsulationKey.new A b) }
+    parse := fun b => liftKey (fun k => ok (pk k)) (high.kem.EncapsulationKey.new A.inst b) }
 
 opaque otherTable : Nat → Table := fun _ => ⟨.div, fun _ _ => .div, fun _ => .div, fun _ => .div⟩
 
 def table (id : Nat) : Table :=
   match id with
   | 32 => dh ⟨.X25519, .HMAC_SHA256, 32#usize, 32#usize, none⟩
-  | 33 => dh ⟨.X448, .HMAC_SHA512, 56#usize, 56#usize, none⟩
   | 16 => dh ⟨.ECDH_P256, .HMAC_SHA256, 65#usize, 32#usize, some 255#u8⟩
   | 17 => dh ⟨.ECDH_P384, .HMAC_SHA384, 97#usize, 48#usize, some 255#u8⟩
   | 18 => dh ⟨.ECDH_P521, .HMAC_SHA512, 133#usize, 66#usize, some 1#u8⟩

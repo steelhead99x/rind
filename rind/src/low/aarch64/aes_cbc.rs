@@ -79,11 +79,9 @@ macro_rules! aes_cbc_encrypt_kernel {
         }
 
         fn $name(iv: &[u8; 16], round_keys: &[RoundKey; $keys], blocks: &mut [[u8; 16]]) {
-            if blocks.is_empty() {
-                return;
-            }
             // SAFETY: the hardware key token selects this routine, and the
-            // kernel reads only the schedule and IV and writes `blocks`.
+            // kernel reads only the schedule and IV and writes `blocks`,
+            // however many there are.
             unsafe {
                 asm_call!(unsafe extern "C" $asm(
                     iv,
@@ -214,11 +212,9 @@ macro_rules! aes_cbc_decrypt_kernel {
         }
 
         fn $name(iv: &[u8; 16], round_keys: &[RoundKey; $keys], blocks: &mut [[u8; 16]]) {
-            if blocks.is_empty() {
-                return;
-            }
             // SAFETY: the hardware key token selects this routine, and the
-            // kernel reads only the schedule and IV and writes `blocks`.
+            // kernel reads only the schedule and IV and writes `blocks`,
+            // however many there are.
             unsafe {
                 asm_call!(unsafe extern "C" $asm(
                     iv,

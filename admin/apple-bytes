@@ -94,10 +94,7 @@ HOL_LIGHT_READS = re.compile(r"reads (aarch64|x86_64|armv7) [A-Za-z0-9_]+\.ml( [
 
 def routines():
     """Collect imported routines and HOL Light and Lean programs by Rust path."""
-    # Curve448 has lane proofs but no machine-code theorem yet. Compare
-    # the assembled kernel and its relocated constants on both platforms.
-    curve = "rind::low::x86_64::curve448_ifma::curve448_mul"
-    found = {("x86_64", curve): ("x86_64", "naked", curve, "curve448_mul")}
+    found = {}
     listing = subprocess.run([sys.executable, os.path.join(ROOT, "admin", "prove-bytes"), "list"], capture_output=True, text=True, check=True).stdout
     for line in listing.splitlines():
         arch, kind, path, name, *_ = line.split()

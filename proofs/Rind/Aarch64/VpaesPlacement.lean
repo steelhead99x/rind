@@ -41,9 +41,11 @@ local macro "words" h:ident : tactic => `(tactic| (
     | refine LoadedCode.sym ($h).toLoadedCode ⟨rfl, rfl⟩ ?_
     | refine LoadedCode.word ($h).toLoadedCode rfl (by decide +kernel) rfl ?_))
 
+/-- The symbol of a VPAES helper. -/
+def helperName (name : String) : String := "rind::low::aarch64::vpaes_armv8::vpaes_" ++ name
+
 /-- Resolved entry of a VPAES helper. -/
-def helperPc (im : Image) (name : String) : Addr :=
-  im.symbols ("rind::low::aarch64::vpaes_armv8::vpaes_" ++ name)
+def helperPc (im : Image) (name : String) : Addr := im.symbols (helperName name)
 
 /-- The six helper images used by the schedule core. -/
 structure ScheduleHelpers (im : Image) : Prop where

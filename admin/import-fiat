@@ -10,7 +10,7 @@ against pinned upstream digests and then replaying the importer.
 
 fiat-crypto proves the field arithmetic it prints. The portable backend runs
 its P-256, P-384, and P-521 field modules and the P-256 and P-384 scalar
-ones. All backends use its p448 field. This copies both limb widths from
+ones. This copies both limb widths from
 `fiat-rust/src`, the source of the `fiat-crypto` crate (REV is its 0.3.0
 release), with five mechanical edits:
 
@@ -56,7 +56,7 @@ REV = "67316f05d771f7f2db62beede59e9b56406a9efd"
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "rind", "src", "low", "generic", "fiat")
 
-MODULES = ["p256", "p256_scalar", "p384", "p384_scalar", "p448_solinas", "p521"]
+MODULES = ["p256", "p256_scalar", "p384", "p384_scalar", "p521"]
 
 # SHA-256 of fiat-rust/src/<name>.rs at REV, before any edits.
 PROVEN_SOURCES = {
@@ -65,7 +65,6 @@ PROVEN_SOURCES = {
     "p384_32": "5977433b13d5aeb15d490743418a0d396c6ed3f6b707266f220fd661d65b915d",
     "p384_scalar_32": "cdee3457a33150fc79e5c45ce09e15e09ff42ac5a841000d3fc28e0ff7bd06c7",
     "p521_32": "6a010ed43416990b7572d4db30d49c5784d0c33c3fbdaf5b12cd6bdff4bcffc8",
-    "p448_solinas_64": "9a3dd9d5567b28899b84d73403850e75a52ff21f81824b866af89d046a8fadb6",
 }
 
 SPDX = "MIT OR Apache-2.0 OR BSD-1-Clause"

@@ -2,10 +2,13 @@ module
 
 public import VerifiedGarbage.Impl.Ecdh.X86_64
 public import VerifiedGarbage.Proof.Ecdsa.X86_64.Inv
-public import VerifiedGarbage.Proof.Weierstrass.X86_64.WinEntry
+public import VerifiedGarbage.Proof.Weierstrass.X86_64.TCombDigit
+public import VerifiedGarbage.Proof.Weierstrass.WinLay
+public import VerifiedGarbage.Proof.Weierstrass.Window
+import VerifiedGarbage.Proof.Weierstrass.X86_64.NafState
+import VerifiedGarbage.Proof.Weierstrass.JacMul
 import VerifiedGarbage.Proof.Ecdh.X86_64.Validate
 import VerifiedGarbage.Proof.Ecdsa.X86_64.MulFn
-import VerifiedGarbage.Proof.Weierstrass.X86_64.WinLoop
 import VerifiedGarbage.Proof.Ecdsa.X86_64.Fixed
 import VerifiedGarbage.Proof.Weierstrass.JacMadd
 public import VerifiedGarbage.Impl.Weierstrass.X86_64.Window
@@ -16,7 +19,6 @@ import VerifiedGarbage.Proof.Mont.X86_64.Wide
 import VerifiedGarbage.Proof.Framework.X86_64.RegUpd
 import VerifiedGarbage.Proof.Framework.X86_64.Exec
 import VerifiedGarbage.Proof.Framework.Mem
-public import VerifiedGarbage.Proof.Weierstrass.MontContract
 
 /-! ### `Weierstrass.X86_64.AddConst`, which this module and modules that import it used -/
 
@@ -248,16 +250,6 @@ theorem winLayQ (hc : BaseCfgOk c) (h9 : c.n ≤ 9) : WinLay (winQ c) size := by
       have : 8 * c.n * 84 = 8 * c.n * 73 + 88 * c.n := by omega_arith
       omega_arith
 
-theorem winXQ (hc : BaseCfgOk c) (h9 : c.n ≤ 9) : WinX (winQ c) size where
-  n := by show 1 ≤ c.n ∧ c.n ≤ 9; exact ⟨hc.n0, h9⟩
-  tbl := by
-    show c.sl WT < 2 ^ 31
-    simp (disch := sl_ne) only [sl_eq]; unfold WT; have : 8 * c.n * 84 ≤ 8 * 9 * 84 := Nat.mul_le_mul_right _ (by omega_arith); omega_arith
-  exy := by show c.sl TY = c.sl TX + 8 * c.n; simp (disch := sl_ne) only [sl_eq]; unfold TX TY; omega_arith
-  exz := by show c.sl TZ = c.sl TX + 16 * c.n; simp (disch := sl_ne) only [sl_eq]; unfold TX TZ; omega_arith
-
-/-! ## The recoded scalar's areas -/
-
 /-- The areas of the recoded scalar and of its bits. -/
 def winX (c : Cfg) : List (Nat × Nat) := [(c.winK, 16 * c.n), (c.winBits, 80 * c.n)]
 
@@ -464,99 +456,6 @@ structure WinMulPost (c : Cfg) (base : Addr) (P : Point c.C) (k : Nat) (s s' : S
   q : Rep c.C (tmv c.C c.n base s' (c.sl RX)) (tmv c.C c.n base s' (c.sl RY))
     (tmv c.C c.n base s' (c.sl RZ)) (mul k P)
 
-/-- `k + 8 Σ_{j<J} 16^j` and its bits, from the slot `ks`, then the window
-method on `P`: `[k]P`. -/
-theorem winMul_ok (hc : BaseCfgOk c) (hA : AM3 c.C) (h9 : c.n ≤ 9) (hC : Law c.C) {base : Addr} {s : State}
-    (hs : Scr s base size) {g : Reg → BitVec 64} (F : Fixed c base g s.mem) (hbp : sv c base s BP = c.mont c.C.b)
-    {P : Point c.C} (hP : onCurve c.C P = true) (hpx : sv c base s PX < c.C.p) (hpy : sv c base s PY < c.C.p)
-    (hrep : Rep c.C (tmv c.C c.n base s (c.sl PX)) (tmv c.C c.n base s (c.sl PY))
-      (tmv c.C c.n base s (c.sl ONEP)) P) {ks : Nat} (hks : ks < 45)
-    (hk8 : sv c base s ks < 2 ^ c.nbits) {rest : Prog isa} {R : State → Prop}
-    (h : ∀ s', WinMulPost c base P (sv c base s ks) s s' → WP isa rest s' R) (hkT : ks ≠ TMP := by decide) :
-    WP isa (.seq (.seq (c.winPrep (c.sl ks)) (WinCfg.window (winQ c) c.winAddFn c.winDblFn).inline) rest) s R := by
-  have h0 := hc.n0
-  have h7 := hc.n10
-  have hn := hs.nowrap
-  have hsz : size = 8192 := rfl
-  obtain hpR := unitMod_pow_two hc.p_odd (64 * c.n)
-  have hp3 := hc.p_ge
-  obtain hmont : ∀ x, c.mont x < c.C.p := fun x => Nat.mod_lt _ (by omega_arith)
-  obtain hrec : wordsVal s.mem base (c.sl ks) c.n + 8 * geom c.winJ < 16 ^ c.winJ := recode_lt_bits hk8
-  obtain hJle : c.winJ ≤ 16 * c.n + 1 := by
-    unfold Cfg.winJ; have := hc.len_hi; have := hc.nbits_le; omega_arith
-  obtain hWK : c.sl WK + 16 * c.n ≤ size := by
-    have := sl_le_win c h9 (i := WK + 1) (by decide)
-    simp (disch := sl_ne) only [sl_eq] at this ⊢; rw [Nat.mul_add] at this; omega_arith
-  obtain hKW := sl_lt c (show ks < WK by unfold WK; omega_arith) (.inl hkT)
-  obtain h16 : (16 : Nat) ^ c.winJ ≤ 2 ^ (64 * (c.n + 1)) := by
-    rw [show (16 : Nat) = 2 ^ 4 by rfl, ← Nat.pow_mul]
-    exact Nat.pow_le_pow_right (by decide) (by omega_arith)
-  have hJ : (winQ c).J = c.winJ := rfl
-  have hK : c.winK = c.sl WK := rfl
-  have hB : c.winBits = c.sl WB := rfl
-  obtain e82 : c.sl WK + 16 * c.n = c.sl WB := by simp (disch := sl_ne) only [sl_eq]; unfold WK WB; omega_arith
-  obtain h4 := (hc.inv (by omega_arith)).1
-  obtain hB8 : c.sl WB + 64 * (c.n + 1) ≤ c.sl WB + 80 * c.n := by omega_arith
-  obtain hBs : c.sl WB + 80 * c.n ≤ size := by
-    have := sl_le_win c h9 (i := WB + 9) (by decide)
-    simp (disch := sl_ne) only [sl_eq] at this ⊢; rw [Nat.mul_add] at this; omega_arith
-  rw [Cfg.winPrep]
-  refine WP.seq (WP.seq (WP.seq ?_))
-  rw [hK, offset_eq]
-  refine WP.mono (addConst_ok hs (n := c.n) (src := c.sl ks) (dst := c.sl WK)
-    (c := 8 * geom c.winJ) h0 (sl_le c h7 hks) (by omega_arith)
-    (Or.inl (by omega_arith)) (by omega_arith) (by omega_arith)) fun s₁ ⟨e₁, k₁, O₁⟩ => ?_
-  obtain hs₁ := hs.of_keepRegs k₁ (by decide)
-  rw [hB]
-  refine WP.mono (bits_ok hs₁ (n := c.n + 1) (src := c.sl WK) (dst := c.sl WB) (by omega_arith) (by omega_arith)
-    (by omega_arith) (by omega_arith) (Or.inl (by omega_arith))) fun s₂ ⟨b₂, k₂, O₂⟩ => ?_
-  obtain hs₂ := hs₁.of_keepRegs k₂ (by decide)
-  rw [e₁] at b₂
-  obtain U₂ : Unch base (winX c) s.mem s₂.mem :=
-    ((O₁.mono (o' := c.sl WK) (n' := 16 * c.n) (Nat.le_refl _) (by omega_arith)).unch.trans
-      ((O₂.mono (o' := c.sl WB) (n' := 80 * c.n) (Nat.le_refl _) (by omega_arith)).unch)).mono
-      (by intro w hw; simpa [winX, hK, hB] using hw)
-  obtain F₂ := F.unch h7 hn fixedOk_winX U₂
-  obtain e₂ : ∀ {i}, i < 45 → sv c base s₂ i = sv c base s i := fun hi =>
-    sv_unch U₂ h7 hn hi (apart_winX hi)
-  obtain hM₂ := modP_of hc F₂.mp
-  obtain tv : ∀ {i}, i < 45 → tmv c.C c.n base s₂ (c.sl i) = tmv c.C c.n base s (c.sl i) := fun hi => by
-    show toM _ _ (sv c base s₂ _) = toM _ _ (sv c base s _); rw [e₂ hi]
-  obtain hF : WinFixed (winQ c) c.C base s₂ P (wordsVal s.mem base (c.sl ks) c.n + 8 * geom c.winJ) := by
-    refine ⟨?_, ?_, fun x hx => ?_, F₂.zero, ?_, fun t ht => ?_⟩
-    · show toM _ _ (wordsVal s₂.mem _ (c.sl AP) c.n) = _; rw [F₂.ap]; exact toM_cmont hc _
-    · show toM _ _ (sv c base s₂ BP) = _; rw [e₂ (by decide), hbp]; exact toM_cmont hc _
-    · simp only [winRo, List.mem_cons, List.not_mem_nil, or_false] at hx
-      rcases hx with rfl | rfl | rfl | rfl | rfl | rfl
-      · exact lt_of_eq_of_lt F₂.ap (hmont _)
-      · exact lt_of_eq_of_lt ((e₂ (i := BP) (by decide)).trans hbp) (hmont _)
-      · exact lt_of_eq_of_lt F₂.zero (by omega_arith)
-      · exact lt_of_eq_of_lt (e₂ (i := PX) (by decide)) hpx
-      · exact lt_of_eq_of_lt (e₂ (i := PY) (by decide)) hpy
-      · exact lt_of_eq_of_lt F₂.onep (Nat.mod_lt _ (by omega_arith))
-    · show Rep _ (tmv c.C c.n base s₂ (c.sl PX)) (tmv c.C c.n base s₂ (c.sl PY))
-        (tmv c.C c.n base s₂ (c.sl ONEP)) P
-      rw [tv (by decide), tv (by decide), tv (by decide)]; exact hrep
-    · rw [hJ] at ht
-      exact b₂ t (by omega_arith)
-  refine WP.mono (window_ok (winLayQ hc h9) (winXQ hc h9) hpR hC hA hP hc.p_lt (hmont 1)
-    (show toM c.C.p (2 ^ (64 * c.n)) (c.mont 1) = 1 by rw [toM_cmont hc]; rfl) hs₂ (hM₂.inl c.hot) hF
-    (by rw [hJ]; exact hrec) (Nat.le_add_left _ _) c.winAddFn c.winDblFn) fun s₃ ⟨K₃, U₃, M₃, L₃, R₃⟩ => h s₃ ?_
-  rw [winW_eq] at U₃
-  rw [hJ, Nat.add_sub_cancel] at R₃
-  obtain c₁ : ∀ r ∈ [Reg.rax, .r8], r ∈ powClob c.n := by
-    intro r hr; simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl
-    · simp [powClob, clob]
-    · exact mem_powClob_of_clob (r8_mem_clob _)
-  obtain c₂ : ∀ r ∈ [Reg.rax, .rdx, .rbx], r ∈ powClob c.n := by
-    intro r hr; simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl | rfl <;> simp [powClob, clob]
-  exact ⟨hs₂.of_keepRegs K₃ (rdi_not_powClob _), ((k₁.mono c₁).trans (k₂.mono c₂)).trans K₃,
-    U₂.trans U₃, M₃.of_inl, L₃, R₃⟩
-
-/-! ## `[d]P`, by windows or the ladder, and `Z^(p-2)` -/
-
 /-- What `mulQ` (the window method or the ladder) and the power may write. -/
 def mulI : List Nat := otherI ++ tblI ++ [TMP] ++
   [RX, RY, RZ, T0, T1, T2, T3, T4, T5, DX, DY, DZ, T0, T1, T2, T3, T4, T5, TX, TY, TZ, TMP, K, EM]
@@ -598,194 +497,5 @@ structure MulPost (c : Cfg) (base : Addr) (P : Point c.C) (k : Nat) (s s' : Stat
   acc_lt : sv c base s' ACC < c.C.p
   acc : toM c.C.p (2 ^ (64 * c.n)) (sv c base s' ACC) = tmv c.C c.n base s' (c.sl RZ) ^ (c.C.p - 2)
   rz_lt : sv c base s' RZ < c.C.p
-
-/-- `[k]P`, for `k` at `K` (and its bits in the first table), by windows for
-up to nine words and by the ladder for more, then `Z^(p-2)`. -/
-theorem mulPow_ok (hc : BaseCfgOk c) (hC : Law c.C) {base : Addr} {s : State} (hs : Scr s base size)
-    {g : Reg → BitVec 64} (F : Fixed c base g s.mem) (hbp : sv c base s BP = c.mont c.C.b)
-    {P : Point c.C} (hP : onCurve c.C P = true) (hpx : sv c base s PX < c.C.p) (hpy : sv c base s PY < c.C.p)
-    (hrep : Rep c.C (tmv c.C c.n base s (c.sl PX)) (tmv c.C c.n base s (c.sl PY))
-      (tmv c.C c.n base s (c.sl ONEP)) P)
-    (hrx : sv c base s RX = 0) (hry : sv c base s RY = c.mont 1) (hrz : sv c base s RZ = 0)
-    {k : Nat} (hk : sv c base s K = k) (hk8 : k < 2 ^ (8 * c.C.len))
-    (ht₀ : ∀ t < 64 * c.n, s.mem (off base (bitsAt c.n 0 + t)) = if k.testBit t then 1 else 0)
-    (hm : c.mul.isSome = true → (c.n = 4 ∨ c.n = 6 ∨ c.n = 8 ∨ c.n = 5) ∧
-      (c.mulAdd = false → c.mulFn.noCalls = true) ∧ (c.mulAdd = true → Mont.callOf c.MP' = none))
-    {rest : Prog isa} {R : State → Prop} (h : ∀ s', MulPost c base P k s s' → WP isa rest s' R) :
-    WP isa (.seq (Impl.Ecdh.X86_64.Cfg.mulQ c).inline (.seq c.pPow.inline rest)) s R := by
-  have h0 := hc.n0
-  have h7 := hc.n10
-  have hn := hs.nowrap
-  obtain hpR := unitMod_pow_two hc.p_odd (64 * c.n)
-  unfold Impl.Ecdh.X86_64.Cfg.mulQ
-  split
-  · rename_i h9
-    refine WP.seq (WP.seq (WP.mono (maskK_ok hc hs (hk ▸ hk8)) fun s₁ ⟨hs₁, k₁, e₁, U₁⟩ => ?_))
-    obtain F₁ := F.unch h7 hn (fixedOk_slW (l := [K]) (by decide)) U₁
-    obtain v₁ : ∀ {i}, i < 45 → i ≠ K → sv c base s₁ i = sv c base s i := fun hi hne =>
-      sv_unch U₁ h7 hn hi (apart_slW (by simpa using hne))
-    obtain tv₁ : ∀ {i}, i < 45 → i ≠ K → tmv c.C c.n base s₁ (c.sl i) = tmv c.C c.n base s (c.sl i) :=
-      fun hi hne => by show toM _ _ (sv c base s₁ _) = toM _ _ (sv c base s _); rw [v₁ hi hne]
-    refine WP.seq_iff.mp (winMul_ok hc (hc.window_am3 h9.2) h9.1 hC hs₁ F₁ (by rw [v₁ (by decide) (by decide)]; exact hbp) hP
-      (by rw [v₁ (by decide) (by decide)]; exact hpx) (by rw [v₁ (by decide) (by decide)]; exact hpy)
-      (by rw [tv₁ (by decide) (by decide), tv₁ (by decide) (by decide), tv₁ (by decide) (by decide)]; exact hrep)
-      (ks := K) (by decide) (by rw [e₁]; exact Nat.mod_lt _ (Nat.pow_pos (by decide))) fun s₃ W => ?_)
-    obtain F₃ := F₁.unch h7 hn (fixedOk_winX.append (fixedOk_slW (by decide))) W.unch
-    obtain rz₃ : wordsVal s₃.mem base (c.sl RZ) c.n < c.C.p := W.lt _ (by simp)
-    refine WP.seq (WP.mono (pPow_ok hc W.scr W.mod rz₃) fun s₄ ⟨K₄, U₄, lt₄, v₄⟩ => h s₄ ?_)
-    obtain r₄ : ∀ {i}, i < 45 → i ∉ [ACC, PT, TMP, DX, DY] → sv c base s₄ i = sv c base s₃ i := fun hi h₁ =>
-      sv_unch U₄ h7 hn hi (apart_pwW hi h₁)
-    refine ⟨W.scr.of_keepRegs K₄ (rdi_not_invClob _), fun r hr => ?_, by rw [K₄.rd, W.keep.rd, k₁.rd],
-      by rw [K₄.wr, W.keep.wr, k₁.wr], ((U₁.trans W.unch).trans U₄).mono ?_, fun hlt => ?_, lt₄, ?_, ?_⟩
-    · rw [K₄.gpr r hr, W.keep.gpr r (fun h => hr (List.mem_cons_of_mem _ h)),
-        k₁.gpr r (fun h => hr (by
-          rw [List.mem_singleton.mp h]
-          exact List.mem_cons_of_mem _ (mem_powClob_of_clob (r8_mem_clob _))))]
-    · intro w hw
-      refine List.mem_append_left _ ?_
-      rcases List.mem_append.mp hw with hw | hw
-      · rcases List.mem_append.mp hw with hw | hw
-        · exact List.mem_append_left _ (List.mem_append_right _ (slW_mono (by decide) hw))
-        · rcases List.mem_append.mp hw with hw | hw
-          · exact List.mem_append_left _ (List.mem_append_left _ hw)
-          · exact List.mem_append_left _ (List.mem_append_right _ (slW_mono (by decide) hw))
-      · exact List.mem_append_right _ hw
-    · show Rep _ (toM _ _ (sv c base s₄ RX)) (toM _ _ (sv c base s₄ RY)) (toM _ _ (sv c base s₄ RZ)) _
-      rw [r₄ (i := RX) (by decide) (by decide), r₄ (i := RY) (by decide) (by decide),
-        r₄ (i := RZ) (by decide) (by decide)]
-      have hq := W.q
-      rw [e₁, hk, Nat.mod_eq_of_lt hlt] at hq
-      exact hq
-    · show _ = toM _ _ (sv c base s₄ RZ) ^ _
-      rw [r₄ (i := RZ) (by decide) (by decide)]
-      exact v₄
-    · rw [r₄ (i := RZ) (by decide) (by decide)]; exact rz₃
-  · cases hm₂ : c.mul with
-    | none =>
-      obtain hk' : k < 2 ^ (64 * c.n) := hk ▸ wordsVal_lt _ _ _ _
-      obtain hstep := step_rep (L := Impl.Ecdh.X86_64.Cfg.ladderQ c) (k := k) hC hP
-        (by
-          show toM c.C.p (2 ^ (64 * c.n)) (wordsVal s.mem _ (c.sl AP) c.n) = _
-          rw [F.ap]; exact toM_cmont hc _)
-        (by
-          show toM c.C.p (2 ^ (64 * c.n)) (wordsVal s.mem _ (c.sl B3P) c.n) = _
-          rw [F.b3p]; exact toM_cmont hc _)
-        hrep
-      refine ladPow_ok hc hs F hstep (by rw [shiftRight_eq_zero hk', mul_zero_pt]; exact rep_infinity' hC)
-        hpx hpy hrx hry hrz ht₀ fun s₅ L => h s₅ ?_
-      refine ⟨L.scr, L.gpr, L.rd, L.wr, L.unch.mono ?_, fun _ => by have := L.q; rwa [Nat.shiftRight_zero] at this,
-        L.acc_lt, L.acc, L.rz_lt⟩
-      intro w hw
-      refine List.mem_append_left _ ?_
-      rcases List.mem_append.mp hw with hw | hw
-      · exact List.mem_append_left _ (List.mem_append_right _ (slW_mono (by decide) hw))
-      · exact List.mem_append_right _ hw
-    | some C =>
-      obtain ⟨h4, hnc, hnca⟩ := hm (by rw [hm₂]; rfl)
-      have hp3 := hc.p_ge
-      obtain hmont : ∀ x, c.mont x < c.C.p := fun x => Nat.mod_lt _ (by omega_arith)
-      obtain sz : ∀ {i}, i < 45 → c.sl i + 8 * c.n ≤ size := fun hi => sl_le c h7 hi
-      show WP isa (.seq (.seq (.block (copy c.n (c.sl RX) (c.sl PX) ++ copy c.n (c.sl RY) (c.sl PY)))
-        (c.mulRun C).inline) (.seq c.pPow.inline rest)) s R
-      refine WP.seq (WP.seq ?_)
-      rw [WP.block_append_iff]
-      refine WP.mono (copy_ok (size := size) c.n hs (o := c.sl RX) (a := c.sl PX)
-        (sz (by decide)) (sz (by decide)) (by rcases sl_apart c (i := RX) (j := PX) (by decide) with h | h <;> omega_arith))
-        fun s₁ ⟨v₁, k₁, O₁⟩ => ?_
-      obtain hs₁ := hs.of_keepRegs k₁ (by decide)
-      refine WP.mono (copy_ok (size := size) c.n hs₁ (o := c.sl RY) (a := c.sl PY)
-        (sz (by decide)) (sz (by decide)) (by rcases sl_apart c (i := RY) (j := PY) (by decide) with h | h <;> omega_arith))
-        fun s₂ ⟨v₂, k₂, O₂⟩ => ?_
-      obtain hs₂ := hs₁.of_keepRegs k₂ (by decide)
-      obtain U₂ : Unch base (slW c [RX, RY]) s.mem s₂.mem := O₁.unch.trans O₂.unch
-      obtain e₂ := fun {i} (hi : i < 45) (hl : i ∉ [RX, RY]) => sv_unch U₂ h7 hn hi (apart_slW hl)
-      have O₁' : Unch base (slW c [RX]) s.mem s₁.mem := O₁.unch
-      have O₂' : Unch base (slW c [RY]) s₁.mem s₂.mem := O₂.unch
-      obtain rx₂ : sv c base s₂ RX = sv c base s PX :=
-        (sv_unch O₂' h7 hn (i := RX) (by decide) (apart_slW (by decide))).trans v₁
-      obtain ry₂ : sv c base s₂ RY = sv c base s PY :=
-        v₂.trans (sv_unch O₁' h7 hn (i := PY) (by decide) (apart_slW (by decide)))
-      obtain hz : tmv c.C c.n base s (c.sl ONEP) = 1 := by
-        change toM _ _ (wordsVal s.mem base (c.sl ONEP) c.n) = 1
-        rw [F.onep]
-        exact toM_one (unitMod_pow_two hc.p_odd _)
-      obtain eP : ptQ c base s₂ = P := by
-        show Point.affine (toM _ _ (sv c base s₂ RX)) (toM _ _ (sv c base s₂ RY)) = _
-        obtain hrep₁ : Rep c.C (tmv c.C c.n base s (c.sl PX)) (tmv c.C c.n base s (c.sl PY)) 1 P := by
-          rw [← hz]; exact hrep
-        rw [rx₂, ry₂]; exact (Rep.eq_affine hC hrep₁).symm
-      obtain kk₂ : sv c base s₂ K = sv c base s K := e₂ (by decide) (by decide)
-      obtain inI : ∀ {w}, w ∈ slW c mulI → w ∈ mulQW' c := fun h =>
-        List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right (winX c) h))
-      obtain inP : ∀ {w}, w ∈ pwW c → w ∈ mulQW' c := fun h =>
-        List.mem_append_left _ (List.mem_append_right _ h)
-      -- After `[k]P`, whatever it wrote within `mulQW'`: the power.
-      have cont : ∀ {W : List (Nat × Nat)} {s₃ : State},
-          (∀ w ∈ slW c [RX, RY] ++ W, ∃ w' ∈ mulQW' c, w'.1 ≤ w.1 ∧ w.1 + w.2 ≤ w'.1 + w'.2) →
-          KeepRegs (powClob c.n) s₂ s₃ → Unch base W s₂.mem s₃.mem → ModOkW c.MP' size c.C.p s₃.mem base →
-          (∀ x ∈ [c.sl RX, c.sl RY, c.sl RZ], wordsVal s₃.mem base x c.n < c.C.p) →
-          Rep c.C (tmv c.C c.n base s₃ (c.sl RX)) (tmv c.C c.n base s₃ (c.sl RY))
-            (tmv c.C c.n base s₃ (c.sl RZ)) (mul k P) →
-          WP isa (.seq c.pPow.inline rest) s₃ R := by
-        intro W s₃ hW K₃ U₃ M₃ L₃ R₃
-        obtain U₃' := U₂.trans U₃
-        obtain one₃ : wordsVal s₃.mem base (c.sl ONEP) c.n = 2 ^ (64 * c.n) % c.C.p :=
-          (sv_unch U₃' h7 hn (i := ONEP) (by decide) fun w hw => by
-            obtain ⟨w', hw', h1, h2⟩ := hW w hw
-            rcases apart_mulW (c := c) (i := ONEP) (by decide) (by decide) (by decide) w' hw' with h | h
-            · exact Or.inl (by omega_using [h, h1])
-            · exact Or.inr (by omega_using [h, h2])).trans F.onep
-        obtain rz₃ : wordsVal s₃.mem base (c.sl RZ) c.n < c.C.p := L₃ _ (by simp)
-        refine WP.seq (WP.mono (pPow_ok hc (hs₂.of_keepRegs K₃ (rdi_not_powClob _)) M₃ rz₃) fun s₄ ⟨K₄, U₄, lt₄, v₄⟩ => h s₄ ?_)
-        obtain r₄ : ∀ {i}, i < 45 → i ∉ [ACC, PT, TMP, DX, DY] → sv c base s₄ i = sv c base s₃ i := fun hi h₁ =>
-          sv_unch U₄ h7 hn hi (apart_pwW hi h₁)
-        obtain hk₁ : ∀ r ∈ [Reg.rax], r ∈ powClob c.n := fun r hr => by
-          simp only [List.mem_singleton] at hr; simp [hr, powClob, clob]
-        obtain K₃' := ((k₁.mono hk₁).trans (k₂.mono hk₁)).trans K₃
-        refine ⟨(hs₂.of_keepRegs K₃ (rdi_not_powClob _)).of_keepRegs K₄ (rdi_not_invClob _),
-          fun r hr => ?_, by rw [K₄.rd, K₃'.rd], by rw [K₄.wr, K₃'.wr],
-          (U₃'.trans U₄).cover (W' := mulQW' c) ?_, fun _ => ?_, lt₄, ?_, ?_⟩
-        · rw [K₄.gpr r hr, K₃'.gpr r (fun h => hr (List.mem_cons_of_mem _ h))]
-        · intro w hw
-          rcases List.mem_append.mp hw with hw | hw
-          · exact hW w hw
-          · exact ⟨w, inP hw, Nat.le_refl _, Nat.le_refl _⟩
-        · show Rep _ (toM _ _ (sv c base s₄ RX)) (toM _ _ (sv c base s₄ RY)) (toM _ _ (sv c base s₄ RZ)) _
-          rw [r₄ (i := RX) (by decide) (by decide), r₄ (i := RY) (by decide) (by decide),
-            r₄ (i := RZ) (by decide) (by decide)]
-          exact R₃
-        · show _ = toM _ _ (sv c base s₄ RZ) ^ _
-          rw [r₄ (i := RZ) (by decide) (by decide)]
-          exact v₄
-        · rw [r₄ (i := RZ) (by decide) (by decide)]; exact rz₃
-      -- What `[k]P` writes is in `mulQW'`.
-      have sub : ∀ {l : List Nat}, (∀ i ∈ l, i = ACC ∨ i ∈ mulI) →
-          ∀ w ∈ slW c [RX, RY] ++ (slW c l ++ [(bitsAt c.n 0, 64 * c.n + 8)]),
-            ∃ w' ∈ mulQW' c, w'.1 ≤ w.1 ∧ w.1 + w.2 ≤ w'.1 + w'.2 := by
-        intro l key w hw
-        refine ⟨w, ?_, Nat.le_refl _, Nat.le_refl _⟩
-        rcases List.mem_append.mp hw with hw | hw
-        · exact inI (slW_mono (by decide) hw)
-        · rcases List.mem_append.mp hw with hw | hw
-          · obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hw
-            rcases key i hi with rfl | h
-            · exact inP (List.mem_append_left _ (List.mem_map_of_mem (by decide)))
-            · exact inI (List.mem_map_of_mem h)
-          · exact List.mem_append_right _ hw
-      unfold Impl.Ecdsa.X86_64.Cfg.mulRun
-      cases hma : c.mulAdd
-      · show WP isa c.mulFn s₂ _
-        rw [← Code.inline_of_noCalls (hnc hma)]
-        refine WP.mono (mulFn_ok hc h4 hC hs₂ ((e₂ (by decide) (by decide)).trans F.mp)
-          ((e₂ (by decide) (by decide)).trans F.zero) ((e₂ (by decide) (by decide)).trans F.onep)
-          ((e₂ (by decide) (by decide)).trans F.ap) ((e₂ (by decide) (by decide)).trans F.b3p)
-          (by rw [rx₂]; exact hpx) (by rw [ry₂]; exact hpy) (by rw [eP]; exact hP))
-          fun s₃ ⟨K₃, U₃, M₃, L₃, R₃⟩ => cont (sub (by decide)) K₃ U₃ M₃ L₃ (by rw [eP, kk₂, hk] at R₃; exact R₃)
-      · show WP isa c.mulFnA.inline s₂ _
-        refine WP.mono (mulFnA_ok hc h4 hC (hnca hma) hs₂ ((e₂ (by decide) (by decide)).trans F.mp)
-          ((e₂ (by decide) (by decide)).trans F.zero) ((e₂ (by decide) (by decide)).trans F.onep)
-          ((e₂ (by decide) (by decide)).trans F.ap)
-          (by rw [rx₂]; exact hpx) (by rw [ry₂]; exact hpy) (by rw [eP]; exact hP))
-          fun s₃ ⟨K₃, U₃, M₃, L₃, R₃⟩ => cont (sub (by decide)) K₃ U₃ M₃ L₃ (by rw [eP, kk₂, hk] at R₃; exact R₃)
 
 end VG.Proof.Ecdh.X86_64

@@ -1,6 +1,5 @@
 module
 public import Rind.BytesLayout
-public import Rind.X86_64.CopyRowBinding
 public import Rind.X86_64.Generated.VgLinked
 public import Rind.X86_64.Generated.AssemblyLinked
 public import Rind.X86_64.VpaesBinding
@@ -22,12 +21,6 @@ inductive Argon2Linked : {α : Type} → abi.Call I α → Prop where
   | argon2 (x y out) : Argon2Linked (argon2avx2asm.invocation x y out)
   | argon2Ssse3 (x y out) : Argon2Linked (argon2ssse3asm.invocation x y out)
   | argon2Avx512 (x y out) : Argon2Linked (argon2avx512asm.invocation x y out)
-
-inductive CopyRowLinked : {α : Type} → abi.Call I α → Prop where
-  | copyRow (z table : Slice U64) (height index : U64) (token : low.x86_64.cpu.HaveAvx2)
-      (avx : low.x86_64.cpu.HaveAvx2.check = Result.ok (some token))
-      (size : table.length = height.val * z.length) (out : 8 * z.length < 2^64)
-      (input : 8 * table.length < 2^64) : CopyRowLinked (copyRow.call z table height index token)
 
 open vpaes Rind.X86_64.Vpaes
 open rind.x86_64.low.x86_64.vpaes_x86_64
@@ -68,18 +61,8 @@ axiom sysv_x86_64_call.chacha20 {isa α Code run} {c : abi.Invocation isa α Cod
     ChaCha20Linked c → abi.Sound c
 axiom sysv_x86_64_call.chacha20poly1305 {isa α Code run} {c : abi.Invocation isa α Code run} :
     ChaCha20Poly1305Linked c → abi.Sound c
-axiom sysv_x86_64_call.compare {isa α Code run} {c : abi.Invocation isa α Code run} :
-    CompareLinked c → abi.Sound c
-axiom sysv_x86_64_call.keccak {isa α Code run} {c : abi.Invocation isa α Code run} :
-    KeccakLinked c → abi.Sound c
-axiom sysv_x86_64_call.mixadd {isa α Code run} {c : abi.Invocation isa α Code run} :
-    MixAddLinked c → abi.Sound c
-axiom sysv_x86_64_call.mldsa {isa α Code run} {c : abi.Invocation isa α Code run} :
-    MlDsaLinked c → abi.Sound c
 axiom sysv_x86_64_call.rsamont {isa α Code run} {c : abi.Invocation isa α Code run} :
     RsaMontLinked c → abi.Sound c
-axiom sysv_x86_64_call.sha256x8 {isa α Code run} {c : abi.Invocation isa α Code run} :
-    Sha256x8Linked c → abi.Sound c
 
 axiom sysv_x86_64_call.vgchacha20 {α} {c : abi.Call VG.X86_64.isa α} :
     VgChaCha20Linked c → abi.Sound c
@@ -92,10 +75,22 @@ axiom sysv_x86_64_call.vghmac {α} {c : abi.Call VG.X86_64.isa α} :
 
 axiom sysv_x86_64_call.argon2 {α} {c : abi.Call I α} :
     Argon2Linked c → abi.Sound c
+axiom sysv_x86_64_call.compare {α} {c : abi.Call I α} :
+    CompareLinked c → abi.Sound c
 axiom sysv_x86_64_call.copyrow {α} {c : abi.Call I α} :
     CopyRowLinked c → abi.Sound c
 axiom sysv_x86_64_call.ghash {α} {c : abi.Call I α} :
     GhashLinked c → abi.Sound c
+axiom sysv_x86_64_call.keccak {α} {c : abi.Call I α} :
+    KeccakLinked c → abi.Sound c
+axiom sysv_x86_64_call.mixadd {α} {c : abi.Call I α} :
+    MixAddLinked c → abi.Sound c
+axiom sysv_x86_64_call.mldsa {α} {c : abi.Call I α} :
+    MlDsaLinked c → abi.Sound c
+axiom sysv_x86_64_call.sha1 {α} {c : abi.Call I α} :
+    Sha1Linked c → abi.Sound c
+axiom sysv_x86_64_call.sha256x8 {α} {c : abi.Call I α} :
+    Sha256x8Linked c → abi.Sound c
 axiom sysv_x86_64_call.vaescbc {α} {c : abi.Call I α} :
     VaesCbcLinked c → abi.Sound c
 axiom sysv_x86_64_call.vpaes {α} {c : abi.Call I α} :

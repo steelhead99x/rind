@@ -12,30 +12,31 @@ open rind.x86_64.chacha20
 
 /-- The entry guard passes, and the target's `seal` dispatch seals a message of
 `len` bytes, as many as the 32-bit block counter covers from block 1, as RFC
-8439 does, under any key and nonce with this AAD: it leaves the ChaCha20 ciphertext in
-place and returns the Poly1305 tag over the AAD and it. -/
+8439 does, under any key and nonce with this AAD, if it is shorter than 2^63
+bytes, as every Rust slice is: it leaves the ChaCha20 ciphertext in place and
+returns the Poly1305 tag over the AAD and it. -/
 def Seals (aad : Slice U8) (len : Nat) : Prop :=
-  (∃ e, low.entry.Entry.new_secret = ok e) ∧
+  (∃ e, low.entry.Entry.new_secret = ok e) ∧ (aad.length < 2 ^ 63 →
   ∀ (key : Std.Array U8 32#usize) (nonce : Std.Array U8 12#usize) (inout : Slice U8),
     inout.length = len → len ≤ 2 ^ 38 - 64 →
     low.x86_64.chacha20poly1305.seal key nonce aad inout ⦃ r =>
       r.2.length = inout.length ∧
       (bvs r.2.val, bvs r.1.val) =
-        chacha20poly1305.seal (bvs key.val) (bvs nonce.val) (bvs aad.val) (bvs inout.val) ⦄
+        chacha20poly1305.seal (bvs key.val) (bvs nonce.val) (bvs aad.val) (bvs inout.val) ⦄)
 
 /-- The entry guard passes, and the target's `open` dispatch opens a message of
 `len` bytes, as many as the 32-bit block counter covers from block 1, as RFC
-8439 does, under any key, nonce, and tag with this AAD: it returns whether RFC 8439's
-tag over the AAD and the ciphertext is `tag`, and if it is leaves the plaintext
-in place. -/
+8439 does, under any key, nonce, and tag with this AAD, if it is shorter than
+2^63 bytes, as every Rust slice is: it returns whether RFC 8439's tag over the
+AAD and the ciphertext is `tag`, and if it is leaves the plaintext in place. -/
 def Opens (aad : Slice U8) (len : Nat) : Prop :=
-  (∃ e, low.entry.Entry.new_secret = ok e) ∧
+  (∃ e, low.entry.Entry.new_secret = ok e) ∧ (aad.length < 2 ^ 63 →
   ∀ (key : Std.Array U8 32#usize) (nonce : Std.Array U8 12#usize) (inout : Slice U8)
     (tag : Std.Array U8 16#usize), inout.length = len → len ≤ 2 ^ 38 - 64 →
     low.x86_64.chacha20poly1305.open key nonce aad inout tag ⦃ r =>
       let o := chacha20poly1305.open (bvs key.val) (bvs nonce.val) (bvs aad.val) (bvs inout.val)
         (bvs tag.val)
-      r.2.length = inout.length ∧ r.1 = o.2 ∧ (o.2 → bvs r.2.val = o.1) ⦄
+      r.2.length = inout.length ∧ r.1 = o.2 ∧ (o.2 → bvs r.2.val = o.1) ⦄)
 
 /-! ## The length check, `mid::chacha20` -/
 
@@ -69,7 +70,7 @@ theorem chacha20_check_counter_spec (len : Usize) :
 `encrypt` returns it. -/
 theorem seal_tail_spec (key : Std.Array U8 32#usize)
     (nonce : Std.Array U8 12#usize) (aad inout : Slice U8) (h : Seals aad inout.length)
-    (hl : inout.length ≤ 2 ^ 38 - 64) :
+    (had : aad.length < 2 ^ 63) (hl : inout.length ≤ 2 ^ 38 - 64) :
     (do
       let (tag_out1, cipher_inout1) ← low.x86_64.chacha20poly1305.seal key nonce aad inout
       let cipher_inout1 ← low.ct.public_slice cipher_inout1
@@ -79,7 +80,7 @@ theorem seal_tail_spec (key : Std.Array U8 32#usize)
       ⦃ r => r.1 = .Ok () ∧ r.2.1.length = inout.length ∧
         (bvs r.2.1.val, bvs r.2.2.val) =
           chacha20poly1305.seal (bvs key.val) (bvs nonce.val) (bvs aad.val) (bvs inout.val) ⦄ := by
-  apply WP.spec_bind (h.2 key nonce inout rfl hl)
+  apply WP.spec_bind (h.2 had key nonce inout rfl hl)
   rintro ⟨tag, ct⟩ ⟨hlen, hseal⟩
   simp only [low.ct.public_slice, Array.to_slice_mut,
     uncurry_apply_pair, Array.from_slice_self, lift, bind_ok]
@@ -89,7 +90,7 @@ theorem seal_tail_spec (key : Std.Array U8 32#usize)
 `decrypt` returns it. -/
 theorem open_tail_spec (key : Std.Array U8 32#usize)
     (nonce : Std.Array U8 12#usize) (aad inout : Slice U8) (tag : Std.Array U8 16#usize)
-    (h : Opens aad inout.length) (hl : inout.length ≤ 2 ^ 38 - 64) :
+    (h : Opens aad inout.length) (had : aad.length < 2 ^ 63) (hl : inout.length ≤ 2 ^ 38 - 64) :
     (do
       let (valid, cipher_inout1) ← low.x86_64.chacha20poly1305.open key nonce aad inout tag
       let b ← low.ct.into_public valid
@@ -105,7 +106,7 @@ theorem open_tail_spec (key : Std.Array U8 32#usize)
           (bvs tag.val)
         if out.2 then r.1 = .Ok () ∧ r.2.length = inout.length ∧ bvs r.2.val = out.1
         else r.1 = .Err .DecryptFailed ∧ r.2.val = List.replicate inout.length 0#u8 ⦄ := by
-  apply WP.spec_bind (h.2 key nonce inout tag rfl hl)
+  apply WP.spec_bind (h.2 had key nonce inout tag rfl hl)
   rintro ⟨valid, pt⟩ ⟨hlen, hv, hpt⟩
   simp only [low.ct.into_public, bind_ok]
   subst hv
@@ -127,7 +128,7 @@ left as it is, and otherwise the ciphertext in place and the tag are RFC
 8439's. -/
 theorem chacha20_poly1305_encrypt_spec (k : mid.chacha20poly1305.ChaCha20Poly1305)
     (nonce : Std.Array U8 12#usize) (aad inout : Slice U8) (tag : Std.Array U8 16#usize)
-    (h : Seals aad inout.length) :
+    (h : Seals aad inout.length) (had : aad.length < 2 ^ 63) :
     mid.chacha20poly1305.ChaCha20Poly1305.encrypt k nonce aad inout tag ⦃ r =>
       if inout.length ≤ 2 ^ 38 - 64 then
         r.1 = .Ok () ∧ r.2.1.length = inout.length ∧
@@ -144,7 +145,7 @@ theorem chacha20_poly1305_encrypt_spec (k : mid.chacha20poly1305.ChaCha20Poly130
   by_cases hb : inout.length ≤ 2 ^ 38 - 64
   · simp only [Slice.length] at hb
     simp only [hb, ite_true, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    exact seal_tail_spec k.key nonce aad inout h hb
+    exact seal_tail_spec k.key nonce aad inout h had hb
   · simp only [Slice.length] at hb
     simp only [hb, ite_false, core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
@@ -156,7 +157,7 @@ left as it is; otherwise the call succeeds exactly when RFC 8439's tag is
 `tag`, leaving the plaintext in place, and fails, leaving zeros. -/
 theorem chacha20_poly1305_decrypt_spec (k : mid.chacha20poly1305.ChaCha20Poly1305)
     (nonce : Std.Array U8 12#usize) (aad inout : Slice U8) (tag : Std.Array U8 16#usize)
-    (h : Opens aad inout.length) :
+    (h : Opens aad inout.length) (had : aad.length < 2 ^ 63) :
     mid.chacha20poly1305.ChaCha20Poly1305.decrypt k nonce aad inout tag ⦃ r =>
       if inout.length ≤ 2 ^ 38 - 64 then
         let out := chacha20poly1305.open (bvs k.key.val) (bvs nonce.val) (bvs aad.val) (bvs inout.val)
@@ -174,7 +175,7 @@ theorem chacha20_poly1305_decrypt_spec (k : mid.chacha20poly1305.ChaCha20Poly130
   by_cases hb : inout.length ≤ 2 ^ 38 - 64
   · simp only [Slice.length] at hb
     simp only [hb, ite_true, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    exact open_tail_spec k.key nonce aad inout tag h hb
+    exact open_tail_spec k.key nonce aad inout tag h had hb
   · simp only [Slice.length] at hb
     simp only [hb, ite_false, core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
@@ -297,7 +298,7 @@ left as it is, and otherwise the ciphertext in place and the tag are
 draft-irtf-cfrg-xchacha-03's. -/
 theorem xchacha20_poly1305_encrypt_spec
     (k : mid.xchacha20poly1305.XChaCha20Poly1305) (nonce : Std.Array U8 24#usize) (aad inout : Slice U8)
-    (tag : Std.Array U8 16#usize) (h : Seals aad inout.length) :
+    (tag : Std.Array U8 16#usize) (h : Seals aad inout.length) (had : aad.length < 2 ^ 63) :
     mid.xchacha20poly1305.XChaCha20Poly1305.encrypt k nonce aad inout tag ⦃ r =>
       if inout.length ≤ 2 ^ 38 - 64 then
         r.1 = .Ok () ∧ r.2.1.length = inout.length ∧
@@ -315,7 +316,7 @@ theorem xchacha20_poly1305_encrypt_spec
     apply WP.spec_bind (subkey_spec k nonce)
     rintro ⟨sk, sn⟩ hsk
     rw [chacha20poly1305.xseal, ← hsk]
-    exact seal_tail_spec sk sn aad inout h hb
+    exact seal_tail_spec sk sn aad inout h had hb
   · simp only [hb, ite_false, core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from, bind_tc_ok]
@@ -327,7 +328,7 @@ draft-irtf-cfrg-xchacha-03's tag is `tag`, leaving the plaintext in place, and
 fails, leaving zeros. -/
 theorem xchacha20_poly1305_decrypt_spec
     (k : mid.xchacha20poly1305.XChaCha20Poly1305) (nonce : Std.Array U8 24#usize) (aad inout : Slice U8)
-    (tag : Std.Array U8 16#usize) (h : Opens aad inout.length) :
+    (tag : Std.Array U8 16#usize) (h : Opens aad inout.length) (had : aad.length < 2 ^ 63) :
     mid.xchacha20poly1305.XChaCha20Poly1305.decrypt k nonce aad inout tag ⦃ r =>
       if inout.length ≤ 2 ^ 38 - 64 then
         let out := chacha20poly1305.xopen (bvs k.key.val) (bvs nonce.val) (bvs aad.val) (bvs inout.val)
@@ -346,7 +347,7 @@ theorem xchacha20_poly1305_decrypt_spec
     apply WP.spec_bind (subkey_spec k nonce)
     rintro ⟨sk, sn⟩ hsk
     rw [chacha20poly1305.xopen, ← hsk]
-    exact open_tail_spec sk sn aad inout tag h hb
+    exact open_tail_spec sk sn aad inout tag h had hb
   · simp only [hb, ite_false, core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from, bind_tc_ok]

@@ -3,9 +3,7 @@ module
 public import VerifiedGarbage.Proof.Ecdsa.AArch64.Stages
 public import VerifiedGarbage.Proof.Ecdsa.AArch64.CombLays
 public import VerifiedGarbage.Proof.Weierstrass.Words
-import VerifiedGarbage.Proof.Ecdsa.Sign
 import VerifiedGarbage.Proof.Ecdsa.AArch64.Finish
-import VerifiedGarbage.Proof.Ecdsa.AArch64.Padd
 import VerifiedGarbage.Proof.Ecdsa.AArch64.Lays
 import VerifiedGarbage.Proof.Ecdsa.AArch64.Scalar
 import VerifiedGarbage.Proof.Ecdsa.AArch64.Middle
@@ -65,72 +63,6 @@ def CombCorrect (c : Cfg) (code : Prog isa) : Prop :=
       (0 < k → k < c.C.n → Rep c.C (tmv c.C c.combCfg.M.n base s' c.combCfg.A.x)
         (tmv c.C c.combCfg.M.n base s' c.combCfg.A.y)
         (tmv c.C c.combCfg.M.n base s' c.combCfg.A.z) (mul k (G c.C)))
-
-theorem combCorrect (hc : CfgOk c) (hC : Law c.C)
-    (hT : CombOkW c.C Cfg.combW (Cfg.combJ c.n) c.tbl c.start) :
-    CombCorrect c c.combP := by
-  intro base k T s hs hm hf _
-  obtain hpa := combAddOk hc.toBaseCfgOk
-  unfold Cfg.combP
-  split
-  · next h =>
-    rw [h] at hpa
-    exact WP.mono (tcomb_ok (publicLookup := false) (tcombLay hc) (combA hc) hC hc.am3 hc.onG
-      (tcombVals hc hC hT) hc.p_lt hs hm hf hpa trivial trivial)
-      fun s' ⟨K, U, M, L, R⟩ =>
-        ⟨K, U.mono fun w hw => List.mem_append_left _ (List.mem_append_left _ hw), M, L, fun _ _ => R⟩
-  · next f h =>
-    obtain ⟨name, bAt, mulf⟩ := f
-    obtain rfl : bAt = c.sl EM := padd_bAt h
-    rw [h] at hpa
-    have h7 := hc.n10
-    have hn := hs.nowrap
-    refine WP.seq (WP.mono_syms (copy_ok c.n hs (o := c.sl EM) (a := c.sl BM) (sl_le c h7 (by decide))
-      (sl_le c h7 (by decide)) (sl_mod8 c EM) (sl_mod8 c BM)
-      ((sl_apart c (i := EM) (j := BM) (by decide)).imp (fun h => by omega_using [h]) id))
-      fun s₁ ⟨e₁, k₁, O₁⟩ sy₁ => ?_)
-    obtain U₁ : Unch base (slW c [EM]) s.mem s₁.mem := fun x hx => O₁ x (hx _ (List.mem_singleton_self _))
-    obtain hs₁ := hs.of_keepRegs k₁ (by decide)
-    obtain svu : ∀ i, i < 45 → i ≠ EM → wordsVal s₁.mem base (c.sl i) c.n = wordsVal s.mem base (c.sl i) c.n :=
-      fun i hi hne => sv_unch U₁ h7 hn hi (apart_slW (l := [EM]) (by simpa using hne))
-    obtain tv : ∀ i, i < 45 → i ≠ EM → tmv c.C c.n base s₁ (c.sl i) = tmv c.C c.n base s (c.sl i) :=
-      fun i hi hne => by show toM _ _ _ = toM _ _ _; rw [svu i hi hne]
-    obtain hW₁ : ∀ w ∈ slW c [EM], w.1 + w.2 ≤ size := fun w hw => by
-      rw [List.mem_singleton.mp hw]; exact sl_le c h7 (i := EM) (by decide)
-    obtain hb := bitsAt0_le c h7
-    obtain hf₁ : TCombFixed c.combCfg c.C base size s₁ k T c.combWords := by
-      refine ⟨(tv AP (by decide) (by decide)).trans hf.a, (tv BM (by decide) (by decide)).trans hf.b,
-        fun x hx => ?_, (svu ZERO (by decide) (by decide)).trans hf.zero, fun t ht => ?_, hf.k_lt,
-        by rw [sy₁]; exact hf.tsym, TblMem.of_unch hf.tbl (by rw [k₁.rd, k₁.wr]) U₁ hW₁ hf.out, hf.out⟩
-      · have := hf.ro_lt x hx
-        simp only [combRo, List.mem_cons, List.not_mem_nil, or_false] at hx
-        rcases hx with rfl | rfl | rfl
-        · show wordsVal s₁.mem base (c.sl AP) c.n < _; rw [svu AP (by decide) (by decide)]; exact this
-        · show wordsVal s₁.mem base (c.sl BM) c.n < _; rw [svu BM (by decide) (by decide)]; exact this
-        · show wordsVal s₁.mem base (c.sl ZERO) c.n < _; rw [svu ZERO (by decide) (by decide)]; exact this
-      · have hk : c.combCfg.kbytes = 64 * c.n := rfl
-        have hbits : c.combCfg.bits = bitsAt c.n 0 := rfl
-        rw [hbits, U₁.byte (fun w hw => by
-          rw [List.mem_singleton.mp hw]
-          exact Or.inr (sl_below_bits c (i := EM) (by decide) 0 t)) (by omega_using [hb, ht, hk])]
-        rw [← hbits]; exact hf.bits t ht
-    obtain hr : AddReady base c.combCfg.M s₁.mem c.combCfg.S (some ⟨name, c.sl EM, mulf⟩) := by
-      show wordsVal s₁.mem base (c.sl EM) c.n = wordsVal s₁.mem base (c.sl BM) c.n
-      rw [e₁, svu BM (by decide) (by decide)]
-    obtain hfar : AddFar c.combCfg.M c.combCfg.S (tcombW c.combCfg) (some ⟨name, c.sl EM, mulf⟩) := by
-      intro w hw
-      rw [tcombW_eq] at hw
-      exact ⟨apart_append (apart_slW (i := EM) (by decide)) (apart_zw (by decide)) w hw,
-        apart_append (apart_slW (i := BM) (by decide)) (apart_zw (by decide)) w hw⟩
-    obtain hm₁ : ModOkA c.combCfg.M size c.C.p s₁.mem base :=
-      hm.unch U₁ (apart_slW (c := c) (i := MP) (l := [EM]) (by decide)) hn
-    refine WP.mono (tcomb_ok (publicLookup := false) (tcombLay hc) (combA hc) hC hc.am3 hc.onG
-      (tcombVals hc hC hT) hc.p_lt hs₁ hm₁ hf₁ hpa hr hfar) fun s' ⟨K, U, M, L, R⟩ =>
-        ⟨(k₁.mono fun r hr => ?_).trans K, (U₁.trans U).mono fun w hw => List.mem_append_left _ ?_, M, L, fun _ _ => R⟩
-    · simp only [List.mem_singleton] at hr; subst hr; simp [tcombClob, combClob, maskRegs]
-    · rcases List.mem_append.mp hw with hw | hw
-      · exact List.mem_append_right _ (List.mem_singleton.mp hw ▸ List.mem_cons_self ..)
-      · exact List.mem_append_left _ hw
 
 /-- `[k]G` by the comb, then `Z^(p-2)`. They keep `x26`–`x28`. -/
 theorem stage₂_keep (hc : BaseCfgOk c) (comb : Prog isa) (hcomb : CombCorrect c comb)
@@ -197,12 +129,6 @@ theorem stage₂_with (hc : BaseCfgOk c) (comb : Prog isa) (hcomb : CombCorrect 
     {rest : Prog isa} {Q : State → Prop} (h : ∀ s', St₂ c hs s₀ base s' → WP isa rest s' Q) :
     WP isa (.seq comb (.seq c.pPow rest)) s Q :=
   stage₂_keep hc comb hcomb hTP hS fun s' S _ => h s' S
-
-theorem stage₂ (hc : CfgOk c) (hC : Law c.C) (hT : CombOkW c.C Cfg.combW (Cfg.combJ c.n) c.tbl c.start)
-    {s₀ : State} {base : Addr} (hTP : TblPre c s₀ (s₀.syms c.tsym) base) {hs : Option Nat} {s : State} (hS : St₁ c hs s₀ base s)
-    {rest : Prog isa} {Q : State → Prop} (h : ∀ s', St₂ c hs s₀ base s' → WP isa rest s' Q) :
-    WP isa (.seq c.combP (.seq c.pPow rest)) s Q :=
-  stage₂_with hc _ (combCorrect hc hC hT) hTP hS h
 
 /-- After `x`, `r`, the checks and `k^(n-2)`. -/
 structure St₃ (c : Cfg) (s₀ : State) (base : Addr) (s : State) : Prop extends Keep c s₀ base s where
@@ -284,100 +210,8 @@ def SignPost (c : Cfg) (s₀ s' : State) : Prop :=
   | none => (s'.gpr .x0).setWidth 32 = 0 ∧
       Spec.Ecdsa.bytesAt s'.mem (s₀.gpr .x0) (2 * c.C.len) = List.replicate (2 * c.C.len) 0
 
-/-- `s`, its check, and the result. -/
-theorem stage₄ (hc : BaseCfgOk c) (hC : Law c.C) {s₀ : State} (hp : SignOutput c s₀) {base : Addr} (hb : base = s₀.gpr .x4)
-    {s : State} (hS : St₃ c s₀ base s) :
-    WP isa c.scalar s fun s' => (∀ r ∈ Cfg.saved.map Prod.fst, s'.gpr r = s₀.gpr r) ∧ SignPost c s₀ s' := by
-  have h0 := hc.n0
-  have h7 := hc.n10
-  have hn := hS.scr.nowrap
-  obtain hnR := unitMod_pow_two hc.n_odd (64 * c.n)
-  have F := hS.fixed
-  rw [scalar_eq]
-  refine scalarIn_ok hc hS.scr (modN_of hc F.mn) F.r2n
-    fun s₁₀ hs₁₀ hM₁₀ g₁₀ _ wr₁₀ U₁₀ _ dm em trm tdm tem => ?_
-  obtain F₁₀ := F.unch h7 hn (fixedOk_slW (l := [RM, DM, EM, TT, SM, SS, TMP]) (by decide)) U₁₀
-  refine scalarOut_ok hc hs₁₀ hM₁₀ F₁₀.one dm em
-    fun s₁₁ hs₁₁ g₁₁ _ wr₁₁ U₁₁ ss_lt ss => ?_
-  obtain hF := sl_le c h7 (i := FLAG) (by decide)
-  rw [WP.block_append_iff]
-  refine WP.mono (checkNonzero_ok c hs₁₁ h0 (sl_le c h7 (i := SS) (by decide)) (by omega_arith)
-    (sl_mod8 c SS) (sl_mod8 c FLAG))
-    fun s₁₂ ⟨f₁₂, k₁₂, O₁₂⟩ => ?_
-  obtain hs₁₂ := hs₁₁.of_keepRegs k₁₂ (by decide)
-  obtain F₁₂ := (F₁₀.unch h7 hn (fixedOk_slW (l := [RM, DM, EM, TT, SM, SS, TMP]) (by decide)) U₁₁).unch
-    h7 hn fixedOk_flag O₁₂.unch
-  obtain acc₁₀ : sv c base s₁₀ ACC = sv c base s ACC := sv_unch U₁₀ h7 hn (by decide) (apart_slW (by decide))
-  obtain rr₁₂ : sv c base s₁₂ RR = sv c base s RR :=
-    ((sv_flag O₁₂ h0 h7 hn (i := RR) (by decide) (by decide)).trans
-      (sv_unch U₁₁ h7 hn (by decide) (apart_slW (by decide)))).trans
-      (sv_unch U₁₀ h7 hn (by decide) (apart_slW (by decide)))
-  obtain ss₁₂ : sv c base s₁₂ SS = sv c base s₁₁ SS := sv_flag O₁₂ h0 h7 hn (by decide) (by decide)
-  -- The flag.
-  obtain hflag : word s₁₂.mem base (c.sl FLAG) =
-      if decide ((((0 < dv c s₀ ∧ dv c s₀ < c.C.n) ∧ (0 < kv c s₀ ∧ kv c s₀ < c.C.n)) ∧
-        sv c base s X % c.C.n ≠ 0) ∧ wordsVal s₁₁.mem base (c.sl SS) c.n ≠ 0) then BitVec.allOnes 64 else 0 := by
-    rw [f₁₂, flag_unch U₁₁ h7 h0 hn (by decide), flag_unch U₁₀ h7 h0 hn (by decide), hS.flag,
-      BitVec.allOnes_and, mask_and, mask_and, mask_and]
-    simp only [mask, decide_eq_true_eq]
-  obtain hx20 : s₁₂.gpr .x20 = s₀.gpr .x0 := by
-    rw [k₁₂.gpr _ (by decide), g₁₁ _ (x20_not_clob h7), g₁₀ _ (x20_not_clob h7), hS.x20]
-  obtain hw : (⟨s₀.gpr .x0, 2 * c.C.len⟩ : Region) ∈ s₁₂.wr := by
-    rw [k₁₂.wr, wr₁₁, wr₁₀, hS.wr, hp.wr]; simp
-  refine WP.mono (finish_ok hc hs₁₂ hx20 hp.out_fit hw (hb ▸ hp.out_sc) F₁₂.saved _ hflag)
-    fun s' ⟨bytes, ret, saved, _⟩ => ⟨saved, ?_⟩
-  -- The specification.
-  obtain hsig := signWith_eq_of_pos hC (C := c.C) (d := dv c s₀) (e := ev c s₀ >>> c.sh) (k := kv c s₀) hS.rep hS.x_lt hS.x
-    (s := wordsVal s₁₁.mem base (c.sl SS) c.n) ss_lt (by
-      rw [ss, trm, tdm, tem, acc₁₀, hS.acc, hS.rr, hS.d, hS.e, Lean.Grind.AddCommMonoid.add_comm])
-  unfold SignPost
-  rw [hashToInt_eq c, hsig]
-  rw [ss₁₂, rr₁₂, hS.rr] at bytes
-  by_cases hP : 1 ≤ dv c s₀ ∧ dv c s₀ < c.C.n ∧ 1 ≤ kv c s₀ ∧ kv c s₀ < c.C.n ∧
-      sv c base s X % c.C.n ≠ 0 ∧ wordsVal s₁₁.mem base (c.sl SS) c.n ≠ 0
-  · have hd : decide ((((0 < dv c s₀ ∧ dv c s₀ < c.C.n) ∧ (0 < kv c s₀ ∧ kv c s₀ < c.C.n)) ∧
-        sv c base s X % c.C.n ≠ 0) ∧ wordsVal s₁₁.mem base (c.sl SS) c.n ≠ 0) = true := by
-      simp only [decide_eq_true_eq]; omega_arith
-    rw [ite_eq_left_of_eq_true _ _ (eq_true hP)]
-    refine ⟨by rw [ret, hd]; rfl, ?_⟩
-    rw [bytes, hd, ite_eq_left_of_eq_true _ _ (eq_true rfl), Spec.Ecdsa.encode]
-  · have hd : decide ((((0 < dv c s₀ ∧ dv c s₀ < c.C.n) ∧ (0 < kv c s₀ ∧ kv c s₀ < c.C.n)) ∧
-        sv c base s X % c.C.n ≠ 0) ∧ wordsVal s₁₁.mem base (c.sl SS) c.n ≠ 0) = false := by
-      simp only [decide_eq_false_iff_not]; omega_arith
-    rw [ite_eq_right_of_eq_false _ _ (eq_false hP)]
-    refine ⟨by rw [ret, hd]; rfl, ?_⟩
-    rw [bytes, hd]; rfl
-
 theorem sign_eq (c : Cfg) : c.sign = .seq (c.setupP (some E)) (.seq (bits (c.sl K) (bitsAt c.n 0) (8 * c.n))
     (.seq c.combP (.seq c.pPow (.seq c.middle (.seq c.nPow c.scalar))))) :=
   rfl
-
-theorem signWith_ok (hc : BaseCfgOk c) (hC : Law c.C) (comb : Prog isa)
-    (hcomb : CombCorrect c comb) {s₀ : State} (hp : Pre c s₀) :
-    WP isa (c.signWith comb) s₀ fun s' =>
-      (∀ r ∈ Cfg.saved.map Prod.fst, s'.gpr r = s₀.gpr r) ∧ SignPost c s₀ s' := by
-  exact stage₁ hc (.inr (.inr rfl)) (hp.setup hc) fun _ S₁ =>
-    stage₂_with hc comb hcomb hp.tbl S₁ fun _ S₂ => stage₃ hc S₂ fun _ S₃ =>
-      stage₄ hc hC hp rfl S₃
-
-/-- `signWith_ok`, for code that writes `x26`–`x28` in the comb only, which keeps them. -/
-theorem signWith_keep (hc : BaseCfgOk c) (hC : Law c.C) (comb : Prog isa)
-    (hcomb : CombCorrect c comb) {s₀ : State} (hp : Pre c s₀)
-    (ht : ∀ {s t s'}, Exec isa (.seq c.middle (.seq c.nPow c.scalar)) s t s' → ∀ r ∈ [Reg.x26, .x27, .x28], s'.gpr r = s.gpr r) :
-    WP isa (c.signWith comb) s₀ fun s' => (∀ r ∈ [Reg.x26, .x27, .x28], s'.gpr r = s₀.gpr r) ∧
-      (∀ r ∈ Cfg.saved.map Prod.fst, s'.gpr r = s₀.gpr r) ∧ SignPost c s₀ s' :=
-  stage₁ hc (.inr (.inr rfl)) (hp.setup hc) fun _ S₁ =>
-    stage₂_keep hc comb hcomb hp.tbl S₁ fun _ S₂ k₂ =>
-      have ⟨t, s', e, h⟩ := stage₃ hc S₂ fun _ S₃ => stage₄ hc hC hp rfl S₃
-      ⟨t, s', e, fun r hr => (ht e r hr).trans (k₂ r hr), h⟩
-
-/-- `vg_ecdsa_<curve>_sign` computes the specification's signature and
-restores the callee-saved registers. -/
-theorem sign_ok (hc : CfgOk c) (hC : Law c.C) (hT : CombOkW c.C Cfg.combW (Cfg.combJ c.n) c.tbl c.start)
-    {s₀ : State} (hp : Pre c s₀) :
-    WP isa c.sign s₀ fun s' => (∀ r ∈ Cfg.saved.map Prod.fst, s'.gpr r = s₀.gpr r) ∧ SignPost c s₀ s' := by
-  rw [sign_eq]
-  exact stage₁ hc (.inr (.inr rfl)) (hp.setup hc) fun _ S₁ => stage₂ hc hC hT hp.tbl S₁ fun _ S₂ => stage₃ hc S₂ fun _ S₃ =>
-    stage₄ hc hC hp rfl S₃
 
 end VG.Proof.Ecdsa.AArch64

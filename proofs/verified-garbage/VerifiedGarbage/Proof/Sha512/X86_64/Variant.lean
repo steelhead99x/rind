@@ -3,8 +3,6 @@ module
 public import VerifiedGarbage.Proof.Framework.X86_64.CalleeSide
 public import VerifiedGarbage.Proof.Sha512.X86_64.Stream.Md
 public import VerifiedGarbage.Proof.Framework.X86_64.Depth
-import VerifiedGarbage.Proof.Sha512.X86_64.ShaNi.Lit
-import VerifiedGarbage.Proof.Sha512.X86_64.Rolled.Lit
 import VerifiedGarbage.Proof.Sha512.X86_64.Avx2Rolled.Lit
 public import VerifiedGarbage.Impl.Sha512.X86_64.Avx512
 import VerifiedGarbage.Proof.Sha512.X86_64.Avx512.Lit
@@ -1223,18 +1221,6 @@ structure Compress where
 
 namespace Compress
 
-/-- The scalar implementation, `vg_sha512_compress`, in the baseline ISA. -/
-def scalar : Compress where
-  callee := .scalar
-  ok := Stream.scalar_ok
-  okS := Stream.calleeS Stream.scalar_ok Stream.scalar_verified192
-  mxcsr := by change Impl.Sha512.X86_64.Rolled.compress.allInstrs _ = true; lit_decide
-  spSafe := Code.all_of_spTest (by change Impl.Sha512.X86_64.Rolled.compress.allInstrs _ = true; lit_decide)
-  suffix := ""
-  features := []
-  level := .sse
-  side := by change X86_64.Scrub.calleeSide Impl.Sha512.X86_64.Rolled.compress _ _ = true; lit_decide
-
 /-- `vg_sha512_compress_avx2`, which needs AVX, AVX2, BMI1 and BMI2. -/
 def avx2 : Compress where
   callee := .avx2
@@ -1246,18 +1232,6 @@ def avx2 : Compress where
   features := ["avx", "avx2", "bmi1", "bmi2"]
   level := .avx
   side := by change X86_64.Scrub.calleeSide Impl.Sha512.X86_64.Avx2Rolled.compress _ _ = true; lit_decide
-
-/-- `vg_sha512_compress_shani`, which needs the SHA512 extension, AVX and AVX2. -/
-def shani : Compress where
-  callee := .shani
-  ok := Stream.shani_ok
-  okS := Stream.calleeS Stream.shani_ok Stream.shani_verified0
-  mxcsr := by change Impl.Sha512.X86_64.ShaNi.compress.allInstrs _ = true; lit_decide
-  spSafe := Code.all_of_spTest (by change Impl.Sha512.X86_64.ShaNi.compress.allInstrs _ = true; lit_decide)
-  suffix := "_shani"
-  features := ["avx", "avx2", "sha512"]
-  level := .avx
-  side := by change X86_64.Scrub.calleeSide Impl.Sha512.X86_64.ShaNi.compress _ _ = true; lit_decide
 
 /-- `vg_sha512_compress2_avx512`, which needs AVX512F and AVX512VL. -/
 theorem compress2_ok : MdStream.X86_64.PairOk (P := Stream.params) md Impl.Sha512.X86_64.Avx512.compress2 :=

@@ -39,7 +39,6 @@ import VerifiedGarbage.Proof.Weierstrass.X86_64.NafDigitRead
 public import VerifiedGarbage.Proof.Weierstrass.X86_64.JacAdd
 import VerifiedGarbage.Proof.Weierstrass.X86_64.CachedJacOps
 import VerifiedGarbage.Proof.Weierstrass.X86_64.JacDoubleForward
-import VerifiedGarbage.Proof.Weierstrass.PointContract
 import VerifiedGarbage.Proof.Weierstrass.X86_64.CachedJacField
 import VerifiedGarbage.Proof.Weierstrass.X86_64.JacMixedForward
 public import VerifiedGarbage.Impl.Weierstrass.X86_64.PointOps
@@ -62,8 +61,6 @@ meta import VerifiedGarbage.Proof.Framework.Offset
 meta import VerifiedGarbage.Proof.Framework.RegionsSub
 meta import VerifiedGarbage.Proof.Mont.X86_64.MulPX
 meta import VerifiedGarbage.Proof.Mont.X86_64.Wide
-public import VerifiedGarbage.Proof.Weierstrass.PointOpsContract
-meta import VerifiedGarbage.Proof.Weierstrass.PointOpsContract
 
 /-! ### `Weierstrass.X86_64.PointOpsWrap`, which this module and modules that import it used -/
 

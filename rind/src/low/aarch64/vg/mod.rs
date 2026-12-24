@@ -151,10 +151,6 @@ pub(crate) mod vg_inv6;
 #[rustfmt::skip]
 pub(crate) mod vg_inv_lin;
 #[rustfmt::skip]
-pub(crate) mod vg_keccak_f1600;
-#[rustfmt::skip]
-pub(crate) mod vg_keccak_f1600_lanes;
-#[rustfmt::skip]
 pub(crate) mod vg_keccak_f1600_sha3;
 #[rustfmt::skip]
 pub(crate) mod vg_keccak_f1600_x2_sha3;
@@ -179,21 +175,13 @@ pub(crate) mod vg_mlkem768_check_ek;
 #[rustfmt::skip]
 pub(crate) mod vg_mlkem768_enc_rest_6;
 #[rustfmt::skip]
-pub(crate) mod vg_mlkem768_encaps_body_x2_sha3;
-#[rustfmt::skip]
 pub(crate) mod vg_mlkem768_encaps_body_x2_sha3_keccak_sha3;
 #[rustfmt::skip]
 pub(crate) mod vg_mlkem768_encaps_core;
 #[rustfmt::skip]
-pub(crate) mod vg_mlkem768_encaps_h_body_x2_sha3;
-#[rustfmt::skip]
 pub(crate) mod vg_mlkem768_encaps_h_body_x2_sha3_keccak_sha3;
 #[rustfmt::skip]
-pub(crate) mod vg_mlkem768_encaps_h_x2_sha3;
-#[rustfmt::skip]
 pub(crate) mod vg_mlkem768_encaps_h_x2_sha3_keccak_sha3;
-#[rustfmt::skip]
-pub(crate) mod vg_mlkem768_encaps_x2_sha3;
 #[rustfmt::skip]
 pub(crate) mod vg_mlkem768_encaps_x2_sha3_keccak_sha3;
 #[rustfmt::skip]

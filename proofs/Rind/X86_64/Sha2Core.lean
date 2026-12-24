@@ -33,21 +33,6 @@ def pending (n : Nat) (s : S) (i : Nat) :=
 
 def slot (s : S) (bytes i : Nat) := s.vg.gpr .rsp + BitVec.ofInt 64 ↑(bytes*i)
 
-theorem load32_of (s : State) {a : Addr} (h : InRegions (s.rd ++ s.wr) a 4) :
-    s.load32 a = some (s.mem.readW a 32) := by simp [State.load32, h]
-
-theorem store32_of (s : State) {a : Addr} {v : BitVec 32} (h : InRegions s.wr a 4) :
-    s.store32 a v = some (setMem s (s.mem.writeW a v)) := by simp [State.store32, h, setMem]
-
-theorem low_extend (x : BitVec 32) : (x.setWidth 64).setWidth 32 = x := by simp
-
-/-- Read a different register through a write. The sixteen possible
-register rotations are checked by reduction, independently of the data. -/
-theorem different (g : State) (d e : Reg) (v : BitVec 64) (h : e ≠ d) :
-    (g.setReg d v).gpr e = g.gpr e := by simp [h]
-
-theorem written (g : State) (d : Reg) (v : BitVec 64) : (g.setReg d v).gpr d = v := by simp
-
 section
 variable (g : State)
 theorem syms_reg (d : Reg) (w : BitVec 64) : (g.setReg d w).syms = g.syms := rfl

@@ -1,7 +1,8 @@
 module
 
 import VerifiedGarbage.Proof.Ed25519.Bytes
-import VerifiedGarbage.Proof.Ed25519.X86_64.CombLit
+import VerifiedGarbage.Proof.Poly1305.X86_64.Avx2.Sym
+import VerifiedGarbage.Proof.Framework.X86_64.Avx
 import VerifiedGarbage.Spec.Weierstrass
 import VerifiedGarbage.Proof.Ed25519.X86_64.Point64.Lit
 import VerifiedGarbage.Proof.Framework.X86_64.RegUpd
@@ -14,7 +15,6 @@ public import VerifiedGarbage.Proof.Framework.X86_64.CallInlineSig
 public import VerifiedGarbage.Proof.X25519.X86_64.Divstep.FRow
 import VerifiedGarbage.Proof.Ed25519.X86_64.ScalarBasePrecomputedVerified
 import VerifiedGarbage.Proof.Ed25519.X86_64.Ifma.ScalarBase
-import VerifiedGarbage.Proof.Ed25519.X86_64.ScalarBaseAdx
 import VerifiedGarbage.Proof.Ed25519.X86_64.RecoverCTBlocks
 import VerifiedGarbage.Proof.Ed25519.X86_64.Ifma.CombLit
 public import VerifiedGarbage.Impl.Ed25519.X86_64.ScalarBasePrecomputed
@@ -25,7 +25,6 @@ public import VerifiedGarbage.Spec.Ed25519.Contract
 public import VerifiedGarbage.Proof.Pbkdf2.Md.X86_64.Hashes.Sha512
 public import VerifiedGarbage.Proof.Ed25519.X86_64.CombSelect
 import VerifiedGarbage.Proof.Framework.X86_64.Syms
-public import VerifiedGarbage.Proof.Sha256.X86_64.Lit
 public meta import VerifiedGarbage.Proof.Framework.TacticTemplate
 
 /-! ### `Ed25519.X86_64.PublicKey.Hash`, which this module and modules that import it used -/
@@ -522,12 +521,6 @@ class EdBase (bs : Prog isa) : Prop where
   ct : ConstantTime isa scalarBaseLocal.clear.pre scalarBaseLocal.pub bs
   instrs : bs.allInstrs (fun i => !VG.X86_64.Taint.clobbers i .rsp && !isa.writesSp i) = true
   depth : bs.depth ≤ 1
-
-instance {fld : Arith} [EdArith fld] [X25519.X86_64.DivstepInv] : EdBase (scalarBase_precomputed fld) :=
-  ⟨scalarBase_precomputed_ok, scalarBase_precomputed_ctC, by fld_lit_decide, by fld_lit_decide⟩
-
-instance [X25519.X86_64.DivstepInv] : EdBase scalarBase_adx :=
-  ⟨scalarBase_adx_ok, scalarBase_adx_ct, by lit_decide, by lit_decide⟩
 
 instance [X25519.X86_64.DivstepInv] : EdBase scalarBase_ifma :=
   ⟨Ifma.scalarBase_ifma_ok, Ifma.scalarBase_ifma_ct, by lit_decide, by lit_decide⟩

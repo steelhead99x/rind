@@ -26,23 +26,26 @@ theorem invShiftRows_shiftRows (x : Quad32) : invShiftRows (shiftRows x) = x := 
   congr 1
   omega
 
--- The square of MixColumns adds four times the difference with the
--- opposite byte. Applying that transformation twice cancels it.
-private def row (k n : Nat) := k / 4 * 4 + (k % 4 + n) % 4
-private theorem row_lt {k : Nat} (hk : k < 16) (n : Nat) : row k n < 16 := by unfold row; omega
-private def preMix (a : Quad32) : Quad32 :=
+/-- The byte `n` rows below byte `k`, in the same column. -/
+@[expose] def row (k n : Nat) := k / 4 * 4 + (k % 4 + n) % 4
+theorem row_lt {k : Nat} (hk : k < 16) (n : Nat) : row k n < 16 := by unfold row; omega
+
+/-- The square of MixColumns adds four times the difference with the
+opposite byte. Applying that transformation twice cancels it. -/
+@[expose] def preMix (a : Quad32) : Quad32 :=
   ofBytes fun k => byte a k ^^^ xtime (xtime (byte a k ^^^ byte a (row k 2)))
-private theorem mix_byte (a : Quad32) {k : Nat} (hk : k < 16) :
+theorem mix_byte (a : Quad32) {k : Nat} (hk : k < 16) :
     byte (mixColumns a) k = xtime (byte a k) ^^^ xtime (byte a (row k 1)) ^^^
       byte a (row k 1) ^^^ byte a (row k 2) ^^^ byte a (row k 3) := by
   rw [mixColumns_eq, fips197MixColumns, byte_ofBytes _ hk]
   change xtime (byte a (row k 0)) ^^^ _ ^^^ _ ^^^ _ ^^^ _ = _
   rw [show row k 0 = k by unfold row; omega]
   rfl
-private theorem preMix_byte (a : Quad32) {k : Nat} (hk : k < 16) :
+theorem preMix_byte (a : Quad32) {k : Nat} (hk : k < 16) :
     byte (preMix a) k = byte a k ^^^ xtime (xtime (byte a k ^^^ byte a (row k 2))) :=
   byte_ofBytes _ hk
-private theorem mix_preMix (a : Quad32) : mixColumns (preMix a) = invMixColumns a := by
+/-- `preMix` and then MixColumns is InvMixColumns, as bsaes computes it. -/
+theorem mix_preMix (a : Quad32) : mixColumns (preMix a) = invMixColumns a := by
   apply eq_of_byte_eq; intro k hk
   rw [mix_byte _ hk, preMix_byte _ hk, preMix_byte _ (row_lt hk 1),
     preMix_byte _ (row_lt hk 2), preMix_byte _ (row_lt hk 3), invMixColumns_eq,

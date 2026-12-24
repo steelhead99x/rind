@@ -20,4 +20,4 @@ Implementation:
   - `ecdsa::KeyPair::algorithm(&self) -> &'static ecdsa::SigningAlgorithm` (stored via `ZeroableRef` from `KeyPair`'s existing `&'static SigningAlgorithm` parameter).
   - `ecdsa::PublicKey::algorithm(&self) -> &'static ecdsa::VerificationAlgorithm` (reads the `ZeroableRef<VerificationAlgorithm>` stored in the public key, preserving dead-code stripping without self-getter indirection).
 - Add unit tests for every added trait impl and accessor (including `PartialEq` reflexivity/distinction on `rsa::VerificationAlgorithm::floor_in_bytes` and custom PSS salt lengths, and `tests/zeroing.rs`).
-- Verify any touched `Ops`/struct layouts in Lean proofs with `admin/prove lean`, `admin/ctgrind`, and `just ci`.
+- Verify any touched `Ops`/struct layouts in Lean proofs with `admin/prove lean --changed`, `admin/ctgrind`, and `just ci`.

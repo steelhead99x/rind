@@ -1,5 +1,6 @@
 module
 public import Rind.Aarch64.Funs
+public import Rind.Slice
 import Rind.Ed25519
 import Rind.Aarch64.Generated.CompareFixed
 import Rind.Aarch64.Generated.CompareBytes

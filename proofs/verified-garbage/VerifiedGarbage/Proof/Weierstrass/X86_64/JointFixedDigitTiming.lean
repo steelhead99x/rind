@@ -23,7 +23,6 @@ public import VerifiedGarbage.Proof.Weierstrass.X86_64.JointFixedEntry
 public import VerifiedGarbage.Proof.Weierstrass.X86_64.JointFixedEntryW
 public import VerifiedGarbage.Proof.Weierstrass.X86_64.JointFixedLoad
 public import VerifiedGarbage.Proof.Framework.X86_64.TaintSym
-import VerifiedGarbage.Proof.Weierstrass.PointContract
 
 /-! ### `Weierstrass.X86_64.JointFixedTiming`, which this module and modules that import it used -/
 

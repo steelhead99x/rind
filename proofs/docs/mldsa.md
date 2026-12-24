@@ -12,11 +12,14 @@ the 4, 5, or 7 rows of each parameter set, writes the rows' summed pointwise
 products times `2^-32` mod `q`, within `q - 1` in magnitude, when the first
 input's coefficients are within `q - 1` and the second's within `9q - 1`.
 Both targets allow the two shared inputs to overlap.
-The generated ML-DSA accumulation theorems and the x86_64 pointwise product
-instantiate `aapcs64_call.mldsa` or `sysv_x86_64_call.mldsa` in `Rind/<Arch>/Abi.lean`.
-`Generated/AssemblyLinked.lean` uses `assembly_call%` to derive the opaque
-call, registered program, entry, frame and readback from the same `Binding`
-used to check the theorem. Each ABI rule takes a closed relation for one
+The accumulation theorems and the x86_64 pointwise product instantiate
+`aapcs64_call.mldsa` or `sysv_x86_64_call.mldsa` in `Rind/<Arch>/Abi.lean`.
+`Generated/AssemblyLinked.lean` gives each call a `CallDesc`, which lists the
+operands and clobbers read from the Rust. `Rind/CallDesc.lean`, with
+`Rind/X86_64/SysV.lean` or `Rind/Aarch64/Aapcs64.lean`, says what every
+description means, and `MlDsaPointBridge.lean` and `MlDsaAccBridge.lean` turn
+that into the proofs' own entry state and Rust's result.
+Each ABI rule takes a closed relation for one
 family on one architecture. Lean follows every constructor of that relation
 when collecting dependencies, so the ML-DSA rule covers all row counts
 without reaching unrelated bindings. The generated VG families and manual
@@ -29,16 +32,18 @@ to transfer the sum without assumptions about adjacent memory.
 prove the three blocks on each target with one induction over the rows
 inside a 16-iteration loop. Each iteration writes 16 coefficients
 and preserves the completed prefix, the memory outside the destination and
-every register outside the Rust clobbers. `Rind/S2nMlDsa.lean` proves the
+every register outside the Rust clobbers. `Rind/Aarch64/MlDsaAccSail.lean`
+lifts aarch64's three to Arm's Sail model. `Rind/S2nMlDsa.lean` proves the
 signed bound and Montgomery residue of the high word after reduction.
 
 The AVX2 pointwise product uses ten batches of 24 coefficients and a tail
 of 16, with both inputs bounded by `9q - 1`. Its result has the same scale
 and bound. The four AVX2 proofs require 32-byte alignment, preserve RCX
 and write only the 1024-byte output. `admin/assembly-wrapper-bindings`
-reads the registers and alignment from Rust. The product loads all of
+reads the registers and alignment from Rust, and `MlDsaPointBridge.lean`
+derives the entry state the proofs assume. The product loads all of
 `POINTWISE_QDATA` and the accumulations load the first 64 bytes of `QDATA`,
-with the two vectors reversed. `registered_tables` in `MlDsaPointBridge.lean`
+with the two vectors reversed. `registered_tables` there
 checks the registered words against s2n-bignum's constants, and
 `MlDsaRoutines.lean` checks the translated arrays. `admin/prove lean`
 compares the instructions and table prefixes against the Linux release
@@ -58,8 +63,14 @@ says the AVX2 probe returns. With a token, the wrappers use the AVX2
 permutation. Without one, they use natural order. Both paths meet the same
 bounds and rejection sampling contracts, including the generic loops that
 finish short assembly batches. `admin/prove` copies the API proofs to
-aarch64 and Portable, which call their routines directly. Portable uses
+aarch64, armv7 and Portable, which call their routines directly. Portable uses
 its own `--cfg rind_portable` translation and `Rind/Portable/Keccak.lean`.
+armv7 runs the portable backend's ML-DSA Rust over its own Keccak-f, so
+`admin/prove` translates the same family for armv7 and writes
+`Rind/Armv7/MlDsaRoutines.lean` and the family's boundary from Portable's by
+renaming the target. Its copies use `Rind/Armv7/KeccakDispatch.lean`'s
+`RunsSha3`, which includes the NEON check, and add the 32-bit length bound
+armv7's constant-time compares take.
 
 `Rind/X86_64/MlDsaPortable.lean` proves, on no axiom, the Rust port of
 mldsa-native's portable C in `low::generic::mldsa_poly`, which x86_64 runs
@@ -78,7 +89,7 @@ implements the corresponding fold of FIPS 204 Algorithm 41 or 42, with a
 bound that grows only on coefficients already written. From inputs of
 magnitude below `q`, the forward output stays below `9q`. The inverse's final
 multiply includes both `256⁻¹` and the Montgomery factor `2^32`, and its output
-stays below `q`. Portable shares both arithmetic proofs and
+stays below `q`. Portable and armv7 share both arithmetic proofs and
 `MlDsaNatural.lean`, which relates signed coefficients to the rounding,
 hint and pointwise product specifications.
 
@@ -237,7 +248,7 @@ where every attempt rejects within one (`SignReturns`), for a key pair whose `Ex
 for, as one from `from_seed` or `generate` does (`keyGen_expandA`), and one
 `from_secret_key` loads (`from_secret_key_*_returns`).
 
-On all three targets, `MlDsaStream.lean` proves
+On every target, `MlDsaStream.lean` proves
 `KeyPair::signer` and `PublicKey::verifier` reject contexts over 255 bytes
 with `WrongLength` (one-shot verification uses `BadSignature`).
 For every list of chunks, including empty chunks, `sign_mu` and `verify_mu`
@@ -268,7 +279,7 @@ constants meet its hypotheses, over `unpack_eta_spec`, `BitUnpack(·, η, η)`
 (Algorithm 19). `IsLoad` is the hand model of the `params!` macro's
 `public_key_from_secret`.
 
-On all three targets, `MlDsaPkcs8.lean` proves what `KeyPair::from_pkcs8` returns
+On every target, `MlDsaPkcs8.lean` proves what `KeyPair::from_pkcs8` returns
 for all three parameter sets. It proves the loader returns whenever the
 required sampling finishes. Malformed DER and a wrong length for the seed
 or standalone expanded key require no sampling. When both fields are present,
@@ -283,7 +294,7 @@ applies `SkValid` when the seed is absent, and checks any v2 public key
 against the derived one. All successes establish `Valid`, preserving the
 seed exactly when present.
 
-On all three targets, `MlDsaSpki.lean` proves what `PublicKey::from_spki` returns
+On every target, `MlDsaSpki.lean` proves what `PublicKey::from_spki` returns
 for all three parameter sets (`from_spki_44`, `from_spki_65`, `from_spki_87`),
 with no sampling, so it always returns. It refuses malformed DER, another
 algorithm, present parameters, and a key of the wrong length (`Loads`). A key
@@ -296,11 +307,11 @@ expansion cache meet the key hypotheses of `MlDsaApi`'s `verify_*`
 ## Foundations
 
 `benchmarks/verified.toml` registers key generation, signing and verification
-as `assumed` on aarch64, on x86_64 with and without AVX2, and on the portable
-backend. What holds them short of a ✓:
+as `assumed` on aarch64, on x86_64 with and without AVX2, on armv7, and on the
+portable backend. What holds them short of a ✓:
 
-- Every backend: `Rind.MlDsaSpec`, rind's own FIPS 204 spec. No audited,
-  human-written FIPS 204 spec covers key generation, signing or verification,
+- Every backend: `Rind.MlDsaSpec`, rind's own FIPS 204 spec. No audited
+  FIPS 204 spec covers key generation, signing or verification,
   so [its quest](/quest/m3/verified/mldsa-cold-tiers.md) waits for one.
   `Rind/S2nMlDsa.lean` and `Rind/MlDsaRounding.lean` already prove its NTTs
   and rounding equal to s2n-bignum's HOL Light specs. The lemma modules over
@@ -309,5 +320,8 @@ backend. What holds them short of a ✓:
 - aarch64 and x86_64 only: the ABI rules and instruction models under the
   assembly proofs. x86_64's theorems cover both AVX2 probe results at once, so
   a CPU without AVX2 shares them.
+- armv7 only: the AArch32 model under the HOL Light proofs of its Keccak-f and
+  constant-time compares, in `Rind/Armv7/Generated/HolLight.lean`. rind wrote
+  that model. Its polynomial arithmetic is Rust and reaches no assembly.
 
 The portable proofs reach no assembly or instruction model.

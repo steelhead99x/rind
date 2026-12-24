@@ -28,7 +28,8 @@ def Derives (params : high.argon2.Params) (password salt out : Slice U8) : Prop 
 /-- Public verification compares the complete RFC tag. -/
 def Verifies (params : high.argon2.Params) (password salt expected : Slice U8) : Prop :=
     high.argon2.Secret.verify (some password) params salt expected ⦃ status =>
-      status = if ¬ ValidLengths password salt expected.length then .Err .WrongLength
+      status = if expected.length < 16 then .Err .WrongLength
+        else if ¬ ValidLengths password salt expected.length then .Err .WrongLength
         else if reserveSucceeds 0 expected.length = false ∨ ¬ Allocates params then .Err .OutOfMemory
         else if tag blockG params password.val salt.val [] [] expected.length = expected.val
           then .Ok () else .Err .BadSignature ⦄

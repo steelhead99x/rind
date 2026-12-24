@@ -66,9 +66,9 @@ theorem Backend.counts (b : Backend alg kw k t) : Counts alg kw k := by
   cases b with
   | sse2 hk =>
     apply counts_of_ctr low.x86_64.aes_nohw.NohwKey.Insts.RindLowGenericCtrCtr32 _ rfl
-    intro iv bs hn _
+    intro iv bs _ _
     rw [seqNat8ToSeqNat32LE_seqNat32ToSeqNat8LE]
-    exact hk.ctr32 iv bs hn
+    exact hk.ctr32 iv bs
   | ssse3 hk =>
     apply counts_of_ctr low.x86_64.vpaes_x86_64.VpaesKey.Insts.RindLowGenericCtrCtr32 _ rfl
     intro iv bs _ hb

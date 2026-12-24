@@ -110,7 +110,6 @@ TRACED = {
             "vg_mlkem768_encaps_x2_sha3_keccak_sha3",
             "vg_mlkem768_encaps_h_x2_sha3_keccak_sha3",
         ],
-        "mid::mlkem::tests::ct_qemu_mlkem768_vg": ["vg_mlkem768_encaps_x2_sha3", "vg_mlkem768_encaps_h_x2_sha3"],
         "high::pbkdf2::tests::ct_qemu_pbkdf2": ["vg_pbkdf2_hmac_sha384_sha512", "vg_pbkdf2_hmac_sha512_sha512"],
         "high::hmac::tests::ct_qemu_hmac_sha512_vg": ["vg_sha512_compress_sha512"],
     },
@@ -146,15 +145,16 @@ GROUNDED = {"x86_64": {}, "aarch64": {}}
 
 def trace_errors(roots, exist, theorems, traced=TRACED, grounded=GROUNDED):
     """What `roots`, `admin/import-vg`'s routines, lack of the tests that
-    `exist` and the unaudited foundation of each of `theorems`."""
+    `exist` and `theorems`' evidence."""
     found = []
     for arch, names in roots.items():
         for test in sorted(set(traced[arch]) - exist):
             found.append(f"`{test}` traces {', '.join(traced[arch][test])} on {arch} but does not exist: "
                          "a trace is retired only through GROUNDED")
         for routine, theorem in grounded[arch].items():
-            if theorems.get(theorem, "no recorded theorem") is not None:
-                found.append(f"{routine} is GROUNDED on {arch}, but `{theorem}` rests on {theorems.get(theorem, 'no recorded theorem')}")
+            evidence = theorems.get(theorem, {"blockers": ["no recorded theorem"], "assumes": []})
+            if rests := [*evidence["blockers"], *(a["assumption"] for a in evidence["assumes"])]:
+                found.append(f"{routine} is GROUNDED on {arch}, but `{theorem}` rests on {', '.join(rests)}")
         checked = {r for routines in traced[arch].values() for r in routines}
         checked |= CTGRIND[arch] | PUBLIC[arch] | set(grounded[arch])
         for routine in sorted(set(names) - checked):
@@ -174,11 +174,17 @@ TRACE_CHECKS = [
     (set(), {"t": ["r"]}, {}, 1),
     ({"t"}, {"t": []}, {}, 1),
     (set(), {}, {"r": "ungrounded"}, 1),
+    (set(), {}, {"r": "conditional"}, 1),
     (set(), {}, {"r": "missing"}, 1),
     (set(), {}, {"r": "sound"}, 0),
 ]
+TRACE_EVIDENCE = {
+    "ungrounded": {"blockers": ["VG"], "assumes": []},
+    "conditional": {"blockers": [], "assumes": [{"assumption": "Runs", "by": []}]},
+    "sound": {"blockers": [], "assumes": []},
+}
 for exist, traced, retired, want in TRACE_CHECKS:
-    got = trace_errors({"x86_64": ["r"]}, exist, {"ungrounded": "VG", "sound": None}, {"x86_64": traced}, {"x86_64": retired})
+    got = trace_errors({"x86_64": ["r"]}, exist, TRACE_EVIDENCE, {"x86_64": traced}, {"x86_64": retired})
     if len(got) != want:
         sys.exit(f"admin/testing: trace check failed: {got}, not {want} errors, for {traced}, {retired}")
 if untraced_rows(["a::ct_sde_x", "b::ct_sde_y"], ["_x"]) != ["b::ct_sde_y"]:

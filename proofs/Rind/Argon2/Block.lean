@@ -270,4 +270,15 @@ theorem scalar_compress_spec (x y : Argon2Block) (out : Option Argon2Block) :
   | none => exact compress_set_spec _ _ _
   | some old => exact compress_xor_spec _ _ old
 
+/-- The scalar kernel, as `Argon2Kernel::new` selects it. -/
+def portableKernel : low.Argon2Kernel where
+  compress := portableCompress
+  G := blockG
+  correct x y out := by
+    have h := scalar_compress_spec x y out
+    cases hm : portableCompress x y out with
+    | ret r => rw [hm, WP.spec_ok] at h; exact congrArg ok h
+    | vis e k => rw [hm] at h; exact absurd h (by simp [WP.spec_vis])
+    | div => rw [hm] at h; exact absurd h (by simp [WP.spec_div])
+
 end Rind.Argon2

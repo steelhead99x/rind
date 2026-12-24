@@ -56,7 +56,8 @@
   stays below 256. Both blocks return zero exactly for equal inputs over
   the compared length. `CompareBinding.lean` binds the register pairs.
   `CompareBridge.lean` binds the byte reads to the Rust arguments and the
-  low byte to the `u8` result.
+  low byte to the `u8` result. `CompareSail.lean` lifts both to Arm's Sail
+  model up to the word after each block, which the generated bindings read.
 
 - `Rind/Aarch64/BignumEqCt.lean` proves `VG.ConstantTime` for s2n-bignum's
   `bignum_eq` inline block, `RindIsa/AArch64/BignumEq.lean`, through its
@@ -100,7 +101,9 @@
   including P-384's saves of x19–x26. `MixCore.lean` checks register, flag
   and memory dependencies through every instruction. With the Jacobian
   input and affine x fixed, the output z is independent of affine y.
-  `MixBinding.lean` binds this fact to the arrays in the Rust wrappers.
+  `MixSail.lean` lifts both blocks to Arm's Sail model, up to the word after each.
+  `MixBinding.lean` binds this fact to the arrays in the Rust wrappers, and
+  `MixWitness.lean` lays out every call the binding admits.
   `Rind/NistMixAdd.lean` and `Rind/Aarch64/S2nNist.lean` use s2n-bignum's
   unequal-point theorem, which accepts any reduced coordinates. For equal
   or opposite inputs, change the affine y to a different decoded value at
@@ -125,7 +128,10 @@
 
 - `Rind/Aarch64/Sha256ScalarAsm.lean` proves the same block result, ABI
   preservation and leakage bound for `sha256_block_data_order_nohw` on
-  nonempty inputs whose byte count fits in 64 bits. The scalar code uses
+  nonempty inputs whose byte count fits in 64 bits. `Sha256Sail.lean` lifts both,
+  and `Sha256x4Asm.lean`'s four lanes, to Arm's Sail model. The wrapper axioms
+  take slices below 2^63 bytes, or 2^61 for each of the four lanes, so that
+  `Sha256Witness.lean` can lay out every call they admit. The scalar code uses
   144 bytes of stack. It writes the state after each block, so the state
   must be separate from the blocks and table. The proof tracks all sixteen
   schedule words through the registers and four spill slots. It checks
@@ -151,16 +157,17 @@
   in-place CTR and CBC calls for zero, odd and even block counts. It
   tracks the wrapping big-endian counter or CBC chain and the stack frame
   across the one- and two-block helpers. The public layout determines the
-  trace. The helper calls allow linker veneers to clobber x16, x17 and
-  flags. The count lives in x12, which the importer checks no helper uses.
+  trace. The model's helper calls allow linker veneers to clobber x16, x17 and
+  flags, but `aapcs64_call.vpaes` covers only BLs that go straight to their
+  helper. The count lives in x12, which the importer checks no helper uses.
 
 - Aeneas translates the VPAES key constructors, block calls, CTR32 and
   CBC, and the NEON GHASH table and fold. `Aes/AssemblyExternal.lean`
-  leaves the eight raw-pointer adapters opaque. `VpaesBinding.lean` quotes
-  them and the key and table layouts, and binds each call's arguments to
-  its assembly entry state under the `aapcs64_call.vpaes` and
-  `aapcs64_call.ghashneon` axioms, whose buffers stay below Rust's object
-  bound of 2^63 bytes. `VpaesFfi.lean` proves that the
+  leaves their eight raw-pointer adapters opaque, and PMULL GHASH's two.
+  `VpaesBinding.lean` quotes the eight and the key and table layouts, and
+  binds each call's arguments to its assembly entry state under the `aapcs64_call.vpaes` and
+  `aapcs64_call.ghashneon` axioms, which read runs on Arm's Sail model and whose
+  buffers stay below Rust's object bound of 2^63 bytes. `VpaesFfi.lean` proves that the
   constructors pass the correct bit count and accept the return code, and
   the block, CTR, CBC and GHASH results. `GhashDispatch.lean` proves the
   zero-padded tail. The assembly proofs cover Linux objects. Apple's
@@ -200,6 +207,41 @@
   and mask address. `admin/prove lean` matches both programs in
   `RindIsa/AArch64/GhashNeon.lean` to the emitted functions. BINSEC uses
   the update theorem at the call and treats all 16 output bytes as secret.
+  `GhashNeonSail.lean` lifts both functions' results and traces to Arm's Sail
+  model, whose runs `aapcs64_call.ghashneon` reads.
+
+- `Rind/Aarch64/GhashPmullAsm.lean` proves rind's PMULL GHASH, whose
+  programs `RindIsa/AArch64/GhashPmull.lean` transcribes. `gcm_init_pmull`
+  writes s2n-bignum's `htable8` of the twisted key, H to H^8 and their
+  middle terms, and nothing else (`init_correct`). `gcm_ghash_pmull` replaces
+  the hash with SP 800-38D's GHASH of any number of whole blocks, none
+  included (`gcm_ghash_pmull_correct`): an invariant over its eight-block
+  loop and over the rest, each group multiplied by descending powers and
+  reduced once. `GhashPmullSteps.lean` proves one lemma for each assembler
+  macro the routines are made of. `init_constant_time` and `constant_time`
+  prove that the branches and addresses depend only on the pointers and the
+  block count. The routines need no stack or static. `GhashPmullSail.lean`
+  lifts both to Arm's Sail model. `GhashPmullBinding.lean` quotes the two
+  adapters and binds their arguments under `aapcs64_call.ghashpmull`, which
+  reads those Sail runs, over `GhashPmullLayout.lean` rather than the
+  execution proof.
+  `AsmRuns.lean` holds the run and register-frame lemmas these proofs share
+  with the AES kernels'.
+
+- `Rind/Aarch64/AesGcmShortAsm.lean` proves rind's six one-pass routines for
+  short AES-GCM messages, whose programs `RindIsa/AArch64/AesGcmShort.lean`
+  transcribes, for any AAD and message length. `correct` proves that a run
+  leaves in place the message XORed with the keystream from the second
+  counter block, returns SP 800-38D's GHASH of the padded AAD and ciphertext
+  and the length block, XORed with the AES encryption of the first counter
+  block, and changes no other memory. `AesGcmShortSteps.lean` proves one lemma for each assembler
+  macro, `AesGcmShortInv.lean` states the invariant the loops keep, and
+  `AesGcmShortBlocks.lean` and `AesGcmShortPartial.lean` prove the whole
+  blocks and the last partial one keep it. `constant_time` proves that the
+  branches and addresses depend only on the pointers and the two lengths.
+  `AesGcmShortSail.lean` lifts both to Arm's Sail model, whose runs
+  `aapcs64_call.aesgcmshort` reads over `AesGcmShortBinding.lean`'s quoted
+  adapters.
 
 - `Rind/Aarch64/ChaCha20Poly1305Asm.lean`: `seal_constant_time` and
   `open_constant_time`, that rind's copy of aws-lc's NEON ChaCha20-Poly1305
@@ -219,7 +261,9 @@
   data block's counter word zero, the stack pointer 16-byte aligned, and the
   regions the routine reads and writes apart as the wrappers pass them.
   The generated proofs for `seal_aws_lc` and `open_aws_lc` apply `aapcs64_call.chacha20poly1305`
-  with the register and memory layouts in `ChaCha20Poly1305Binding.lean`.
+  with the register and memory layouts in `ChaCha20Poly1305Binding.lean`, to
+  `seal_sail` and `open_sail` in `ChaCha20Poly1305Sail.lean`, which lift both
+  theorems to Arm's Sail model.
 
 - `Rind/Aarch64/ChaCha20Poly1305Named.lean`, `ChaCha20Poly1305Poly.lean`,
   and `ChaCha20Poly1305Ad.lean`: parts of that proof.
@@ -331,5 +375,9 @@
   of the ciphertext from the tag it held, the counter block advanced by
   `n`, the rest of memory unchanged, and the registers AAPCS64 makes the
   callee keep, with `x29`, as they were. Each also states the program's
-  constant time and a state `KernelPre` holds of (`witness_pre`), and
-  `Rind/Aarch64/AesGcm192.lean` uses the shared AAPCS64 rule to prove the wrapper contracts.
+  constant time and a state `KernelPre` holds of (`witness_pre`).
+  `AesGcm8x192Sail.lean` lifts both to Arm's Sail model, whose runs
+  `aapcs64_call.aesgcm` reads, and `Rind/Aarch64/AesGcm192.lean` proves the
+  wrapper contracts from them. `AesGcm8x192Witness.lean` proves that every call
+  the rule admits has an entry state, a loaded machine in that state, and a
+  readback.

@@ -131,7 +131,6 @@ slow=(
     mid::sha3::tests::cavp_shake
     mid::slhdsa::tests::sign_verify_round_trip
     mid::x25519::tests::rfc7748_3
-    mid::x448::test::iterations
 )
 # An entry ending in `::` names its module's every test.
 filter=
@@ -160,7 +159,7 @@ fi
 # dropped value on purpose, and `tests/it/wycheproof.rs` and
 # `tests/it/aws_lc.rs` are vector sets too slow for Miri, so only the unit
 # tests and `tests/it`'s CPU and Debug tests run.
-RUSTFLAGS=$(grep -v '^#' sh/portable-rustflags)
+RUSTFLAGS=$(<sh/portable.rustflags)
 export RUSTFLAGS
 export MIRIFLAGS=-Zmiri-disable-isolation
 # Where the replayed tests below record their cases: a path fixed for the

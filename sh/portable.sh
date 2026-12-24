@@ -21,7 +21,7 @@ read -ra packages <<<"$list"
 # The explicit target keeps these builds apart from the host's, whose flags
 # differ.
 target=x86_64-unknown-linux-gnu
-CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=$(grep -v '^#' sh/portable-rustflags)
+CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=$(<sh/portable.rustflags)
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS
 cargo clippy -p rind-tests "${packages[@]}" --locked --target "$target" --all-targets -- --deny warnings
 

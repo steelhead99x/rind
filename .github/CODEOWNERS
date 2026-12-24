@@ -1,0 +1,31 @@
+# The files that can change a proof's mark, or the rules for one, on their own
+# (maintainer, 2026-12-21, https://github.com/kixel-ai/rind/pull/2593). A bot
+# account opens each PR that edits one, since nobody can approve their own, and
+# the merge queue's App may not bypass the approval
+# (CONTRIBUTING.md#signed-foundations).
+
+/.github/CODEOWNERS                 @kixelated
+
+# What counts as audited, and what the maintainer signed.
+/admin/lean-reviewed                @kixelated
+/admin/lean_foundations.py          @kixelated
+/proofs/allowed-axioms.jsonl        @kixelated
+/admin/hol-axioms*.toml             @kixelated
+/thirdparty/s2n-bignum/RIND.md      @kixelated
+/proofs/Foundations/                @kixelated
+
+# What applies those rules.
+/admin/kernel-replay.lean           @kixelated
+/admin/lean_dependencies.py         @kixelated
+/admin/lean_axioms.py               @kixelated
+/admin/s2n_fork.py                  @kixelated
+/admin/hol_replays.py               @kixelated
+/admin/lean_source.py               @kixelated
+/admin/proof-quotes                 @kixelated
+/admin/ledger                       @kixelated
+/admin/bench-report                 @kixelated
+
+# The marks and their evidence.
+/benchmarks/verified.toml           @kixelated
+/benchmarks/lean-proofs.json        @kixelated
+/benchmarks/hol-replays.json        @kixelated

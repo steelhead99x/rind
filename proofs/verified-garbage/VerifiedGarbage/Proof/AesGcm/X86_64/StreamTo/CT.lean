@@ -424,13 +424,10 @@ set_option linter.unusedSimpArgs false
 
 namespace VG.Proof.AesGcm.X86_64.StreamTo
 
-open VG VG.X86_64 VG.X86_64.RegUpd VG.Impl.AesGcm.X86_64 VG.Impl.AesGcm.X86_64.StreamTo VG.WriteBytes
+open VG VG.X86_64 VG.X86_64.RegUpd VG.Impl.AesGcm.X86_64 VG.WriteBytes
 open VG.Proof.Gcm.X86_64.Stitch (CtxMode)
 open VG.Spec.Aes (bytesAt)
 open VG.Spec.Gcm (StreamRepr gctr inc32 j0)
-
-/-- What the function returns with. -/
-def Done (s s' : State) : Prop := gprPreserved s s' ∧ Proof.AesGcm.streamToPost s s'
 
 /-- The encryption of a text in two pieces, past the first `k ≤ |x|` bytes. -/
 theorem gctr_drop (ciph : Spec.Gcm.Block → Spec.Gcm.Block) (icb : Spec.Gcm.Block) {x y : List Byte} {k : Nat}
@@ -443,106 +440,12 @@ section
 variable {M : CtxMode} {s : State} (hp : SP' M s)
 include hp
 
-/-- `work` from the stack, and the bytes left, `L - o`. -/
-theorem restHead_ok {o : Nat} {st : State} (h : Mid s o st) :
-    WP isa (.block [.mov .r11 (.mem (at_ .rsp 32)), .mov .rcx (.mem (at_ .r11 wLen)),
-      .mov .rax (.mem (at_ .r11 wDone)), .alu .sub .rcx (.reg .rax), .alu .test .rcx (.reg .rcx)]) st fun st' =>
-      st'.gpr .r11 = W s ∧ st'.gpr .rcx = BitVec.ofNat 64 (L s - o) ∧ st'.gpr .rax = BitVec.ofNat 64 o ∧
-      st'.zf = some (decide (L s - o = 0)) ∧
-      (∀ r, r ≠ .r11 → r ≠ .rcx → r ≠ .rax → st'.gpr r = st.gpr r) ∧ st'.mem = st.mem ∧ st'.rd = st.rd ∧
-      st'.wr = st.wr := by
-  obtain hL : L s < 2 ^ 64 := (stackArg s 0).isLt
-  have ho := h.o_le
-  obtain a₃ : InRegions (st.rd ++ st.wr) (st.gpr .rsp + BitVec.ofNat 64 32) 8 := by
-    rw [h.rd, h.wr, h.rsp]; exact a_in hp (i := 3) (by decide)
-  obtain hW : st.mem.readW (st.gpr .rsp + BitVec.ofNat 64 32) 64 = W s := by
-    rw [h.rsp, show (32 : Nat) = 8 * (3 + 1) from rfl, keep_a hp h.frame (by decide)]; rfl
-  obtain r₆ := slot_in hp h.rd h.wr (d := 48) (by decide)
-  obtain r₈ := slot_in hp h.rd h.wr (d := 64) (by decide)
-  obtain hlen : st.mem.readW (W s + BitVec.ofNat 64 48) 64 = BitVec.ofNat 64 (L s) := by
-    rw [h.kept.len, ofNat_toNat]
-  obtain hsub := ofNat_sub ho hL
-  obtain hz := and_self_beq (show L s - o < 2 ^ 64 by omega_arith)
-  apply WP.of_runBlock
-  refine ⟨_, by simp only [wLen, wDone]; xrun [a₃, hW, r₆, r₈, hlen, h.kept.done, hsub], ?_, ?_, ?_, ?_, ?_, ?_,
-    ?_, ?_⟩
-  · simp [gpr_setReg, gpr_arithFlags]
-  · simp [gpr_setReg, gpr_arithFlags, hsub]
-  · simp [gpr_setReg, gpr_arithFlags]
-  · simp only [zf_arithFlags, gpr_setReg, ite_true, hsub, hz]
-  · intro r a b c; simp [gpr_setReg, gpr_arithFlags, a, b, c]
-  all_goals simp [mem_arithFlags, mem_setReg, rd_arithFlags, rd_setReg, wr_arithFlags, wr_setReg]
-
-/-- The pointers of the copy: past the `o` bytes done. -/
-theorem restPtrs_ok {o : Nat} {st : State} (h : Mid s o st) (h11 : st.gpr .r11 = W s)
-    (hax : st.gpr .rax = BitVec.ofNat 64 o) :
-    WP isa (.block [.mov .rsi (.mem (at_ .r11 wSrc)), .alu .add .rsi (.reg .rax), .mov .rdi (.mem (at_ .r11 wDst)),
-      .alu .add .rdi (.reg .rax)]) st fun st' =>
-      st'.gpr .rsi = Src s + BitVec.ofNat 64 o ∧ st'.gpr .rdi = Dst s + BitVec.ofNat 64 o ∧
-      (∀ r, r ≠ .rsi → r ≠ .rdi → st'.gpr r = st.gpr r) ∧ st'.mem = st.mem ∧ st'.rd = st.rd ∧ st'.wr = st.wr := by
-  obtain r₅ := slot_in hp h.rd h.wr (d := 40) (by decide)
-  obtain r₇ := slot_in hp h.rd h.wr (d := 56) (by decide)
-  apply WP.of_runBlock
-  refine ⟨_, by simp only [wSrc, wDst]; xrun [h11, hax, r₅, r₇, h.kept.src, h.kept.dst], ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · simp [gpr_setReg, gpr_arithFlags]
-  · simp [gpr_setReg, gpr_arithFlags]
-  · intro r a b; simp [gpr_setReg, gpr_arithFlags, a, b]
-  all_goals simp [mem_arithFlags, mem_setReg, rd_arithFlags, rd_setReg, wr_arithFlags, wr_setReg]
-
-/-- The arguments of `vg_aes_gcm_stream_encrypt` on the bytes left. -/
-theorem restArgs_ok {o : Nat} {st : State} (h : Mid s o st) :
-    WP isa (.block restArgs) st fun st' =>
-      st'.gpr .rdi = K s ∧ st'.gpr .rsi = s.gpr .rsi ∧ st'.gpr .rdx = St s ∧ st'.gpr .rcx = AL s ∧
-      st'.gpr .r8 = TL s + BitVec.ofNat 64 o ∧ st'.gpr .r9 = Dst s + BitVec.ofNat 64 o ∧
-      st'.gpr .r10 = BitVec.ofNat 64 (L s - o) ∧
-      (∀ r ∈ calleeSaved, st'.gpr r = st.gpr r) ∧ st'.mem = st.mem ∧ st'.rd = st.rd ∧ st'.wr = st.wr := by
-  obtain hL : L s < 2 ^ 64 := (stackArg s 0).isLt
-  have ho := h.o_le
-  obtain a₃ : InRegions (st.rd ++ st.wr) (st.gpr .rsp + BitVec.ofNat 64 32) 8 := by
-    rw [h.rd, h.wr, h.rsp]; exact a_in hp (i := 3) (by decide)
-  obtain hW : st.mem.readW (st.gpr .rsp + BitVec.ofNat 64 32) 64 = W s := by
-    rw [h.rsp, show (32 : Nat) = 8 * (3 + 1) from rfl, keep_a hp h.frame (by decide)]; rfl
-  obtain r₀ := slot_in hp h.rd h.wr (d := 0) (by decide)
-  obtain r₁ := slot_in hp h.rd h.wr (d := 8) (by decide)
-  obtain r₂ := slot_in hp h.rd h.wr (d := 16) (by decide)
-  obtain r₃ := slot_in hp h.rd h.wr (d := 24) (by decide)
-  obtain r₄ := slot_in hp h.rd h.wr (d := 32) (by decide)
-  obtain r₆ := slot_in hp h.rd h.wr (d := 48) (by decide)
-  obtain r₇ := slot_in hp h.rd h.wr (d := 56) (by decide)
-  obtain r₈ := slot_in hp h.rd h.wr (d := 64) (by decide)
-  obtain k0 : st.mem.readW (W s + BitVec.ofNat 64 0) 64 = K s := by simpa using h.kept.ctx
-  obtain hlen : st.mem.readW (W s + BitVec.ofNat 64 48) 64 = BitVec.ofNat 64 (L s) := by
-    rw [h.kept.len, ofNat_toNat]
-  obtain hsub := ofNat_sub ho hL
-  apply WP.of_runBlock
-  refine ⟨_, by
-    simp only [restArgs, wCtx, wRounds, wState, wAad, wTlen, wLen, wDst, wDone]
-    xrun [a₃, hW, r₀, r₁, r₂, r₃, r₄, r₆, r₇, r₈, k0, h.kept.rounds, h.kept.st, h.kept.aad, h.kept.tl, hlen,
-      h.kept.dst, h.kept.done, hsub],
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals try (simp [gpr_setReg, gpr_arithFlags, hsub]; done)
-  · intro r hr
-    simp only [calleeSaved, List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [gpr_setReg, gpr_arithFlags]
-  all_goals simp [mem_arithFlags, mem_setReg, rd_arithFlags, rd_setReg, wr_arithFlags, wr_setReg]
-
-end
-
-section
-variable {M : CtxMode} {s : State} (hp : SP' M s)
-include hp
-
 /-- The return address is apart from what the code writes. -/
 theorem ret_disj : ∀ r ∈ wR s ++ [tR s], (⟨SP s, 8⟩ : Region).Disjoint r := by
   intro r hr
   simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hr
   rcases hr with (rfl | rfl | rfl) | rfl
   exacts [hp.t_st, hp.t_d, hp.t_w, Offset.base_disjoint_below _ (by have := hp.w_sp; omega_arith)]
-
-/-- With every byte done, `Mid` is the end. -/
-theorem done_of {st : State} (h : Mid s (L s) st) : Done s st :=
-  ⟨⟨h.saved, h.frame.readW (Region.contains_self _ _) (ret_disj hp) (by decide)⟩,
-    fun iv a p hr hal hpl => h.sem iv a p hr hal hpl⟩
 
 /-- `Mid` through the copy, which writes only `n` bytes of the output past
 the `o` bytes done. -/
@@ -562,75 +465,6 @@ theorem Mid.copy {o n : Nat} {st st' : State} (h : Mid s o st) (hn : o + n ≤ L
   refine ⟨streamRepr_frame hf (one (hp.st_d.sub_right ds)) sr, ?_⟩
   rw [← dd]
   exact bytesAt_frame hf (one (Offset.base_disjoint _ (Nat.le_refl _) (by have := hp.w_d; omega_arith))) (by omega_arith)
-
-/-- `rest`, from `Mid s o`: the end. -/
-theorem rest_ok (E : EncFn M) {o : Nat} {st : State} (h : Mid s o st) : WP isa (rest E.fn) st (Done s) := by
-  obtain hL : L s < 2 ^ 64 := (stackArg s 0).isLt
-  have ho := h.o_le
-  unfold rest
-  refine WP.seq (WP.mono_mx (by decide) (restHead_ok hp h) fun s₁ ⟨r11₁, cx₁, ax₁, z₁, g₁, m₁, rd₁, wr₁⟩ mx_s₁ => ?_)
-  obtain M₁ : Mid s o s₁ := h.regs m₁ (fun r hr => g₁ r (by rintro rfl; simp [calleeSaved] at hr)
-    (by rintro rfl; simp [calleeSaved] at hr) (by rintro rfl; simp [calleeSaved] at hr)) rd₁ wr₁ mx_s₁
-  refine WP.ite (decide (L s - o = 0)) (by simp only [eval, z₁]) (fun e => ?_) (fun e => ?_)
-  · have hoL : o = L s := by simp at e; omega_arith
-    exact WP.block_nil (done_of hp (hoL ▸ M₁))
-  obtain hlt : o < L s := by simp at e; omega_arith
-  refine WP.seq (WP.mono_mx (by decide) (restPtrs_ok hp M₁ r11₁ ax₁) fun s₂ ⟨si₂, di₂, g₂, m₂, rd₂, wr₂⟩ mx_s₂ => ?_)
-  obtain M₂ : Mid s o s₂ := M₁.regs m₂ (fun r hr => g₂ r (by rintro rfl; simp [calleeSaved] at hr)
-    (by rintro rfl; simp [calleeSaved] at hr)) rd₂ wr₂ mx_s₂
-  obtain ds := dq_sub (s := s) (o := o) (n := L s - o) (by omega_arith)
-  obtain ss : Region.Sub ⟨Src s + BitVec.ofNat 64 o, L s - o⟩ (srcR s) := Offset.sub_base _ (by omega_arith)
-  obtain cp : CopyPre s₂ (Src s + BitVec.ofNat 64 o) (Dst s + BitVec.ofNat 64 o) (L s - o) :=
-    ⟨si₂, di₂, by rw [g₂ _ (by decide) (by decide), cx₁], by omega_arith, by omega_arith,
-      covers_off (k := L s) (d := o) (m := L s - o) (by rw [M₂.rd, M₂.wr, hp.rd]; simp) (by omega_arith) (by omega_arith),
-      covers_off (k := L s) (d := o) (m := L s - o) (by rw [M₂.wr, hp.wr]; simp) (by omega_arith) (by omega_arith),
-      (hp.r_d.sub_left ss).sub_right ds⟩
-  refine WP.seq (WP.mono_mx (by decide) (copyLoopL_ok s₂ cp) fun s₃ ⟨m₃, g₃, rd₃, wr₃⟩ mx_s₃ => ?_)
-  obtain f₃ : Frame [dqR s o (L s - o)] s₂.mem s₃.mem := by
-    rw [m₃]; exact writeBytes_frame' _ (length_bytesAt _ _ _)
-  obtain M₃ : Mid s o s₃ := M₂.copy hp (by omega_arith) f₃ (fun r hr => g₃ r (by rintro rfl; simp [calleeSaved] at hr)
-    (by rintro rfl; simp [calleeSaved] at hr)) rd₃ wr₃ mx_s₃
-  obtain hX₃ : bytesAt s₃.mem (Dst s + BitVec.ofNat 64 o) (L s - o) = bytesAt s.mem (Src s + BitVec.ofNat 64 o) (L s - o) := by
-    obtain e := bytesAt_writeBytes_self s₂.mem (Dst s + BitVec.ofNat 64 o)
-      (bytesAt s₂.mem (Src s + BitVec.ofNat 64 o) (L s - o)) (by rw [length_bytesAt]; omega_arith)
-    rw [length_bytesAt] at e
-    rw [m₃, e]
-    exact bytesAt_frame M₂.frame (fun r hr => (r_disj hp r hr).sub_left ss) (by omega_arith)
-  refine WP.seq (WP.mono_mx (by decide) (restArgs_ok hp M₃) fun s₄ ⟨di, si, dx, cx, r8, r9, r10, cs₄, m₄, rd₄, wr₄⟩ mx_s₄ => ?_)
-  obtain M₄ : Mid s o s₄ := M₃.regs m₄ cs₄ rd₄ wr₄ mx_s₄
-  refine WP.mono (encCall_ok hp E (n := L s - o) (by omega_arith) M₄.rsp M₄.rd M₄.wr M₄.frame di si dx cx r8 r9 r10)
-    fun s₅ ⟨cs₅, rd₅, wr₅, f₅, post⟩ => ?_
-  obtain f₅' : Frame (wR s ++ [tR s]) s.mem s₅.mem := M₄.frame.trans (f₅.sub fun r hr => by
-    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with (rfl | rfl) | rfl
-    · exact ⟨stR s, by simp, fun _ h => h⟩
-    · exact ⟨dR s, by simp, ds⟩
-    · exact ⟨tR s, by simp, fun _ h => h⟩)
-  refine ⟨⟨fun r hr => by rw [cs₅ r hr, M₄.saved r hr],
-    f₅'.readW (Region.contains_self _ _) (ret_disj hp) (by decide)⟩, fun iv a p hr hal hpl => ?_⟩
-  obtain ⟨sr₄, dd₄⟩ := M₄.sem iv a p hr hal hpl
-  obtain hpl' : (TL s + BitVec.ofNat 64 o).toNat = (p ++ pt s o).length := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (a := o) (by omega_arith), Nat.mod_eq_of_lt M₄.tl,
-      List.length_append, length_bytesAt]
-    show (TL s).toNat + o = p.length + o
-    rw [hpl]
-  obtain ⟨sr₅, dd₅⟩ := post iv a (p ++ pt s o) sr₄ hal hpl'
-  rw [m₄, hX₃] at sr₅ dd₅
-  obtain hP : p ++ bytesAt s.mem (Src s) (L s) = p ++ pt s o ++ bytesAt s.mem (Src s + BitVec.ofNat 64 o) (L s - o) := by
-    rw [List.append_assoc, ← bytesAt_add, Nat.add_sub_cancel' ho]
-  show StreamRepr s₅.mem (St s) (ciph s) (hk s) iv a (gctr (ciph s) (inc32 (j0 (hk s) iv)) (p ++ bytesAt s.mem (Src s) (L s))) ∧
-    bytesAt s₅.mem (Dst s) (L s) = (gctr (ciph s) (inc32 (j0 (hk s) iv)) (p ++ bytesAt s.mem (Src s) (L s))).drop p.length
-  rw [hP]
-  refine ⟨sr₅, ?_⟩
-  obtain hD : bytesAt s₅.mem (Dst s) o = bytesAt s₄.mem (Dst s) o := by
-    refine bytesAt_frame f₅ (fun r hr => ?_) (by omega_arith)
-    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with (rfl | rfl) | rfl
-    · exact (hp.st_d.symm.sub_left (Region.sub_prefix ho))
-    · exact Offset.base_disjoint _ (Nat.le_refl _) (by have := hp.w_d; omega_arith)
-    · exact hp.b_d.symm.sub_left (Region.sub_prefix ho)
-  rw [← Nat.add_sub_cancel' ho, bytesAt_add, Nat.add_sub_cancel' ho, hD, dd₄, dd₅,
-    gctr_drop (x := p ++ pt s o) (k := p.length) _ _ (by rw [List.length_append]; omega_arith)]
 
 end
 
@@ -657,7 +491,7 @@ set_option linter.unusedSimpArgs false
 
 namespace VG.Proof.AesGcm.X86_64.StreamTo
 
-open VG VG.X86_64 VG.X86_64.RegUpd VG.Impl.AesGcm.X86_64 VG.Impl.AesGcm.X86_64.StreamTo VG.WriteBytes
+open VG VG.X86_64 VG.X86_64.RegUpd VG.Impl.AesGcm.X86_64 VG.WriteBytes
 open VG.Proof.Gcm.X86_64.Stitch (CtxMode)
 open VG.Spec.Aes (bytesAt)
 open VG.Spec.Gcm (StreamRepr gctr inc32 j0)
@@ -730,31 +564,6 @@ theorem notCs' {r : Reg} (hr : r ∈ calleeSaved) :
   simp only [calleeSaved, List.mem_cons, List.not_mem_nil, or_false] at hr
   rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
 
-theorem hl_wp {st : State} (h : HB s st) :
-    WP isa (.block headLen) st fun st' =>
-      HB s st' ∧ st'.gpr .rax = BitVec.ofNat 64 (Hd s) ∧ st'.zf = some (decide (Hd s = 0)) :=
-  WP.mono_mx (by decide) (headLen_ok hp h.2.1 h.2.2 h.1.kept h.1.rd h.1.wr) fun _ ⟨ax, z, g, m, rd, wr⟩ mx =>
-    ⟨⟨h.1.regs m (fun r hr => g r (notCs' hr).1 (notCs' hr).2.1) rd wr mx, by rw [g _ (by decide) (by decide), h.2.1],
-      by rw [g _ (by decide) (by decide), h.2.2]⟩, ax, z⟩
-
-omit hp in
-theorem ho_wp {st : State} (h : HB s st ∧ st.gpr .rax = BitVec.ofNat 64 (Hd s)) :
-    WP isa (.block headOver) st fun st' =>
-      (HB s st' ∧ st'.gpr .rax = BitVec.ofNat 64 (Hd s)) ∧
-        st'.cf = some (decide (2 ^ 64 ≤ (TL s).toNat + Hd s)) := by
-  have hL : L s < 2 ^ 64 := (stackArg s 0).isLt
-  exact WP.mono_mx (by decide) (headOver_ok h.2 h.1.2.2 (Nat.lt_of_le_of_lt (Nat.min_le_right _ _) hL))
-    fun _ ⟨cf, g, m, rd, wr⟩ mx =>
-    ⟨⟨⟨h.1.1.regs m (fun r hr => g r (notCs' hr).2.1) rd wr mx, by rw [g _ (by decide), h.1.2.1],
-      by rw [g _ (by decide), h.1.2.2]⟩, by rw [g _ (by decide), h.2]⟩, cf⟩
-
-theorem hp_wp {st : State} (h : HB s st ∧ st.gpr .rax = BitVec.ofNat 64 (Hd s)) :
-    WP isa (.block headPtrs) st (HC s) :=
-  WP.mono_mx (by decide) (headPtrs_ok hp h.1.2.1 h.2 h.1.1.kept h.1.1.rd h.1.1.wr)
-    fun _ ⟨cx, si, di, k, g, f, rd, wr⟩ mx =>
-    ⟨h.1.1.slot hp f (fun r hr => g r (notCs' hr).2.1 (notCs' hr).2.2.2.1 (notCs' hr).2.2.2.2.1) rd wr mx,
-      by rw [si, BitVec.add_zero], by rw [di, BitVec.add_zero], cx, k⟩
-
 theorem hc_wp (hk0 : Hd s ≠ 0) {st : State} (h : HC s st) : WP isa copyLoop st (HA s) := by
   have hL : L s < 2 ^ 64 := (stackArg s 0).isLt
   have hHL : Hd s ≤ L s := Nat.min_le_right _ _
@@ -781,10 +590,6 @@ theorem hc_wp (hk0 : Hd s ≠ 0) {st : State} (h : HC s st) : WP isa copyLoop st
     rw [length_bytesAt] at e
     rw [m₄, e, BitVec.add_zero]
     exact bytesAt_frame M₃.frame (fun r hr => (r_disj hp r hr).sub_left (Region.sub_prefix hHL)) (by omega_using [hL, hHL])
-
-theorem ha_wp {st : State} (h : HA s st) : WP isa (.block headArgs) st (HE s) :=
-  WP.mono_mx (by decide) (headArgs_ok hp h.1 h.2.1) fun _ ⟨di, si, dx, cx, r8, r9, r10, cs, m, rd, wr⟩ mx =>
-    ⟨⟨h.1.regs m cs rd wr mx, by rw [m]; exact h.2.1, by rw [m]; exact h.2.2⟩, di, si, dx, cx, r8, r9, r10⟩
 
 theorem hcall_wp (E : EncFn M) {st : State} (h : HE s st) :
     WP isa (.frame (.push [.r10]) (.call E.fn.name E.fn.code) (.pop .rax 1)) st (HD s) := by
@@ -820,30 +625,6 @@ theorem hcall_wp (E : EncFn M) {st : State} (h : HE s st) :
   rw [BitVec.add_zero] at dd₆
   exact ⟨sr₆, dd₆⟩
 
-theorem hd_wp (htl : (TL s).toNat + Hd s < 2 ^ 64) {st : State} (h : HD s st) :
-    WP isa (.block headDone) st (Mid s (Hd s)) := by
-  obtain ⟨cs₆, sp₆, rd₆, wr₆, f₆, k₆, h72₆, sem₆, mx₆⟩ := h
-  have hHL : Hd s ≤ L s := Nat.min_le_right _ _
-  exact WP.mono_mx (by decide) (headDone_ok hp sp₆ rd₆ wr₆ f₆ k₆ h72₆) fun _ ⟨cs₇, k₇, f₇, rd₇, wr₇⟩ mx₇ =>
-    ⟨hHL, htl, by rw [cs₇ _ (by decide), sp₆], fun r hr => by rw [cs₇ r hr, cs₆ r hr], rd₇.trans rd₆,
-      wr₇.trans wr₆, k₇, f₆.trans (frame_kR' f₇), sem₆.kR' hp f₇ hHL, mx₇.trans mx₆⟩
-
-/-- `head`, from `Mid s 0` with `work` in `r11` and the text so far in
-`r8`: some bytes done. -/
-theorem head_ok (E : EncFn M) {st : State} (h : HB s st) :
-    WP isa (head E.fn) st fun st' => ∃ o, Mid s o st' := by
-  unfold head
-  refine WP.seq (WP.mono (hl_wp hp h) fun s₁ ⟨B₁, ax₁, z₁⟩ => ?_)
-  refine WP.ite (decide (Hd s = 0)) (by simp only [eval, z₁]) (fun _ => WP.block_nil ⟨0, B₁.1⟩) (fun e₁ => ?_)
-  have hk0 : Hd s ≠ 0 := by simpa using e₁
-  refine WP.seq (WP.mono (ho_wp ⟨B₁, ax₁⟩) fun s₂ ⟨B₂, cf₂⟩ => ?_)
-  refine WP.ite (decide (2 ^ 64 ≤ (TL s).toNat + Hd s)) (by simp only [eval, cf₂])
-    (fun _ => WP.block_nil ⟨0, B₂.1.1⟩) (fun e₂ => ?_)
-  have htl : (TL s).toNat + Hd s < 2 ^ 64 := by simpa using e₂
-  exact WP.seq (WP.mono (hp_wp hp B₂) fun _ h₃ => WP.seq (WP.mono (hc_wp hp hk0 h₃) fun _ h₄ =>
-    WP.seq (WP.mono (ha_wp hp h₄) fun _ h₅ => WP.seq (WP.mono (hcall_wp hp E h₅) fun _ h₆ =>
-      WP.mono (hd_wp hp htl h₆) fun _ h₇ => ⟨Hd s, h₇⟩))))
-
 end
 
 end VG.Proof.AesGcm.X86_64.StreamTo
@@ -875,7 +656,7 @@ set_option linter.unusedSimpArgs false
 
 namespace VG.Proof.AesGcm.X86_64.StreamTo
 
-open VG VG.X86_64 VG.X86_64.RegUpd VG.Impl.AesGcm.X86_64 VG.Impl.AesGcm.X86_64.StreamTo
+open VG VG.X86_64 VG.X86_64.RegUpd VG.Impl.AesGcm.X86_64
 open VG.Proof.Gcm.X86_64.Stitch (CtxMode)
 open VG.Spec.Aes (bytesAt)
 open VG.Spec.Gcm (Block blockAt blocksAt StreamRepr gctr inc32 j0)
@@ -1011,80 +792,6 @@ theorem call_mid {o q : Nat} (hq0 : q ≠ 0) (hq : o + 16 * q ≤ L s) (htl : (T
     bytesAt_frame hf (pre_blk hp hq) (by omega_arith)
   rw [hg, bytesAt_add, hD, dd₄, List.drop_append_of_le_length (by rw [Proof.Gcm.length_gctr]; simp)]
 
-/-- `blocks`, from `Mid s o`: some bytes done. -/
-theorem blocks_ok (T : BlkToFn M) {o : Nat} {st : State} (h : Mid s o st) :
-    WP isa (blocks T.fn) st fun st' => ∃ o', Mid s o' st' := by
-  obtain hL : L s < 2 ^ 64 := (stackArg s 0).isLt
-  have ho := h.o_le
-  have htl := h.tl
-  unfold blocks
-  refine WP.seq (WP.mono_mx (by decide) (blocksLoad_ok hp h) fun s₀ ⟨h11, hcx, h8, g₀, m₀, rd₀, wr₀⟩ mx_s₀ => ?_)
-  obtain M₀ : Mid s o s₀ := h.regs m₀ (fun r hr => g₀ r (by rintro rfl; simp [calleeSaved] at hr)
-    (by rintro rfl; simp [calleeSaved] at hr) (by rintro rfl; simp [calleeSaved] at hr)
-    (by rintro rfl; simp [calleeSaved] at hr)) rd₀ wr₀ mx_s₀
-  refine WP.seq (WP.mono_mx (by decide) hd1_ok fun s₁ ⟨ax₁, z₁, g₁, m₁, rd₁, wr₁⟩ mx_s₁ => ?_)
-  obtain M₁ : Mid s o s₁ := M₀.regs m₁ (fun r hr => g₁ r (by rintro rfl; simp [calleeSaved] at hr)) rd₁ wr₁ mx_s₁
-  -- `rax`: `aad_len` after no text, and the text so far and the bytes done otherwise.
-  obtain hsel : WP isa (.ite .e (.block [.mov .rax (.reg .rcx)]) (.block [])) s₁ fun s₂ =>
-      s₂.gpr .rax = Sel s o ∧ (∀ r, r ≠ .rax → s₂.gpr r = s₁.gpr r) ∧ s₂.mem = s₁.mem ∧ s₂.rd = s₁.rd ∧
-        s₂.wr = s₁.wr := by
-    refine WP.ite (s₀.gpr .r8 == 0) (by simp only [eval, z₁]) (fun e => WP.mono mvc_ok fun _ ⟨ax, g, m, rd, wr⟩ =>
-      ⟨by
-        obtain hz : TL s + BitVec.ofNat 64 o = 0 := by rw [← h8]; simpa using e
-        rw [ax, g₁ _ (by decide), hcx]; simp only [Sel, hz, ite_true], g, m, rd, wr⟩)
-      (fun e => WP.block_nil ⟨by
-        obtain hz : TL s + BitVec.ofNat 64 o ≠ 0 := by rw [← h8]; simpa using e
-        rw [ax₁, h8]; simp only [Sel, hz, ite_false], fun _ _ => rfl, rfl, rfl, rfl⟩)
-  refine WP.seq (WP.mono_mx (by decide) hsel fun s₁' ⟨ax₁', g₁', m₁', rd₁', wr₁'⟩ mx_s₁' => ?_)
-  obtain M₁' : Mid s o s₁' := M₁.regs m₁' (fun r hr => g₁' r (by rintro rfl; simp [calleeSaved] at hr)) rd₁' wr₁' mx_s₁'
-  refine WP.seq (WP.mono_mx (by decide) (hd2_ok (T := Sel s o) ax₁') fun s₂ ⟨z₂, g₂, m₂, rd₂, wr₂⟩ mx_s₂ => ?_)
-  obtain M₂ : Mid s o s₂ := M₁'.regs m₂ (fun r hr => g₂ r (by rintro rfl; simp [calleeSaved] at hr)) rd₂ wr₂ mx_s₂
-  refine WP.ite (!(BitVec.ofNat 64 ((Sel s o).toNat % 16) == 0)) (by simp only [eval, z₂, Option.map_some])
-    (fun _ => WP.block_nil ⟨o, M₂⟩) (fun e₂ => ?_)
-  obtain ⟨ht16, ht0⟩ := sel_mod (s := s) (o := o) (by
-    simp only [Bool.not_eq_false', beq_iff_eq] at e₂
-    have := congrArg BitVec.toNat e₂
-    rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega_arith)] at this)
-  rw [tl_add htl] at ht16
-  obtain h11₂ : s₂.gpr .r11 = W s := by rw [g₂ _ (by decide), g₁' _ (by decide), g₁ _ (by decide), h11]
-  refine WP.seq (WP.mono_mx (by decide) (blocksCount_ok hp h11₂ M₂.kept ho M₂.rd M₂.wr) fun s₃ ⟨ax₃, z₃, g₃, m₃, rd₃, wr₃⟩ mx_s₃ => ?_)
-  obtain M₃ : Mid s o s₃ := M₂.regs m₃ (fun r hr => g₃ r (by rintro rfl; simp [calleeSaved] at hr)
-    (by rintro rfl; simp [calleeSaved] at hr)) rd₃ wr₃ mx_s₃
-  refine WP.ite (decide ((L s - o) / 16 = 0)) (by simp only [eval, z₃]) (fun _ => WP.block_nil ⟨o, M₃⟩)
-    (fun e₃ => ?_)
-  obtain hq0 : (L s - o) / 16 ≠ 0 := by simpa using e₃
-  obtain h8₃ : s₃.gpr .r8 = TL s + BitVec.ofNat 64 o := by
-    rw [g₃ _ (by decide) (by decide), g₂ _ (by decide), g₁' _ (by decide), g₁ _ (by decide), h8]
-  refine WP.seq (WP.mono_mx (by decide) (len_ok ax₃ h8₃) fun s₄ ⟨r9₄, ax₄, cf₄, g₄, m₄, rd₄, wr₄⟩ mx_s₄ => ?_)
-  obtain M₄ : Mid s o s₄ := M₃.regs m₄ (fun r hr => g₄ r (by rintro rfl; simp [calleeSaved] at hr)
-    (by rintro rfl; simp [calleeSaved] at hr) (by rintro rfl; simp [calleeSaved] at hr)) rd₄ wr₄ mx_s₄
-  obtain h16 : (BitVec.ofNat 64 (16 * ((L s - o) / 16))).toNat = 16 * ((L s - o) / 16) := by
-    rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega_arith)
-  rw [h16, tl_add htl] at cf₄
-  refine WP.ite (decide (2 ^ 64 ≤ (TL s).toNat + o + 16 * ((L s - o) / 16))) (by simp only [eval, cf₄])
-    (fun _ => WP.block_nil ⟨o, M₄⟩) (fun e₄ => ?_)
-  obtain htl' : (TL s).toNat + (o + 16 * ((L s - o) / 16)) < 2 ^ 64 := by simp at e₄; omega_arith
-  obtain h11₄ : s₄.gpr .r11 = W s := by
-    rw [g₄ _ (by decide) (by decide) (by decide), g₃ _ (by decide) (by decide), h11₂]
-  refine WP.seq (WP.mono_mx (by decide) (blocksArgs_ok hp h11₄ ax₄ M₄.kept M₄.rd M₄.wr)
-    fun s₅ ⟨di, si, dx, cx, r8₅, r10₅, ax₅, g₅, k₅, f₅, rd₅, wr₅⟩ mx₅ => ?_)
-  obtain hq : o + 16 * ((L s - o) / 16) ≤ L s := by omega_arith
-  obtain sp₅ : s₅.gpr .rsp = SP s := by
-    rw [g₅ _ (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), M₄.rsp]
-  obtain r9₅ : s₅.gpr .r9 = BitVec.ofNat 64 ((L s - o) / 16) := by
-    rw [g₅ _ (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), r9₄]
-  have si₅ : s₅.gpr .rsi = s.gpr .rsi := si
-  refine WP.mono_mx (call_frame_mx T.mx) (blkCall_ok hp T hq sp₅ (rd₅.trans M₄.rd) (wr₅.trans M₄.wr)
-    (M₄.frame.trans (frame_kR' f₅)) di si₅ dx cx r8₅ r9₅ r10₅ ax₅)
-    fun s₆ ⟨cs₆, rd₆, wr₆, f₆, o₁, o₂, o₃⟩ mx₆ => ⟨o + 16 * ((L s - o) / 16), ?_⟩
-  obtain cs₅ : ∀ r ∈ calleeSaved, s₅.gpr r = s.gpr r := fun r hr => by
-    rw [g₅ r (by rintro rfl; simp [calleeSaved] at hr) (by rintro rfl; simp [calleeSaved] at hr)
-      (by rintro rfl; simp [calleeSaved] at hr) (by rintro rfl; simp [calleeSaved] at hr)
-      (by rintro rfl; simp [calleeSaved] at hr) (by rintro rfl; simp [calleeSaved] at hr)
-      (by rintro rfl; simp [calleeSaved] at hr), M₄.saved r hr]
-  exact call_mid hp hq0 hq htl' ht0 ht16 (M₄.frame.trans (frame_kR' f₅)) (M₄.sem.kR' hp f₅ ho) k₅
-    sp₅ cs₅ (rd₅.trans M₄.rd) (wr₅.trans M₄.wr) (mx₆.trans (mx₅.trans M₄.mx)) cs₆ rd₆ wr₆ f₆ o₁ o₂ o₃
-
 end
 
 end VG.Proof.AesGcm.X86_64.StreamTo
@@ -1111,7 +818,7 @@ set_option linter.unusedSimpArgs false
 
 namespace VG.Proof.AesGcm.X86_64.StreamTo
 
-open VG VG.X86_64 VG.X86_64.RegUpd VG.Impl.AesGcm.X86_64 VG.Impl.AesGcm.X86_64.StreamTo
+open VG VG.X86_64 VG.X86_64.RegUpd VG.Impl.AesGcm.X86_64
 open VG.Proof.Gcm.X86_64.Stitch (CtxMode)
 
 /-! ## Two runs, piece by piece -/
@@ -1220,11 +927,6 @@ theorem notCs {r : Reg} (hr : r ∈ calleeSaved) :
   simp only [calleeSaved, List.mem_cons, List.not_mem_nil, or_false] at hr
   rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
 
-theorem b0_wp {o : Nat} {st : State} (h : Mid s o st) : WP isa (.block blocksLoad) st (B0c s o) :=
-  WP.mono_mx (by decide) (blocksLoad_ok hp h) fun _ ⟨r11, cx, r8, g, m, rd, wr⟩ mxw =>
-    ⟨⟨h.regs m (fun r hr => g r (notCs hr).2.2.2.2.2.2.2.2 (notCs hr).2.1 (notCs hr).2.2.2.2.2.1 (notCs hr).1)
-      rd wr mxw, r11, r8⟩, cx⟩
-
 omit hp in
 theorem b1_wp {o : Nat} {st : State} (h : B0c s o st) :
     WP isa (.block [.mov .rax (.reg .r8), .alu .test .rax (.reg .rax)]) st fun st' =>
@@ -1255,41 +957,6 @@ theorem b2_wp {o : Nat} {st : State} (h : B1 s o st) :
     ⟨⟨h.1.1.regs m (fun r hr => g r (notCs hr).1) rd wr mxw, by rw [g _ (by decide), h.1.2.1],
       by rw [g _ (by decide), h.1.2.2]⟩, z⟩
 
-theorem b3_wp {o : Nat} {st : State} (h : B0 s o st) :
-    WP isa (.block blocksCount) st
-      fun st' => B0 s o st' ∧ st'.gpr .rax = BitVec.ofNat 64 ((L s - o) / 16) ∧
-        st'.zf = some (decide ((L s - o) / 16 = 0)) :=
-  WP.mono_mx (by decide) (blocksCount_ok hp h.2.1 h.1.kept h.1.o_le h.1.rd h.1.wr) fun _ ⟨ax, z, g, m, rd, wr⟩ mxw =>
-    ⟨⟨h.1.regs m (fun r hr => g r (notCs hr).1 (notCs hr).2.1) rd wr mxw, by rw [g _ (by decide) (by decide), h.2.1],
-      by rw [g _ (by decide) (by decide), h.2.2]⟩, ax, z⟩
-
-omit hp in
-theorem b4_wp {o : Nat} {st : State} (h : B0 s o st ∧ st.gpr .rax = BitVec.ofNat 64 ((L s - o) / 16)) :
-    WP isa (.block blocksLen) st fun st' => B0 s o st' ∧ st'.gpr .r9 = BitVec.ofNat 64 ((L s - o) / 16) ∧
-      st'.gpr .rax = BitVec.ofNat 64 (16 * ((L s - o) / 16)) ∧
-      st'.cf = some (decide (2 ^ 64 ≤ (TL s).toNat + o + 16 * ((L s - o) / 16))) := by
-  have hL : L s < 2 ^ 64 := (stackArg s 0).isLt
-  have h16 : (BitVec.ofNat 64 (16 * ((L s - o) / 16))).toNat = 16 * ((L s - o) / 16) := by
-    rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega_using [hL])
-  exact WP.mono_mx (by decide) (len_ok h.2 h.1.2.2) fun _ ⟨r9, ax, cf, g, m, rd, wr⟩ mxw =>
-    ⟨⟨h.1.1.regs m (fun r hr => g r (notCs hr).1 (notCs hr).2.2.2.2.2.2.1 (notCs hr).2.1) rd wr mxw,
-      by rw [g _ (by decide) (by decide) (by decide), h.1.2.1], by rw [g _ (by decide) (by decide) (by decide), h.1.2.2]⟩,
-      r9, ax, by rw [cf, h16, tl_add h.1.1.tl]⟩
-
-theorem b5_wp {o q : Nat} {st : State}
-    (h : B0 s o st ∧ st.gpr .r9 = BitVec.ofNat 64 q ∧ st.gpr .rax = BitVec.ofNat 64 (16 * q)) :
-    WP isa (.block blocksArgs) st (C5 s o q) :=
-  WP.mono_mx (by decide) (blocksArgs_ok hp h.1.2.1 h.2.2 h.1.1.kept h.1.1.rd h.1.1.wr)
-    fun _ ⟨di, si, dx, cx, r8, r10, ax, g, k, f, rd, wr⟩ mxw =>
-      ⟨h.1.1.frame.trans (frame_kR' f), h.1.1.sem.kR' hp f h.1.1.o_le, k,
-        by rw [g _ (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), h.1.1.rsp],
-        fun r hr => by
-          have n := notCs hr
-          rw [g r n.2.2.2.2.1 n.2.2.2.1 n.2.2.1 n.2.1 n.2.2.2.2.2.1 n.2.2.2.2.2.2.2.1 n.1, h.1.1.saved r hr],
-        rd.trans h.1.1.rd, wr.trans h.1.1.wr, di, si, dx, cx, r8,
-        by rw [g _ (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), h.2.1],
-        r10, ax, mxw.trans h.1.1.mx⟩
-
 theorem b6_wp (T : BlkToFn M) {o q : Nat} (hq0 : q ≠ 0) (hq : o + 16 * q ≤ L s)
     (htl : (TL s).toNat + (o + 16 * q) < 2 ^ 64) (ht0 : TL s + BitVec.ofNat 64 o ≠ 0 ∨ (AL s).toNat % 16 = 0)
     (ht16 : ((TL s).toNat + o) % 16 = 0) {st : State} (h : C5 s o q st) :
@@ -1298,22 +965,6 @@ theorem b6_wp (T : BlkToFn M) {o q : Nat} (hq0 : q ≠ 0) (hq : o + 16 * q ≤ L
   exact WP.mono_mx (call_frame_mx T.mx) (blkCall_ok hp T hq sp rd wr f di si dx cx r8 r9 r10 ax)
     fun _ ⟨cs₆, rd₆, wr₆, f₆, o₁, o₂, o₃⟩ mx₆ =>
     call_mid hp hq0 hq htl ht0 ht16 f sem k sp cs rd wr (mx₆.trans mx) cs₆ rd₆ wr₆ f₆ o₁ o₂ o₃
-
-theorem r1_wp {o : Nat} {st : State} (h : Mid s o st) :
-    WP isa (.block [.mov .r11 (.mem (at_ .rsp 32)), .mov .rcx (.mem (at_ .r11 wLen)),
-      .mov .rax (.mem (at_ .r11 wDone)), .alu .sub .rcx (.reg .rax), .alu .test .rcx (.reg .rcx)]) st fun st' =>
-      Mid s o st' ∧ st'.gpr .r11 = W s ∧ st'.gpr .rcx = BitVec.ofNat 64 (L s - o) ∧
-      st'.gpr .rax = BitVec.ofNat 64 o ∧ st'.zf = some (decide (L s - o = 0)) :=
-  WP.mono_mx (by decide) (restHead_ok hp h) fun _ ⟨r11, cx, ax, z, g, m, rd, wr⟩ mxw =>
-    ⟨h.regs m (fun r hr => g r (notCs hr).2.2.2.2.2.2.2.2 (notCs hr).2.1 (notCs hr).1) rd wr mxw, r11, cx, ax, z⟩
-
-theorem r2_wp {o : Nat} {st : State}
-    (h : Mid s o st ∧ st.gpr .r11 = W s ∧ st.gpr .rcx = BitVec.ofNat 64 (L s - o) ∧ st.gpr .rax = BitVec.ofNat 64 o) :
-    WP isa (.block [.mov .rsi (.mem (at_ .r11 wSrc)), .alu .add .rsi (.reg .rax), .mov .rdi (.mem (at_ .r11 wDst)),
-      .alu .add .rdi (.reg .rax)]) st (R2 s o) :=
-  WP.mono_mx (by decide) (restPtrs_ok hp h.1 h.2.1 h.2.2.2) fun _ ⟨si, di, g, m, rd, wr⟩ mxw =>
-    ⟨h.1.regs m (fun r hr => g r (notCs hr).2.2.2.1 (notCs hr).2.2.2.2.1) rd wr mxw, si, di,
-      by rw [g _ (by decide) (by decide), h.2.2.1]⟩
 
 theorem r3_wp {o : Nat} (ho : o < L s) {st : State} (h : R2 s o st) : WP isa copyLoop st (Mid s o) := by
   have hL : L s < 2 ^ 64 := (stackArg s 0).isLt
@@ -1328,10 +979,6 @@ theorem r3_wp {o : Nat} (ho : o < L s) {st : State} (h : R2 s o st) : WP isa cop
   exact WP.mono_mx (by decide) (copyLoopL_ok st cp) fun _ ⟨m₃, g₃, rd₃, wr₃⟩ mxw =>
     M₂.copy hp (n := L s - o) (by omega_using [ho]) (by rw [m₃]; exact writeBytes_frame' _ (length_bytesAt _ _ _))
       (fun r hr => g₃ r (notCs hr).1 (notCs hr).2.2.2.2.2.2.2.1) rd₃ wr₃ mxw
-
-theorem r4_wp {o : Nat} {st : State} (h : Mid s o st) : WP isa (.block restArgs) st (R4 s o (L s - o)) :=
-  WP.mono_mx (by decide) (restArgs_ok hp h) fun _ ⟨di, si, dx, cx, r8, r9, r10, cs, m, rd, wr⟩ mxw =>
-    ⟨h.regs m cs rd wr mxw, di, si, dx, cx, r8, r9, r10⟩
 
 end
 
@@ -1351,11 +998,6 @@ structure Pub (s₀ s₀' : State) : Prop where
   w : W s₀' = W s₀
   mx : s₀'.mxcsr = s₀.mxcsr
 
-theorem Pub.of {s₀ s₀' : State} (h : Proof.AesGcm.streamToPub s₀ s₀') : Pub s₀ s₀' :=
-  ⟨h.1.symm, h.2.1.symm, h.2.2.1.symm, h.2.2.2.1.symm, h.2.2.2.2.1.symm, h.2.2.2.2.2.1.symm,
-    h.2.2.2.2.2.2.1.symm, h.2.2.2.2.2.2.2.1.symm, h.2.2.2.2.2.2.2.2.1.symm, h.2.2.2.2.2.2.2.2.2.2.1.symm,
-    h.2.2.2.2.2.2.2.2.2.2.2.symm⟩
-
 theorem Pub.eL {s₀ s₀' : State} (pb : Pub s₀ s₀') : L s₀' = L s₀ := by simp only [L, pb.len]
 
 theorem Pub.eHd {s₀ s₀' : State} (pb : Pub s₀ s₀') : Hd s₀' = Hd s₀ := by simp only [Hd, pb.tl, pb.eL]
@@ -1363,43 +1005,14 @@ theorem Pub.eHd {s₀ s₀' : State} (pb : Pub s₀ s₀') : Hd s₀' = Hd s₀ 
 /-- The registers of the arguments, which the entry keeps. -/
 def args : List Reg := [.rdi, .rsi, .rdx, .rcx, .r8, .r9, .rsp]
 
-theorem entry_check : ∃ hc, (taint.check (Taint.ofRegs (.r11 :: args)) (.block entry.tail) hc).isSome = true :=
-  ⟨_, by taint_decide⟩
-theorem hlen_check : ∃ hc, (taint.check (Taint.ofRegs [.r8, .r11]) (.block headLen) hc).isSome = true :=
-  ⟨_, by taint_decide⟩
-theorem hover_check : ∃ hc, (taint.check (Taint.ofRegs [.rax, .r8]) (.block headOver) hc).isSome = true :=
-  ⟨_, by taint_decide⟩
-theorem hptrs_check : ∃ hc, (taint.check (Taint.ofRegs [.r11, .rax]) (.block headPtrs) hc).isSome = true :=
-  ⟨_, by taint_decide⟩
-theorem hargs_check : ∃ hc, (taint.check (Taint.ofRegs [.r11, .rsp]) (.block headArgs.tail) hc).isSome = true :=
-  ⟨_, by taint_decide⟩
-theorem hdone_check : ∃ hc, (taint.check (Taint.ofRegs [.r11, .rsp]) (.block headDone.tail) hc).isSome = true :=
-  ⟨_, by taint_decide⟩
-theorem bload_check : ∃ hc, (taint.check (Taint.ofRegs [.r11, .rsp]) (.block blocksLoad.tail) hc).isSome = true :=
-  ⟨_, by taint_decide⟩
 theorem hd1_check : ∃ hc, (taint.check (Taint.ofRegs [.r8])
     (.block [.mov .rax (.reg .r8), .alu .test .rax (.reg .rax)]) hc).isSome = true := ⟨_, by taint_decide⟩
 theorem mvc_check : ∃ hc, (taint.check (Taint.ofRegs [.rcx]) (.block [.mov .rax (.reg .rcx)]) hc).isSome = true :=
   ⟨_, by taint_decide⟩
 theorem and_check : ∃ hc, (taint.check (Taint.ofRegs [.rax]) (.block [.alu .and .rax (imm 15)]) hc).isSome = true :=
   ⟨_, by taint_decide⟩
-theorem bcount_check : ∃ hc, (taint.check (Taint.ofRegs [.r11]) (.block blocksCount) hc).isSome = true :=
-  ⟨_, by taint_decide⟩
-theorem len_check : ∃ hc, (taint.check (Taint.ofRegs [.rax, .r8]) (.block blocksLen) hc).isSome = true :=
-  ⟨_, by taint_decide⟩
-theorem bargs_check : ∃ hc, (taint.check (Taint.ofRegs [.r11, .rax]) (.block blocksArgs) hc).isSome = true :=
-  ⟨_, by taint_decide⟩
-theorem rhead_check : ∃ hc, (taint.check (Taint.ofRegs [.r11, .rsp])
-    (.block [.mov .rcx (.mem (at_ .r11 wLen)), .mov .rax (.mem (at_ .r11 wDone)), .alu .sub .rcx (.reg .rax),
-      .alu .test .rcx (.reg .rcx)]) hc).isSome = true := ⟨_, by taint_decide⟩
-theorem ptrs_check : ∃ hc, (taint.check (Taint.ofRegs [.r11, .rax])
-    (.block [.mov .rsi (.mem (at_ .r11 wSrc)), .alu .add .rsi (.reg .rax), .mov .rdi (.mem (at_ .r11 wDst)),
-      .alu .add .rdi (.reg .rax)]) hc).isSome = true := ⟨_, by taint_decide⟩
 theorem copy_check : ∃ hc, (taint.check (Taint.ofRegs [.rsi, .rdi, .rcx]) copyLoop hc).isSome = true :=
   ⟨_, by taint_decide⟩
-theorem rargs_check : ∃ hc, (taint.check (Taint.ofRegs [.r11, .rsp]) (.block restArgs.tail) hc).isSome = true :=
-  ⟨_, by taint_decide⟩
-
 section
 variable {M : CtxMode} {s₀ s₀' : State} (hp : SP' M s₀) (hp' : SP' M s₀') (pb : Pub s₀ s₀')
 include hp hp' pb
@@ -1421,28 +1034,6 @@ theorem mid_hW {o o' : Nat} {s₁ s₂ : State} (h₁ : Mid s₀ o s₁) (h₂ :
       InRegions (s₁.rd ++ s₁.wr) (s₁.gpr .rsp + BitVec.ofNat 64 32) 8 ∧
       InRegions (s₂.rd ++ s₂.wr) (s₂.gpr .rsp + BitVec.ofNat 64 32) 8 :=
   hW_of hp hp' pb h₁.rsp h₁.rd h₁.wr h₁.frame h₂.rsp h₂.rd h₂.wr h₂.frame
-
-/-- The entry, in two runs. -/
-theorem entry_rel : RelCT isa (fun s₁ s₂ => s₁ = s₀ ∧ s₂ = s₀') (.block entry) fun s₁ s₂ =>
-    HB s₀ s₁ ∧ HB s₀' s₂ := by
-  have ea : ∀ r ∈ args, s₀.gpr r = s₀'.gpr r := by
-    intro r hr
-    simp only [args, List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    exacts [pb.k.symm, pb.rsi.symm, pb.st.symm, pb.al.symm, pb.tl.symm, pb.src.symm, pb.sp.symm]
-  have toB0 : ∀ {s s₁ : State}, SP' M s → (s₁.gpr .r11 = W s ∧
-      (∀ r, r ≠ .r11 → r ≠ .rax → r ≠ .r10 → s₁.gpr r = s.gpr r) ∧ Kept s 0 s₁.mem ∧ Frame [kR' s] s.mem s₁.mem ∧
-      s₁.rd = s.rd ∧ s₁.wr = s.wr) → s₁.mxcsr = s.mxcsr → HB s s₁ := fun hp ⟨h11, hg, hk, hf, hrd, hwr⟩ hmx =>
-    ⟨mid_entry hp (hg _ (by decide) (by decide) (by decide)) (fun r hr => hg r (notCs hr).2.2.2.2.2.2.2.2
-      (notCs hr).1 (notCs hr).2.2.2.2.2.2.2.1) hk hf hrd hwr hmx, h11, hg _ (by decide) (by decide) (by decide)⟩
-  refine (rel_wp (rel_w (l₀ := entry) (l := entry.tail) rfl args (by simp [args])
-    (fun _ _ h => by obtain ⟨rfl, rfl⟩ := h; exact ea) (fun _ _ h => by
-      obtain ⟨rfl, rfl⟩ := h
-      exact ⟨pb.w.symm, a_in hp (i := 3) (by decide), a_in hp' (i := 3) (by decide)⟩) entry_check)
-    (fun _ _ h => h) (G₁ := HB s₀) (G₂ := HB s₀')
-    (fun s h => by subst h; exact WP.mono_mx (by decide) (entry_ok hp) fun _ h hm => toB0 hp h hm)
-    (fun s h => by subst h; exact WP.mono_mx (by decide) (entry_ok hp') fun _ h hm => toB0 hp' h hm)).mono (fun _ _ h => h)
-    fun _ _ h => h.2
 
 /-- The call of `n` bytes after `o`, in two runs. -/
 theorem encCall_rel (E : EncFn M) {o n : Nat} (hn : o + n ≤ L s₀) :
@@ -1467,62 +1058,6 @@ theorem encCall_rel (E : EncFn M) {o n : Nat} (hn : o + n ≤ L s₀) :
     pb.st, pb.al, pb.tl, pb.sp, pb.dst, pb.eL, State.withRegions_mxcsr, State.callEntry_mxcsr, pushed_mxcsr,
     M₁.mx, M₂.mx, pb.mx, and_self]
 
-/-- `head`, in two runs: the same bytes done. -/
-theorem head_rel (E : EncFn M) :
-    RelCT isa (fun s₁ s₂ => HB s₀ s₁ ∧ HB s₀' s₂) (head E.fn) fun s₁ s₂ => ∃ o, Mid s₀ o s₁ ∧ Mid s₀' o s₂ := by
-  have hL : L s₀ < 2 ^ 64 := (stackArg s₀ 0).isLt
-  have eHd := pb.eHd
-  unfold head
-  refine RelCT.seq (step [.r8, .r11] hlen_check (fun _ _ h r hr => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-      rcases hr with rfl | rfl
-      · rw [h.1.2.2, h.2.2.2, pb.tl]
-      · rw [h.1.2.1, h.2.2.1, pb.w])
-    (fun _ _ h => h) (fun _ => hl_wp hp) (fun _ => hl_wp hp')) ?_
-  refine RelCT.ite (fun _ _ h => by simp only [eval, h.1.2.2, h.2.2.2, eHd])
-    (skip_rel fun _ _ h => ⟨0, h.1.1.1.1, h.1.2.1.1⟩) ?_
-  refine RelCT.of_imp (Hd s₀ ≠ 0) (fun _ _ h => by
-    have e := h.2; simp only [eval, h.1.1.2.2] at e; simpa using e) fun hk0 => ?_
-  refine RelCT.seq (step [.rax, .r8] hover_check (fun _ _ h r hr => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-      rcases hr with rfl | rfl
-      · rw [h.1.1.2.1, h.1.2.2.1, eHd]
-      · rw [h.1.1.1.2.2, h.1.2.1.2.2, pb.tl])
-    (fun _ _ h => ⟨⟨h.1.1.1, h.1.1.2.1⟩, ⟨h.1.2.1, h.1.2.2.1⟩⟩) (fun _ => ho_wp) (fun _ => ho_wp)) ?_
-  refine RelCT.ite (fun _ _ h => by simp only [eval, h.1.2, h.2.2, eHd, pb.tl])
-    (skip_rel fun _ _ h => ⟨0, h.1.1.1.1.1, h.1.2.1.1.1⟩) ?_
-  refine RelCT.of_imp ((TL s₀).toNat + Hd s₀ < 2 ^ 64) (fun _ _ h => by
-    have e := h.2; simp only [eval, h.1.1.2] at e; simpa using e) fun htl => ?_
-  refine RelCT.seq (step [.r11, .rax] hptrs_check (fun _ _ h r hr => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-      rcases hr with rfl | rfl
-      · rw [h.1.1.1.1.2.1, h.1.2.1.1.2.1, pb.w]
-      · rw [h.1.1.1.2, h.1.2.1.2, eHd])
-    (fun _ _ h => ⟨h.1.1.1, h.1.2.1⟩) (fun _ => hp_wp hp) (fun _ => hp_wp hp')) ?_
-  refine RelCT.seq (step [.rsi, .rdi, .rcx] copy_check (fun _ _ h r hr => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-      rcases hr with rfl | rfl | rfl
-      · rw [h.1.2.1, h.2.2.1, pb.src]
-      · rw [h.1.2.2.1, h.2.2.2.1, pb.dst]
-      · rw [h.1.2.2.2.1, h.2.2.2.2.1, eHd])
-    (fun _ _ h => h) (fun _ => hc_wp hp hk0) (fun _ => hc_wp hp' (by rw [eHd]; exact hk0))) ?_
-  refine RelCT.seq ((rel_wp (rel_w (l₀ := headArgs) (l := headArgs.tail) rfl [.rsp] (by simp)
-      (fun _ _ h r hr => by simp only [List.mem_singleton] at hr; subst hr; rw [h.1.1.rsp, h.2.1.rsp, pb.sp])
-      (fun _ _ h => mid_hW hp hp' pb h.1.1 h.2.1) hargs_check)
-    (fun _ _ h => h) (fun _ => ha_wp hp) (fun _ => ha_wp hp')).mono (fun _ _ h => h) fun _ _ h => h.2) ?_
-  refine RelCT.seq ((rel_wp ((encCall_rel hp hp' pb E (o := 0) (n := Hd s₀)
-      (by have : Hd s₀ ≤ L s₀ := Nat.min_le_right _ _; omega_using [this])).mono
-      (fun _ _ h => ⟨⟨h.1.1.1, h.1.2.1, h.1.2.2.1, h.1.2.2.2.1, h.1.2.2.2.2.1, h.1.2.2.2.2.2.1,
-        h.1.2.2.2.2.2.2.1, h.1.2.2.2.2.2.2.2⟩, ⟨h.2.1.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
-        h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, by rw [h.2.2.2.2.2.2.2.2, eHd]⟩⟩) fun _ _ h => h)
-    (fun _ _ h => h) (fun _ => hcall_wp hp E) (fun _ => hcall_wp hp' E)).mono (fun _ _ h => h) fun _ _ h => h.2) ?_
-  refine ((rel_wp (rel_w (l₀ := headDone) (l := headDone.tail) rfl [.rsp] (by simp)
-      (fun _ _ h r hr => by simp only [List.mem_singleton] at hr; subst hr; rw [h.1.2.1, h.2.2.1, pb.sp])
-      (fun _ _ h => hW_of hp hp' pb h.1.2.1 h.1.2.2.1 h.1.2.2.2.1 h.1.2.2.2.2.1 h.2.2.1 h.2.2.2.1 h.2.2.2.2.1
-        h.2.2.2.2.2.1) hdone_check)
-    (fun _ _ h => h) (fun _ => hd_wp hp htl) (fun _ => hd_wp hp' (by rw [pb.tl, eHd]; exact htl))).mono
-    (fun _ _ h => h) fun _ _ h => ⟨Hd s₀, h.2.1, eHd ▸ h.2.2⟩)
-
 /-- The call of the whole blocks, in two runs. -/
 theorem blkCall_rel (T : BlkToFn M) {o q : Nat} (hq : o + 16 * q ≤ L s₀) :
     RelCT isa (fun s₁ s₂ => C5 s₀ o q s₁ ∧ C5 s₀' o q s₂)
@@ -1546,124 +1081,6 @@ theorem blkCall_rel (T : BlkToFn M) {o q : Nat} (hq : o + 16 * q ≤ L s₀) :
     g _ _ (by decide : Reg.r9 ≠ .rsp), di₁, di₂, si₁, si₂, dx₁, dx₂, cx₁, cx₂, r8₁, r8₂, r9₁, r9₂,
     State.withRegions_gpr, State.callEntry_rsp, pushed_rsp, sp₁, sp₂, pb.k, pb.rsi, pb.st, pb.src, pb.sp, pb.dst, pb.w, and_self]
 
-/-- `blocks`, in two runs with the same bytes done: the same bytes done. -/
-theorem blocks_rel (T : BlkToFn M) {o : Nat} :
-    RelCT isa (fun s₁ s₂ => Mid s₀ o s₁ ∧ Mid s₀' o s₂) (blocks T.fn) fun s₁ s₂ =>
-      ∃ o', Mid s₀ o' s₁ ∧ Mid s₀' o' s₂ := by
-  have hL : L s₀ < 2 ^ 64 := (stackArg s₀ 0).isLt
-  have none : ∀ {P : State → State → Prop}, (∀ s₁ s₂, P s₁ s₂ → B0 s₀ o s₁ ∧ B0 s₀' o s₂) →
-      RelCT isa P (.block []) fun s₁ s₂ => ∃ o', Mid s₀ o' s₁ ∧ Mid s₀' o' s₂ :=
-    fun h => skip_rel fun _ _ hP => ⟨o, (h _ _ hP).1.1, (h _ _ hP).2.1⟩
-  have esel : Sel s₀' o = Sel s₀ o := by simp only [Sel, pb.tl, pb.al]
-  unfold blocks
-  refine RelCT.seq ((rel_wp (rel_w (l₀ := blocksLoad) (l := blocksLoad.tail) rfl [.rsp] (by simp)
-      (fun _ _ h r hr => by simp only [List.mem_singleton] at hr; subst hr; rw [h.1.rsp, h.2.rsp, pb.sp])
-      (fun _ _ h => mid_hW hp hp' pb h.1 h.2) bload_check)
-    (fun _ _ h => h) (fun _ => b0_wp hp) (fun _ => b0_wp hp')).mono (fun _ _ h => h) fun _ _ h => h.2) ?_
-  refine RelCT.seq (step [.r8] hd1_check (fun _ _ h r hr => by
-      simp only [List.mem_singleton] at hr; subst hr; rw [h.1.1.2.2, h.2.1.2.2, pb.tl])
-    (fun _ _ h => h) (fun _ => b1_wp) (fun _ => b1_wp)) ?_
-  -- `Sel` into `rax`.
-  refine RelCT.seq (R := fun s₁ s₂ => B1 s₀ o s₁ ∧ B1 s₀' o s₂)
-    (RelCT.ite (fun _ _ h => by simp only [eval, h.1.2.2, h.2.2.2, pb.tl]) ?_ ?_) ?_
-  · refine RelCT.of_imp (TL s₀ + BitVec.ofNat 64 o = 0) (fun _ _ h => by
-      have e := h.2; simp only [eval, h.1.1.2.2] at e; simpa using e) fun hz => ?_
-    exact step [.rcx] mvc_check (fun _ _ h r hr => by
-        simp only [List.mem_singleton] at hr; subst hr; rw [h.1.1.1.2, h.1.2.1.2, pb.al])
-      (fun _ _ h => ⟨h.1.1.1, h.1.2.1⟩) (fun _ h => bsel_wp h hz) (fun _ h => bsel_wp h (by rw [pb.tl]; exact hz))
-  · refine RelCT.of_imp (TL s₀ + BitVec.ofNat 64 o ≠ 0) (fun _ _ h => by
-      have e := h.2; simp only [eval, h.1.1.2.2] at e; simpa using e) fun hz => ?_
-    exact skip_rel fun _ _ h => ⟨bsel_of ⟨h.1.1.1, h.1.1.2.1⟩ hz, bsel_of ⟨h.1.2.1, h.1.2.2.1⟩ (by rw [pb.tl]; exact hz)⟩
-  refine RelCT.seq (step [.rax] and_check (fun _ _ h r hr => by
-      simp only [List.mem_singleton] at hr; subst hr; rw [h.1.2, h.2.2, esel])
-    (fun _ _ h => h) (fun _ => b2_wp) (fun _ => b2_wp)) ?_
-  refine RelCT.ite (fun _ _ h => by simp only [eval, h.1.2, h.2.2, esel]) (none fun _ _ h => ⟨h.1.1.1, h.1.2.1⟩) ?_
-  refine RelCT.of_imp ((Sel s₀ o).toNat % 16 = 0) (fun _ _ h => by
-    have e := h.2; simp only [eval, h.1.1.2, Option.map_some, Option.some.injEq, Bool.not_eq_false',
-      beq_iff_eq] at e
-    have := congrArg BitVec.toNat e
-    rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega_using [])] at this) fun hsel => ?_
-  obtain ⟨ht16, ht0⟩ := sel_mod hsel
-  refine RelCT.seq (step [.r11] bcount_check (fun _ _ h r hr => by
-      simp only [List.mem_singleton] at hr; subst hr; rw [h.1.1.1.2.1, h.1.2.1.2.1, pb.w])
-    (fun _ _ h => ⟨h.1.1.1, h.1.2.1⟩) (fun _ => b3_wp hp) (fun _ => b3_wp hp')) ?_
-  refine RelCT.ite (fun _ _ h => by simp only [eval, h.1.2.2, h.2.2.2, pb.eL])
-    (none fun _ _ h => ⟨h.1.1.1, h.1.2.1⟩) ?_
-  refine RelCT.of_imp ((L s₀ - o) / 16 ≠ 0) (fun _ _ h => by
-    have e := h.2; simp only [eval, h.1.1.2.2] at e; simpa using e) fun hq0 => ?_
-  refine RelCT.seq (step [.rax, .r8] len_check (fun _ _ h r hr => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-      rcases hr with rfl | rfl
-      · rw [h.1.1.2.1, h.1.2.2.1, pb.eL]
-      · rw [h.1.1.1.2.2, h.1.2.1.2.2, pb.tl])
-    (fun _ _ h => ⟨⟨h.1.1.1, h.1.1.2.1⟩, ⟨h.1.2.1, h.1.2.2.1⟩⟩) (fun _ => b4_wp) (fun _ => b4_wp)) ?_
-  refine RelCT.ite (fun _ _ h => by simp only [eval, h.1.2.2.2, h.2.2.2.2, pb.tl, pb.eL])
-    (none fun _ _ h => ⟨h.1.1.1, h.1.2.1⟩) ?_
-  refine RelCT.of_imp ((TL s₀).toNat + (o + 16 * ((L s₀ - o) / 16)) < 2 ^ 64) (fun _ _ h => by
-    have e := h.2; simp only [eval, h.1.1.2.2.2] at e; simp at e; omega_using [e]) fun htl => ?_
-  refine RelCT.of_imp (o ≤ L s₀ ∧ (TL s₀).toNat + o < 2 ^ 64) (fun _ _ h => ⟨h.1.1.1.1.o_le, h.1.1.1.1.tl⟩)
-    fun ⟨ho, hto⟩ => ?_
-  rw [tl_add hto] at ht16
-  refine RelCT.seq (step [.r11, .rax] bargs_check (fun _ _ h r hr => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-      rcases hr with rfl | rfl
-      · rw [h.1.1.1.2.1, h.1.2.1.2.1, pb.w]
-      · rw [h.1.1.2.2.1, h.1.2.2.2.1, pb.eL])
-    (fun _ _ h => ⟨⟨h.1.1.1, h.1.1.2.1, h.1.1.2.2.1⟩, ⟨h.1.2.1, by rw [h.1.2.2.1, pb.eL],
-      by rw [h.1.2.2.2.1, pb.eL]⟩⟩)
-    (fun _ => b5_wp hp (q := (L s₀ - o) / 16)) (fun _ => b5_wp hp' (q := (L s₀ - o) / 16))) ?_
-  have hq : o + 16 * ((L s₀ - o) / 16) ≤ L s₀ := by omega_using [hq0]
-  refine (rel_wp (blkCall_rel hp hp' pb T hq) (fun _ _ h => h)
-    (fun _ => b6_wp hp T hq0 hq htl ht0 ht16) (fun _ => b6_wp hp' T hq0
-      (by rw [pb.eL]; exact hq) (by rw [pb.tl]; exact htl) (by rw [pb.tl, pb.al]; exact ht0)
-      (by rw [pb.tl]; exact ht16))).mono
-    (fun _ _ h => h) fun _ _ h => ⟨o + 16 * ((L s₀ - o) / 16), h.2.1, h.2.2⟩
-
-/-- `rest`, in two runs with the same bytes done. -/
-theorem rest_rel (E : EncFn M) {o : Nat} :
-    RelCT isa (fun s₁ s₂ => Mid s₀ o s₁ ∧ Mid s₀' o s₂) (rest E.fn) fun _ _ => True := by
-  unfold rest
-  refine RelCT.seq ((rel_wp (rel_w (l₀ := [.mov .r11 (.mem (at_ .rsp 32)), .mov .rcx (.mem (at_ .r11 wLen)),
-      .mov .rax (.mem (at_ .r11 wDone)), .alu .sub .rcx (.reg .rax), .alu .test .rcx (.reg .rcx)]) rfl [.rsp]
-      (by simp) (fun _ _ h r hr => by
-        simp only [List.mem_singleton] at hr; subst hr; rw [h.1.rsp, h.2.rsp, pb.sp])
-      (fun _ _ h => mid_hW hp hp' pb h.1 h.2) rhead_check)
-    (fun _ _ h => h) (fun _ => r1_wp hp) (fun _ => r1_wp hp')).mono (fun _ _ h => h) fun _ _ h => h.2) ?_
-  refine RelCT.ite (fun _ _ h => by simp only [eval, h.1.2.2.2.2, h.2.2.2.2.2, pb.eL])
-    (skip_rel fun _ _ _ => trivial) ?_
-  refine RelCT.of_imp (o < L s₀) (fun _ _ h => by
-    have e := h.2; simp only [eval, h.1.1.2.2.2.2] at e
-    have := h.1.1.1.o_le; simp at e; omega_using [e]) fun ho => ?_
-  refine RelCT.seq (step [.r11, .rax] ptrs_check (fun _ _ h r hr => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-      rcases hr with rfl | rfl
-      · rw [h.1.1.2.1, h.1.2.2.1, pb.w]
-      · rw [h.1.1.2.2.2.1, h.1.2.2.2.2.1])
-    (fun _ _ h => ⟨⟨h.1.1.1, h.1.1.2.1, h.1.1.2.2.1, h.1.1.2.2.2.1⟩, ⟨h.1.2.1, h.1.2.2.1, h.1.2.2.2.1,
-      h.1.2.2.2.2.1⟩⟩) (fun _ => r2_wp hp) (fun _ => r2_wp hp')) ?_
-  refine RelCT.seq (step [.rsi, .rdi, .rcx] copy_check (fun _ _ h r hr => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-      rcases hr with rfl | rfl | rfl
-      · rw [h.1.2.1, h.2.2.1, pb.src]
-      · rw [h.1.2.2.1, h.2.2.2.1, pb.dst]
-      · rw [h.1.2.2.2, h.2.2.2.2, pb.eL])
-    (fun _ _ h => h) (fun _ => r3_wp hp ho) (fun _ => r3_wp hp' (by rw [pb.eL]; exact ho))) ?_
-  refine RelCT.seq ((rel_wp (rel_w (l₀ := restArgs) (l := restArgs.tail) rfl [.rsp] (by simp)
-      (fun _ _ h r hr => by simp only [List.mem_singleton] at hr; subst hr; rw [h.1.rsp, h.2.rsp, pb.sp])
-      (fun _ _ h => mid_hW hp hp' pb h.1 h.2) rargs_check)
-    (fun _ _ h => h) (fun _ => r4_wp hp) (fun _ => r4_wp hp')).mono (fun _ _ h => h) fun _ _ h => h.2) ?_
-  exact (encCall_rel hp hp' pb E (o := o) (n := L s₀ - o) (by omega_using [ho])).mono
-    (fun _ _ h => ⟨h.1, by rw [← pb.eL]; exact h.2⟩) fun _ _ h => h
-
 end
-
-theorem encrypt_ct {M : CtxMode} (T : BlkToFn M) (E : EncFn M) :
-    ConstantTime isa (Proof.AesGcm.streamEncryptToX86_64M M).pre Proof.AesGcm.streamToPub (encrypt T.fn E.fn) := by
-  refine ct_of_rel (k := Proof.AesGcm.streamEncryptToX86_64M M) fun s₀ s₀' h h' hq => ?_
-  have hp := SP'.ofM h
-  have hp' := SP'.ofM h'
-  have pb := Pub.of hq
-  exact RelCT.seq (entry_rel hp hp' pb) (RelCT.seq (head_rel hp hp' pb E)
-    (RelCT.seq (RelCT.exists_ fun _ => blocks_rel hp hp' pb T) (RelCT.exists_ fun _ => rest_rel hp hp' pb E)))
 
 end VG.Proof.AesGcm.X86_64.StreamTo

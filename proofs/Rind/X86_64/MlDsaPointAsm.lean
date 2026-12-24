@@ -14,7 +14,7 @@ def qOff (n : Nat) := if n = 1 then 32 else 0
 theorem init_run {s : S} {n : Nat} (h : Pre n s) :
     ∃ t u, Exec I (init (invOff n) (qOff n)) s t u ∧ Cursor s n 0 u ∧ u.vg.gpr .rax = 0 := by
   have access (o : Nat) (ho : o = 0 ∨ o = 32) : Readable s .rcx o := by
-    refine ⟨aligned h.alignQ (by omega), ⟨table s, ?_, contains _ (by omega)⟩⟩
+    refine ⟨aligned h.alignQ (by omega), ⟨table s n, ?_, contains _ (by split <;> omega)⟩⟩
     simp [h.rd]
   have data (o : Nat) (v : BitVec 32) (ho : o = 0 ∨ o = 32)
       (hv : ∀ k < 8, (qwords n)[o/4+k]? = some v) (i : Nat) (hi : i < 2) :
@@ -150,23 +150,23 @@ theorem trace {n : Nat} {prog : Prog I}
 /-- An entry with coincident zero inputs and the table in the first 64 bytes. -/
 def initial (n : Nat) : S where
   vg := {
-    gpr := fun r => if r = .rdi then 1024 else if r = .rcx then 0 else 2048
+    gpr := fun r => if r = .rdi then 4096 else if r = .rcx then 0 else 8192
     cf := none, zf := none, of := none, sf := none
     mem := fun a => if a.toNat < 64 then
       ((qwords n)[a.toNat / 4]!).extractLsb' (8 * (a.toNat % 4)) 8 else 0
-    rd := [⟨2048, 1024*n⟩, ⟨2048, 1024*n⟩, ⟨0, 64⟩]
-    wr := [⟨1024, 1024⟩] }
+    rd := [⟨8192, 1024*n⟩, ⟨8192, 1024*n⟩, ⟨0, if n = 1 then 64 else 2496⟩]
+    wr := [⟨4096, 1024⟩] }
   lo := 0
 
 theorem witness (n : Nat) (hn : n ≤ 7) : ∃ s, Pre n s := by
   have sep : (src (initial n) .rsi n).Disjoint (out (initial n)) := by
     intro x hx hy
-    change (x - 2048).toNat + 1 ≤ 1024*n at hx
-    change (x - 1024).toNat + 1 ≤ 1024 at hy
+    change (x - 8192).toNat + 1 ≤ 1024*n at hx
+    change (x - 4096).toNat + 1 ≤ 1024 at hy
     bv_omega
   have zero (k : Nat) (hk : k < 256*n) : input (initial n) .rsi k = 0 := by
-    change ((initial n).vg.mem.read (2048 + BitVec.ofNat 64 (4*k)) 4).toInt = 0
-    have e : (initial n).vg.mem.read (2048 + BitVec.ofNat 64 (4*k)) 4 = 0 := by
+    change ((initial n).vg.mem.read (8192 + BitVec.ofNat 64 (4*k)) 4).toInt = 0
+    have e : (initial n).vg.mem.read (8192 + BitVec.ofNat 64 (4*k)) 4 = 0 := by
       apply Mem.read_eq_of_bytes
       intro i hi
       simp only [initial]
@@ -174,12 +174,13 @@ theorem witness (n : Nat) (hn : n ≤ 7) : ∃ s, Pre n s := by
       · bv_omega
       · interval_cases i <;> rfl
     rw [e]; rfl
-  refine ⟨initial n, rfl, rfl, sep, sep, ?_, by change 1024 % 32 = 0; decide,
-    by change 2048 % 32 = 0; decide, by change 2048 % 32 = 0; decide,
+  refine ⟨initial n, rfl, rfl, sep, sep, ?_, by change 4096 % 32 = 0; decide,
+    by change 8192 % 32 = 0; decide, by change 8192 % 32 = 0; decide,
     by change 0 % 32 = 0; decide, ?_, ?_, ?_⟩
   · intro x hx hy
-    change (x - 0).toNat + 1 ≤ 64 at hx
-    change (x - 1024).toNat + 1 ≤ 1024 at hy
+    change (x - 0).toNat + 1 ≤ if n = 1 then 64 else 2496 at hx
+    have : (if n = 1 then 64 else 2496) ≤ 2496 := by split <;> decide
+    change (x - 4096).toNat + 1 ≤ 1024 at hy
     bv_omega
   · change words (fun a => if a.toNat < 64 then
       ((qwords n)[a.toNat / 4]!).extractLsb' (8 * (a.toNat % 4)) 8 else 0) 0 = qwords n

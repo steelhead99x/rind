@@ -1,17 +1,22 @@
 name: kani
 
-# Kani is uncached and takes about half an hour. Keep the full check in its
-# own daily workflow, while Check compiles its harnesses on pull requests.
+# Kani is uncached and takes about half an hour. Keep the full check a daily
+# suite of its own, called by nightly.yml, while Check compiles its harnesses
+# on pull requests.
 on:
-  schedule:
-    - cron: "23 11 * * *"
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to test; empty tests the run's own.
+        type: string
+        default: ""
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: kani-${{ github.ref }}
+  group: kani-${{ github.workflow }}-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -21,6 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - uses: ./.github/actions/nix

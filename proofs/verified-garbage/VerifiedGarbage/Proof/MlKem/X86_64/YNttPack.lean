@@ -1,7 +1,7 @@
 module
 
 public import VerifiedGarbage.Proof.MlKem.Mem
-public import VerifiedGarbage.Proof.MlKem.X86_64.YNttLay
+public import VerifiedGarbage.Proof.MlKem.X86_64.YNtt
 import VerifiedGarbage.Proof.MlKem.X86_64.MulAvx2
 import VerifiedGarbage.Proof.MlKem.X86_64.VMxcsr
 import VerifiedGarbage.Proof.MlKem.X86_64.VPack

@@ -1,6 +1,5 @@
 module
 
-public import VerifiedGarbage.Spec.MlKem.Contract1024
 public import VerifiedGarbage.Spec.MlKem.EncapsH
 public import VerifiedGarbage.Spec.Zeroize
 public import VerifiedGarbage.Proof.Framework.PublicOut
@@ -247,19 +246,6 @@ def decapsBodyContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract M :=
     (leak := some fun dk _ct _key _scratch m =>
       leakRho (Spec.MlKem.dkRho Spec.MlKem.mlKem768 (bytesAt m dk 2400)))
 
-/-- The contract of `vg_mlkem1024_keygen_body`: `Spec.MlKem1024.keyGenContract`'s
-precondition and leak, and its postcondition without a clause on `scratch`. -/
-def keyGen1024BodyContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract M :=
-  Spec.MlKem1024.keyGenSig.contract A
-    (post := fun seed ek dk _scratch m m' r =>
-      Outcome (fun iters => Spec.MlKem.keyGenInternal Spec.MlKem.mlKem1024 iters (bytesAt m seed 32)
-          (bytesAt m (seed + 32) 32)) r
-        (bytesAt m' ek 1568, bytesAt m' dk 3168))
-    (writeArgs := true)
-    (stack := stack)
-    (leak := some fun seed _ek _dk _scratch m =>
-      leakRho (Spec.MlKem.keyGenRho Spec.MlKem.mlKem1024 (bytesAt m seed 32)))
-
 /-- The contract of `vg_mlkem1024_encaps_h_body`: `Spec.MlKem1024.encapsHContract`'s
 precondition and leak, and its postcondition without a clause on `scratch`. -/
 def encapsH1024BodyContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract M :=
@@ -273,33 +259,6 @@ def encapsH1024BodyContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract 
     (stack := stack)
     (leak := some fun ek _h _msg _key _ct _scratch m =>
       leakRho (Spec.MlKem.ekRho Spec.MlKem.mlKem1024 (bytesAt m ek 1568)))
-
-/-- The contract of `vg_mlkem1024_encaps_body`: `Spec.MlKem1024.encapsContract`'s
-precondition and leak, and its postcondition without a clause on `scratch`. -/
-def encaps1024BodyContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract M :=
-  Spec.MlKem1024.encapsSig.contract A
-    (post := fun ek msg key ct _scratch m m' r =>
-      Outcome (fun iters => Spec.MlKem.encapsInternal Spec.MlKem.mlKem1024 iters (bytesAt m ek 1568)
-          (bytesAt m msg 32)) r
-        (bytesAt m' key 32, bytesAt m' ct 1568))
-    (writeArgs := true)
-    (stack := stack)
-    (leak := some fun ek _msg _key _ct _scratch m =>
-      leakRho (Spec.MlKem.ekRho Spec.MlKem.mlKem1024 (bytesAt m ek 1568)))
-
-/-- The contract of `vg_mlkem1024_decaps_body`: `Spec.MlKem1024.decapsContract`'s
-precondition and leak, and its postcondition without a clause on `scratch`. -/
-def decaps1024BodyContract {M : ISA} (A : Abi M) (stack : Nat := 0) : Contract M :=
-  Spec.MlKem1024.decapsSig.contract A
-    (post := fun dk ct key _scratch m m' r =>
-      Outcome (fun iters => Spec.MlKem.decapsInternal Spec.MlKem.mlKem1024 iters (bytesAt m dk 3168)
-          (bytesAt m ct 1568)) r (bytesAt m' key 32))
-    (writeArgs := true)
-    (stack := stack)
-    (leak := some fun dk _ct _key _scratch m =>
-      leakRho (Spec.MlKem.dkRho Spec.MlKem.mlKem1024 (bytesAt m dk 3168)))
-
-/-! ## ML-KEM-768 -/
 
 /-- `Spec.MlKem.keyGenContract`'s postcondition without its clause on
 `scratch`. -/
@@ -451,43 +410,6 @@ theorem decaps_public {T : Target} {c : Prog T.isa} {A : Abi T.isa} {stack w rb 
 
 /-! ## ML-KEM-1024 -/
 
-/-- `Spec.MlKem1024.keyGenContract`'s postcondition without its clause on
-`scratch`. -/
-def keyGen1024Post (pb : Nat) : Spec.MlKem1024.keyGenSig.Post pb := fun seed ek dk _scratch m m' r =>
-  Outcome (fun iters => Spec.MlKem.keyGenInternal Spec.MlKem.mlKem1024 iters (bytesAt m seed 32)
-      (bytesAt m (seed + 32) 32)) r
-    (bytesAt m' ek 1568, bytesAt m' dk 3168)
-
-/-- `keyGen1024Post`, and the first `w` bytes of `scratch` zero on return, the others unchanged. -/
-def keyGen1024Contract {M : ISA} (A : Abi M) (stack : Nat := 0) (w : Nat := 49152) : Contract M :=
-  Spec.MlKem1024.keyGenSig.contract A
-    (post := wipe4 w 49152 (keyGen1024Post A.ptrBits)) (writeArgs := true) (stack := stack)
-    (leak := some fun seed _ek _dk _scratch m =>
-      leakRho (Spec.MlKem.keyGenRho Spec.MlKem.mlKem1024 (bytesAt m seed 32)))
-
-/-- `Spec.MlKem1024.keyGenApi` with that contract: the forms that clean up a function's code
-take an `Api`. -/
-def keyGen1024Api (w : Nat := 49152) : Api :=
-  { Spec.MlKem1024.keyGenApi with contracts := some fun A stack => keyGen1024Contract A stack w }
-
-/-- `keyGen1024Contract` implies `Spec.MlKem1024.keyGenContract`. -/
-theorem keyGen1024_spec {T : Target} {c : Prog T.isa} {A : Abi T.isa} {stack w rb : Nat}
-    (h : VerifiedScrubbed T c (keyGen1024Contract A stack w) rb)
-    (hR : (T.noResidue.elim False fun R => R c (keyGen1024Contract A stack w) rb) →
-      T.noResidue.elim False fun R => R c (Spec.MlKem1024.keyGenContract A stack) rb) :
-    VerifiedScrubbed T c (Spec.MlKem1024.keyGenContract A stack) rb :=
-  h.post_mono hR fun _ _ _ _ _ _ _ h => ⟨h.1, h.2.scrubbed⟩
-
-/-- What is left in `scratch` is public. -/
-theorem keyGen1024_public {T : Target} {c : Prog T.isa} {A : Abi T.isa} {stack w rb : Nat}
-    (h : VerifiedScrubbed T c (keyGen1024Contract A stack w) rb) :
-    Spec.MlKem1024.keyGenOut.Of A c (Spec.MlKem1024.keyGenContract A stack) := by
-  unfold Spec.MlKem1024.keyGenOut
-  refine publicOut_of_wiped w 49152 (fun vs => vs.getD 3 0) h.verified ?_ ?_ ?_
-  · dsimp only; exact given4 49152
-  · dsimp only; exact out4 49152
-  · exact fun vs m m' r h => ((congrFun (congrFun (congrFun (apply4 _ vs) m) m') r).mp h).2
-
 /-- `Spec.MlKem1024.encapsHContract`'s postcondition without its clause on
 `scratch`. -/
 def encapsH1024Post (pb : Nat) : Spec.MlKem1024.encapsHSig.Post pb := fun ek _h msg key ct _scratch m m' r =>
@@ -526,84 +448,6 @@ theorem encapsH1024_public {T : Target} {c : Prog T.isa} {A : Abi T.isa} {stack 
   · dsimp only; exact out6 49152
   · exact fun vs m m' r h => ((congrFun (congrFun (congrFun (apply6 _ vs) m) m') r).mp h).2
 
-/-- `Spec.MlKem1024.encapsContract`'s postcondition without its clause on
-`scratch`. -/
-def encaps1024Post (pb : Nat) : Spec.MlKem1024.encapsSig.Post pb := fun ek msg key ct _scratch m m' r =>
-  Outcome (fun iters => Spec.MlKem.encapsInternal Spec.MlKem.mlKem1024 iters (bytesAt m ek 1568)
-      (bytesAt m msg 32)) r
-    (bytesAt m' key 32, bytesAt m' ct 1568)
-
-/-- `encaps1024Post`, and the first `w` bytes of `scratch` zero on return, the others unchanged. -/
-def encaps1024Contract {M : ISA} (A : Abi M) (stack : Nat := 0) (w : Nat := 49152) : Contract M :=
-  Spec.MlKem1024.encapsSig.contract A
-    (post := wipe5 w 49152 (encaps1024Post A.ptrBits)) (writeArgs := true) (stack := stack)
-    (leak := some fun ek _msg _key _ct _scratch m =>
-      leakRho (Spec.MlKem.ekRho Spec.MlKem.mlKem1024 (bytesAt m ek 1568)))
-
-/-- `Spec.MlKem1024.encapsApi` with that contract: the forms that clean up a function's code
-take an `Api`. -/
-def encaps1024Api (w : Nat := 49152) : Api :=
-  { Spec.MlKem1024.encapsApi with contracts := some fun A stack => encaps1024Contract A stack w }
-
-/-- `encaps1024Contract` implies `Spec.MlKem1024.encapsContract`. -/
-theorem encaps1024_spec {T : Target} {c : Prog T.isa} {A : Abi T.isa} {stack w rb : Nat}
-    (h : VerifiedScrubbed T c (encaps1024Contract A stack w) rb)
-    (hR : (T.noResidue.elim False fun R => R c (encaps1024Contract A stack w) rb) →
-      T.noResidue.elim False fun R => R c (Spec.MlKem1024.encapsContract A stack) rb) :
-    VerifiedScrubbed T c (Spec.MlKem1024.encapsContract A stack) rb :=
-  h.post_mono hR fun _ _ _ _ _ _ _ _ h => ⟨h.1, h.2.scrubbed⟩
-
-/-- What is left in `scratch` is public. -/
-theorem encaps1024_public {T : Target} {c : Prog T.isa} {A : Abi T.isa} {stack w rb : Nat}
-    (h : VerifiedScrubbed T c (encaps1024Contract A stack w) rb) :
-    Spec.MlKem1024.encapsOut.Of A c (Spec.MlKem1024.encapsContract A stack) := by
-  unfold Spec.MlKem1024.encapsOut
-  refine publicOut_of_wiped w 49152 (fun vs => vs.getD 4 0) h.verified ?_ ?_ ?_
-  · dsimp only; exact given5 49152
-  · dsimp only; exact out5 49152
-  · exact fun vs m m' r h => ((congrFun (congrFun (congrFun (apply5 _ vs) m) m') r).mp h).2
-
-/-- `Spec.MlKem1024.decapsContract`'s postcondition without its clause on
-`scratch`. -/
-def decaps1024Post (pb : Nat) : Spec.MlKem1024.decapsSig.Post pb := fun dk ct key _scratch m m' r =>
-  Outcome (fun iters => Spec.MlKem.decapsInternal Spec.MlKem.mlKem1024 iters (bytesAt m dk 3168)
-      (bytesAt m ct 1568)) r (bytesAt m' key 32)
-
-/-- `decaps1024Post`, and the first `w` bytes of `scratch` zero on return, the others unchanged. -/
-def decaps1024Contract {M : ISA} (A : Abi M) (stack : Nat := 0) (w : Nat := 49152) : Contract M :=
-  Spec.MlKem1024.decapsSig.contract A
-    (post := wipe4 w 49152 (decaps1024Post A.ptrBits)) (writeArgs := true) (stack := stack)
-    (leak := some fun dk _ct _key _scratch m =>
-      leakRho (Spec.MlKem.dkRho Spec.MlKem.mlKem1024 (bytesAt m dk 3168)))
-
-/-- `Spec.MlKem1024.decapsApi` with that contract: the forms that clean up a function's code
-take an `Api`. -/
-def decaps1024Api (w : Nat := 49152) : Api :=
-  { Spec.MlKem1024.decapsApi with contracts := some fun A stack => decaps1024Contract A stack w }
-
-/-- `decaps1024Contract` implies `Spec.MlKem1024.decapsContract`. -/
-theorem decaps1024_spec {T : Target} {c : Prog T.isa} {A : Abi T.isa} {stack w rb : Nat}
-    (h : VerifiedScrubbed T c (decaps1024Contract A stack w) rb)
-    (hR : (T.noResidue.elim False fun R => R c (decaps1024Contract A stack w) rb) →
-      T.noResidue.elim False fun R => R c (Spec.MlKem1024.decapsContract A stack) rb) :
-    VerifiedScrubbed T c (Spec.MlKem1024.decapsContract A stack) rb :=
-  h.post_mono hR fun _ _ _ _ _ _ _ h => ⟨h.1, h.2.scrubbed⟩
-
-/-- What is left in `scratch` is public. -/
-theorem decaps1024_public {T : Target} {c : Prog T.isa} {A : Abi T.isa} {stack w rb : Nat}
-    (h : VerifiedScrubbed T c (decaps1024Contract A stack w) rb) :
-    Spec.MlKem1024.decapsOut.Of A c (Spec.MlKem1024.decapsContract A stack) := by
-  unfold Spec.MlKem1024.decapsOut
-  refine publicOut_of_wiped w 49152 (fun vs => vs.getD 3 0) h.verified ?_ ?_ ?_
-  · dsimp only; exact given4 49152
-  · dsimp only; exact out4 49152
-  · exact fun vs m m' r h => ((congrFun (congrFun (congrFun (apply4 _ vs) m) m') r).mp h).2
-
-/-! ## From the bytes `callWipe` zeroes
-
-Each in the form `Verified.callWipe'` takes (`hwiped`), with all of
-`scratch` zeroed. -/
-
 theorem keyGen_wiped (pb : Nat) : ∀ vs m m' x, vs.length = (Spec.MlKem.keyGenSig.words pb).length →
     Curry.apply (Spec.MlKem.keyGenSig.words pb) (keyGenPost pb) vs m m' x →
     Spec.Zeroize.bytesAt m' (vs.getD 3 0) 32768 = Spec.Zeroize.zeros 32768 →
@@ -628,28 +472,10 @@ theorem decaps_wiped (pb : Nat) : ∀ vs m m' x, vs.length = (Spec.MlKem.decapsS
       Curry.apply (Spec.MlKem.decapsSig.words pb) (wipe4 32768 32768 (decapsPost pb)) vs m m' x :=
   wiped4 32768 (decapsPost pb)
 
-theorem keyGen1024_wiped (pb : Nat) : ∀ vs m m' x, vs.length = (Spec.MlKem1024.keyGenSig.words pb).length →
-    Curry.apply (Spec.MlKem1024.keyGenSig.words pb) (keyGen1024Post pb) vs m m' x →
-    Spec.Zeroize.bytesAt m' (vs.getD 3 0) 49152 = Spec.Zeroize.zeros 49152 →
-      Curry.apply (Spec.MlKem1024.keyGenSig.words pb) (wipe4 49152 49152 (keyGen1024Post pb)) vs m m' x :=
-  wiped4 49152 (keyGen1024Post pb)
-
 theorem encapsH1024_wiped (pb : Nat) : ∀ vs m m' x, vs.length = (Spec.MlKem1024.encapsHSig.words pb).length →
     Curry.apply (Spec.MlKem1024.encapsHSig.words pb) (encapsH1024Post pb) vs m m' x →
     Spec.Zeroize.bytesAt m' (vs.getD 5 0) 49152 = Spec.Zeroize.zeros 49152 →
       Curry.apply (Spec.MlKem1024.encapsHSig.words pb) (wipe6 49152 49152 (encapsH1024Post pb)) vs m m' x :=
   wiped6 49152 (encapsH1024Post pb)
-
-theorem encaps1024_wiped (pb : Nat) : ∀ vs m m' x, vs.length = (Spec.MlKem1024.encapsSig.words pb).length →
-    Curry.apply (Spec.MlKem1024.encapsSig.words pb) (encaps1024Post pb) vs m m' x →
-    Spec.Zeroize.bytesAt m' (vs.getD 4 0) 49152 = Spec.Zeroize.zeros 49152 →
-      Curry.apply (Spec.MlKem1024.encapsSig.words pb) (wipe5 49152 49152 (encaps1024Post pb)) vs m m' x :=
-  wiped5 49152 (encaps1024Post pb)
-
-theorem decaps1024_wiped (pb : Nat) : ∀ vs m m' x, vs.length = (Spec.MlKem1024.decapsSig.words pb).length →
-    Curry.apply (Spec.MlKem1024.decapsSig.words pb) (decaps1024Post pb) vs m m' x →
-    Spec.Zeroize.bytesAt m' (vs.getD 3 0) 49152 = Spec.Zeroize.zeros 49152 →
-      Curry.apply (Spec.MlKem1024.decapsSig.words pb) (wipe4 49152 49152 (decaps1024Post pb)) vs m m' x :=
-  wiped4 49152 (decaps1024Post pb)
 
 end VG.Proof.MlKem.Scrubbed

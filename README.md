@@ -24,7 +24,7 @@ Rind proves its cryptography in [Lean][lean], from the Rust API down to the asse
 
 [Aeneas][aeneas] translates the Rust API into Lean, and a model of each CPU instruction says what the assembly does. Rind checks its models against audited semantics, [Arm’s own specification][sail] for AArch64 and [Kraken][kraken] for x86-64, but not every instruction is covered yet. Some assembly arrives already proven, such as [s2n-bignum][s2n]’s.
 
-Like recent LLM-discovered math proofs, LLM slop marked ✓ is as trustworthy as the audited, human-written [foundations][trust] it rests on. Where no such foundation exists, such as an instruction no audited model covers, Rind writes its own model, tests it against real CPUs and emulators, and marks the proof unaudited (?).
+Like recent LLM-discovered math proofs, LLM slop marked ✓ is as trustworthy as the audited [foundations][trust] it rests on, which are publicly maintained with named human reviewers. Where no such foundation exists, such as an instruction no audited model covers, Rind writes its own model, tests it against real CPUs and emulators, and marks the proof unaudited (?).
 
 - **[Correctness][theorem]** For every valid input, the result matches the specification.
 - **[Constant time][ct-proof]** In assembly with a constant-time proof, branches and memory addresses never depend on secret data. Compiled Rust is mostly tested instead. Argon2id is the exception: its standard requires secret-dependent addresses.
@@ -86,8 +86,8 @@ These niche optimizations are only feasible with LLMs to write them and proofs t
 | Authenticated encryption | AES-128/192/256-GCM, ChaCha20-Poly1305, XChaCha20-Poly1305 |
 | Ciphers and key wrapping | AES block, AES-CTR, AES-CBC, AES-KW, AES-KWP, ChaCha20, QUIC header protection |
 | Public-key encryption | HPKE, RSA-OAEP |
-| Key agreement | X25519, X448, ECDH on P-256, P-384 and P-521 |
-| Signatures | Ed25519, Ed448, ECDSA on P-256, P-384 and P-521, RSA-PSS, RSA PKCS#1 v1.5 |
+| Key agreement | X25519, ECDH on P-256, P-384 and P-521 |
+| Signatures | Ed25519, ECDSA on P-256, P-384 and P-521, RSA-PSS, RSA PKCS#1 v1.5 |
 | Post-quantum signatures | ML-DSA-44/65/87, SLH-DSA (all 12 parameter sets) |
 | Key encapsulation | ML-KEM-512/768/1024, X-Wing |
 | Hybrid TLS groups in rustls | X25519MLKEM768, secp256r1MLKEM768 |

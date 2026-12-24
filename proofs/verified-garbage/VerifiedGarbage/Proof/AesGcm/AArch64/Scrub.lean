@@ -1,7 +1,6 @@
 module
 
 public import VerifiedGarbage.Spec.Gcm.Contract
-public import VerifiedGarbage.Spec.Gcm.OutOfPlace
 public import VerifiedGarbage.Proof.AesGcm.Rounds
 public import VerifiedGarbage.Proof.Gcm.Powers8
 public import VerifiedGarbage.Proof.Framework.AArch64.ScrubAll
@@ -87,37 +86,6 @@ theorem openWithPowersOk (stack : Nat) :
     intro key hk
     rw [bytesAt_of0 hb.2.2.2.1 (Nat.le_refl _)]
     exact h key hk
-
-theorem openToWithPowersOk (stack : Nat) :
-    ScrubAllOk (Proof.Gcm.openToWithPowersContract abi stack) stack
-      (Proof.Gcm.openToWithPowersSig.retBits abi.ptrBits) := by
-  refine scrubAllOk_args_pre_any (sig := Proof.Gcm.openToWithPowersSig) ?_
-  intro vs m m₁ m₂ r hlen hp hb h
-  match vs, hlen with
-  | [ctx, rounds, nonce, nonceLen, aad, aadLen, src, len, dst, dstLen, tag, tagLen, pw], _ =>
-    simp only [Proof.Gcm.openToWithPowersSig, Spec.Gcm.openToSig, Proof.Gcm.withPowersParam, List.cons_append,
-      List.nil_append, Sig.bufs, List.mem_cons, List.not_mem_nil, or_false,
-      forall_eq_or_imp, forall_eq, Elem.size, Nat.mul_one] at hb
-    change Curry.apply [ArgWord.addr, ArgWord.int 64, ArgWord.addr, ArgWord.int 64, ArgWord.addr,
-        ArgWord.int 64, ArgWord.addr, ArgWord.int 64, ArgWord.addr, ArgWord.int 64, ArgWord.addr, ArgWord.int 64,
-        ArgWord.addr] (Proof.Gcm.openToWithPowersPre 64) _ m at hp
-    change Curry.apply [ArgWord.addr, ArgWord.int 64, ArgWord.addr, ArgWord.int 64, ArgWord.addr,
-        ArgWord.int 64, ArgWord.addr, ArgWord.int 64, ArgWord.addr, ArgWord.int 64, ArgWord.addr, ArgWord.int 64,
-        ArgWord.addr] (Proof.Gcm.openToWithPowersPost 64) _ m m₁ r at h
-    change Curry.apply [ArgWord.addr, ArgWord.int 64, ArgWord.addr, ArgWord.int 64, ArgWord.addr,
-        ArgWord.int 64, ArgWord.addr, ArgWord.int 64, ArgWord.addr, ArgWord.int 64, ArgWord.addr, ArgWord.int 64,
-        ArgWord.addr] (Proof.Gcm.openToWithPowersPost 64) _ m m₂ r
-    dsimp only [Curry.apply, Proof.Gcm.openToWithPowersPre, Spec.Gcm.openToPre, Proof.Gcm.openToWithPowersPost,
-      Spec.Gcm.openToPost, ArgWord.ofRaw, IntTy.bits] at hp h ⊢
-    simp only [BitVec.setWidth_eq] at hp h ⊢
-    intro key hk
-    rw [bytesAt_of0 hb.2.2.2.2.1 (by omega)]
-    exact h key hk
-
-/-! ## The stream functions
-
-Their postconditions read the memory on return only within their buffers:
-the stream's state, and the text or the tag. -/
 
 section
 variable (pb : Nat)

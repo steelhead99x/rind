@@ -18,7 +18,6 @@ imported = [
   "rind/src/low/x86_64/aes_gcm_vaes/*.s",
   "proofs/verified-garbage/ArmPilot/Generated/*",
   "proofs/verified-garbage/VgOwned/**/*.lean",
-  "proofs/verified-garbage/VerifiedGarbage/Artifacts/**/*.lean",
 ]
 
 [[source]]
@@ -129,6 +128,7 @@ copyright = ["Copyright 2009-2016 The OpenSSL Project Authors. All Rights Reserv
 files = [
   "proofs/hol-light/x86_64/aes_hw_cbc_encrypt.ml",
   "proofs/hol-light/x86_64/aes_hw_ctr32_encrypt_blocks.ml",
+  "proofs/verified-garbage/RindIsa/X86_64/AesHwCbc.lean",
 ]
 
 [[source]]
@@ -199,11 +199,26 @@ copyright = [
 files = ["proofs/Rind/Vale.lean", "proofs/Rind/X86_64/ValeAesGcm.lean", "proofs/Rind/HaclAes.lean", "proofs/Rind/Argon2/HaclBlake2.lean", "proofs/Rind/HaclEd25519.lean", "proofs/Rind/HaclHpke.lean"]
 
 [[source]]
+# cryptol-specs' Block/AES.cry, AESKeyWrap.cry and AESKeyWrapPadded.cry, which
+# https://github.com/GaloisInc/cryptol-specs/commit/6430913116d947c4edf55432642497309eed5ab5
+# carries under the repository's BSD-3-Clause LICENSE.
+license = "BSD-3-Clause"
+copyright = ["Copyright (c) 2010-2018, Galois Inc.", "Copyright (c) 2020, Galois Inc."]
+files = ["proofs/Rind/CryptolAesKw.lean"]
+
+[[source]]
 # The SAW and NSym SHA-512 excerpts the docstrings quote from
 # aws-lc-verification, whose NOTICE gives this line.
 license = "Apache-2.0"
 copyright = ["Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved."]
 files = ["proofs/Rind/X86_64/AwsLc.lean", "proofs/Rind/Aarch64/AwsLc.lean"]
+
+[[source]]
+# Rattle's definitions, assembled by admin/import-proof-quotes, and the
+# instruction arms the theorems over them quote.
+license = "Apache-2.0"
+copyright = ["Copyright 2026 Anthropic PBC"]
+files = ["proofs/Rind/X86_64/Rattle.lean", "proofs/Rind/X86_64/RattleMatch.lean"]
 
 [[source]]
 license = "ISC"
@@ -433,8 +448,6 @@ files = ["rind/src/low/arm/poly1305_arm.rs"]
 license = "ISC"
 copyright = ["Copyright (c) 2019, Google Inc."]
 files = [
-  "proofs/Rind/X86_64/AesNohwCbcModel.lean",
-  "proofs/Rind/X86_64/AesNohwModel.lean",
   "rind/src/low/generic/aes_nohw.rs",
   "rind/src/low/generic/ghash_nohw.rs",
 ]
@@ -550,7 +563,6 @@ license = "Apache-2.0 OR BSD-3-Clause"
 copyright = ["Copyright (c) Individual contributors."]
 files = [
   "proofs/verified-garbage/VgOwned/**/*.lean",
-  "proofs/verified-garbage/VerifiedGarbage/Artifacts/**/*.lean",
   "rind/src/low/*/vg/*.rs",
   "rind/src/low/x86_64/avx_ifma/vg_*.rs",
 ]
@@ -778,6 +790,7 @@ files = [
 license = "Apache-2.0"
 copyright = ["Copyright 2006-2016 The OpenSSL Project Authors. All Rights Reserved."]
 files = [
+  "proofs/verified-garbage/RindIsa/X86_64/Sha1.lean",
   "rind/src/low/x86_64/aws_lc/sha1-x86_64.K_XX_XX.rs",
   "rind/src/low/x86_64/aws_lc/sha1_block_data_order_avx.*.s",
   "rind/src/low/x86_64/aws_lc/sha1_block_data_order_avx2.*.s",
@@ -830,11 +843,3 @@ files = [
 license = "MIT OR Apache-2.0 OR BSD-1-Clause"
 copyright = []
 files = ["rind/src/low/generic/fiat/*.rs"]
-
-[[source]]
-license = "Apache-2.0"
-copyright = [
-  "Copyright 2017-2024 The OpenSSL Project Authors. All Rights Reserved.",
-  "Copyright 2014 Cryptography Research, Inc.",
-]
-files = ["rind/src/low/p448/openssl.rs"]

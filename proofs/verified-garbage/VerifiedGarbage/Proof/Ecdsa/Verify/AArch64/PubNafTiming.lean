@@ -1,7 +1,11 @@
 module
 
 public import VerifiedGarbage.Proof.Ecdsa.Verify.AArch64.JacPrefix
-public import VerifiedGarbage.Proof.Weierstrass.AArch64.PubNaf.WindowTiming
+public import VerifiedGarbage.Proof.Weierstrass.AArch64.JacAdd
+public import VerifiedGarbage.Proof.Weierstrass.AArch64.JacAddTiming
+public import VerifiedGarbage.Proof.Weierstrass.AArch64.JacTreeStore
+public import VerifiedGarbage.Proof.Weierstrass.AArch64.NafDigitRead
+public import VerifiedGarbage.Proof.Weierstrass.PrimeOrder
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.PubNaf.PrepTiming
 import VerifiedGarbage.Proof.Ecdsa.Verify.AArch64.Points
 import VerifiedGarbage.Proof.Ecdsa.AArch64.CombLays

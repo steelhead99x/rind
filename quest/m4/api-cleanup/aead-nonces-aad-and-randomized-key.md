@@ -30,7 +30,7 @@ Implementation steps:
 - Update workspace callers (`rind/src/high/hpke.rs`, `rind-rustls`, `rind-ring`, `rind-aws-lc-rs`, `rind-dimpl`, `rind-str0m` including dropping the `aads.concat()` allocation at `rind-str0m/src/srtp.rs:175-183`, `rind-bench`, `fuzz`, `rind/tests/`, `docs/migrating/guide.md`).
 - Add tests covering empty `&[]`, `&[b""]`, single-slice, multi-slice AAD crossing 16-byte block boundaries, differential equivalence against concatenated AAD, `RandomizedNonceKey` clone/separate-tag/HKDF derivation/zeroing/ctgrind, and `RandomNonce::try_from`.
 - Benchmark paired single-slice short packets (`32B`, `quic-64B`, `1350B`) to confirm no regression from the `&[&[u8]]` fast path.
-- Update AEAD Lean proofs (`AeadDispatch`, `AesGcmApi`, `GcmKey`, `ChaCha20Poly1305`, `XChaCha20Poly1305`, `HkdfAead`) and verify with `admin/prove lean`, `admin/ctgrind`, `tests/zeroing.rs`, and `just ci`.
+- Update AEAD Lean proofs (`AeadDispatch`, `AesGcmApi`, `GcmKey`, `ChaCha20Poly1305`, `XChaCha20Poly1305`, `HkdfAead`) and verify with `admin/prove lean --changed`, `admin/ctgrind`, `tests/zeroing.rs`, and `just ci`.
 - Mark the PR as breaking (`feat!:`) per `docs/stability.md`.
 
 ## Related

@@ -137,6 +137,24 @@ theorem widen_product_words (hi : Bool) (d n m : VReg) :
       simp [dispatch, ite_eq_iff, vec, longFields]
       bv_decide
 
+/-- The unsigned long products of 32-bit lanes. -/
+theorem unsigned_long_words (hi : Bool) (d n m : VReg) :
+    Decodes (.vop (.umull hi d n m)) (.umull (vec d) (vec n) (vec m) 2 1 (BitVec.ofBool hi)) ∧
+    Decodes (.vop (.umlal hi d n m)) (.umlal (vec d) (vec n) 0 (vec m) 2 1 (BitVec.ofBool hi)) := by
+  have := vec_lt d
+  have := vec_lt n
+  have := vec_lt m
+  refine ⟨?_, ?_⟩
+  all_goals cases hi
+  all_goals
+    simp [Decodes, Instr.encode, VOp.encode, Enc.v3, Enc.rdnm]
+    apply pack
+  all_goals first
+    | solve | repeat' first | apply Nat.or_lt_two_pow | omega
+    | simp only [BitVec.ofNat_or, BitVec.ofNat_mul, simd]
+      simp [dispatch, ite_eq_iff, vec]
+      bv_decide
+
 theorem misc_words (d n m : VReg) :
     Decodes (.vop (.aesmc d n)) (.aesmc (vec d) (vec n) 0) ∧
     Decodes (.vop (.umin d n m)) (.umin (vec d) (vec n) 1 (vec m) 2 1 1) ∧

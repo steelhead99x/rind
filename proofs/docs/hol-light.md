@@ -22,7 +22,36 @@ those proofs and the proofs that load them, and `admin/prove --fast hol-light
 below, holds every object file, so check a new read with `admin/prove
 hol-light` too.
 
-To develop one, `sh/subshell.sh hol-light -- admin/prove session
+### Replayed upstream proofs
+
+`admin/prove hol-light` also runs the s2n-bignum proof of every upstream
+theorem a ✓ in `benchmarks/verified.toml` reaches, so none rests on
+upstream's CI alone. `admin/hol_replays.py` finds them through the axioms each
+theorem's `#print axioms` guard or `#bv_axioms` pin in
+`Rind/<Arch>/Axioms.lean` lists. Each
+proof file is one more proof of its target, `upstream_<file>`, over the fork's
+files and the objects assembled from its sources. The run translates the
+theorem it proved to Lean and fails unless that is the committed axiom.
+
+`benchmarks/hol-replays.json` records each pass, by a digest of the files the
+proof read and one of the axiom it proved. `admin/bench-report` refuses a ✓
+that reaches an axiom without a record, or whose record the checkout no longer
+matches. After adding such a ✓ or changing what its proof reads, run
+
+```sh
+sh/subshell.sh hol-light -- admin/prove hol-light aarch64 upstream_bignum_eq
+```
+
+which `admin/bench-report` names for each missing record, then copy
+`.tmp/prove/hol-light/hol-replays.json` to `benchmarks/`. The record is a
+claim until main's `prove` run repeats the proof, which it does whenever a
+file the proof reads or the dev shell changes. Only the fork's proofs can run
+this way, so a ✓ that reached one of mlkem-native's, as none does, would be
+refused.
+
+### Developing a proof
+
+To develop one of rind's, `sh/subshell.sh hol-light -- admin/prove session
 <arch> [<file>]` starts a HOL Light session, on Linux, in which a proof
 loads as `admin/prove hol-light` compiles it: s2n-bignum's `base.ml` for
 `x86_64`, `aarch64`, or `armv7` (the AArch32 model's) loaded, on the same

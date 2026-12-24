@@ -82,19 +82,6 @@ private theorem low (d : Reg) (a : Machine) (v : BitVec 12) :
   rw [← plus]
   rfl
 
-/-! These names remain public for the SHA-1 routine proof, while the
-    generalized linker-pair proof below uses the shorter private helpers. -/
-theorem adrp_page (d : Reg) (a : Machine) (p : VG.Addr)
-    (fits : ((delta a.pc p).setWidth 21).signExtend 64 = delta a.pc p) :
-    step execute (adrpWord d ((delta a.pc p).setWidth 21)) a =
-      some { a.writeX d.index (page p) with pc := a.pc + 4 } :=
-  adrp d a p fits
-
-theorem add_low (d : Reg) (a : Machine) (v : BitVec 12) :
-    step execute (loWord d v) a =
-      some { a.writeX d.index (a.x d.index + v.setWidth 64) with pc := a.pc + 4 } :=
-  low d a v
-
 /-- Either pair leaves only `d = p` and the PC eight bytes on, with no
 data access. Only the PC of the middle state is observable. -/
 theorem AddressWords.run {d : Reg} {p : VG.Addr} {hi lo : BitVec 32} (a : Machine)

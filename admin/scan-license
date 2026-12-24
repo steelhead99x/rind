@@ -2,7 +2,7 @@
 # Every Rust file under rind/src names its license, and every LICENSE a package
 # ships equals the root's. `scan-license fix` rewrites the copies.
 
-set -e
+set -eo pipefail
 
 bad=0
 for f in $(find rind/src/ -name *.rs -exec grep -L "SPDX-License-Identifier:" {} +) ; do
@@ -10,31 +10,19 @@ for f in $(find rind/src/ -name *.rs -exec grep -L "SPDX-License-Identifier:" {}
   bad=1
 done
 
-# Name each published crate's license so a missing symlink fails the check.
-# The published crates are those sh/crates.sh lists by role (core and adapter).
-root=$(git rev-parse --show-toplevel)
-cd "$root"
-files=(rind*/LICENSE)
-published=$("$root/sh/crates.sh" --names)
-metadata=$(cargo metadata --format-version 1 --no-deps --locked --manifest-path "$root/Cargo.toml")
-while IFS= read -r crate; do
-  [[ -n $crate ]] || continue
-  manifest=$(jq -r --arg name "$crate" '.packages[] | select(.name == $name) | .manifest_path' <<<"$metadata")
-  [[ -n $manifest ]] || { echo "sh/crates.sh names $crate, which cargo metadata does not list" >&2; exit 1; }
-  files+=("$(dirname "$manifest")/LICENSE")
-done <<<"$published"
-licenses=()
-while IFS= read -r -d '' f; do
-  licenses+=("$f")
-done < <(printf '%s\0' "${files[@]}" | sort -zu)
-for f in "${licenses[@]}"; do
+# Each workspace crate's license. A published crate must have one, so a missing
+# symlink fails the check.
+crates=$(cargo metadata --format-version 1 --no-deps --locked | jq -er '.workspace_root as $root | .packages[]
+  | "\(.publish != []) \(.manifest_path | ltrimstr($root + "/") | rtrimstr("Cargo.toml"))LICENSE"')
+while read -r published f; do
+  [[ $published == true || -e $f || -L $f ]] || continue
   cmp -s LICENSE "$f" && continue
   if [[ ${1-} == fix ]]; then
-    ln -sfn ../LICENSE "$f"
+    ln -sfnr LICENSE "$f"
   else
     echo "$f must equal LICENSE (bash admin/scan-license fix recreates it)"
     bad=1
   fi
-done
+done <<<"$crates"
 
 exit $bad

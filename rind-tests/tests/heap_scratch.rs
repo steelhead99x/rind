@@ -287,22 +287,6 @@ fn ed25519() {
 }
 
 #[test]
-fn ed448() {
-    use rind::ed448::KeyPair as Ed448KeyPair;
-    assert_zeroed("Ed448 key generation", || Ed448KeyPair::generate().unwrap());
-    let pkcs8 = [(); 2].map(|()| {
-        let key = Ed448KeyPair::generate().unwrap();
-        key.to_pkcs8().as_ref().to_vec()
-    });
-    assert_independent("Ed448 load", pkcs8.clone(), |der| {
-        Ed448KeyPair::from_pkcs8(der).unwrap()
-    });
-    let keys = pkcs8.map(|der| Ed448KeyPair::from_pkcs8(&der).unwrap());
-    assert_independent("Ed448 export", keys.each_ref(), |key| key.to_pkcs8());
-    assert_independent("Ed448 signing", keys.each_ref(), |key| key.sign(b"message"));
-}
-
-#[test]
 fn ml_dsa() {
     use rind::ml_dsa::{MlDsa44, MlDsa65, MlDsa87};
     ml_dsa_set::<MlDsa44>();
@@ -400,7 +384,12 @@ fn slh_dsa_set<P: rind::slh_dsa::ParameterSet>() {
 /// finish the hash from it without paying for the memory.
 #[test]
 fn argon2() {
-    let params = rind::argon2::Params::new(32, 2, 2).unwrap();
+    let params = rind::argon2::Params::new(rind::argon2::Config {
+        memory_kib: 32,
+        passes: 2,
+        lanes: 2,
+    })
+    .unwrap();
     assert_independent(
         "Argon2id",
         [*b"password one", *b"password two"],
@@ -413,6 +402,12 @@ fn argon2() {
             black_box(secret.verify(params, b"saltsalt", &out).is_ok())
         },
     );
+
+    // Reject a short stored hash before allocating the key or the matrix.
+    let secret = rind::argon2::Secret::new(b"password");
+    let (result, blocks) = freed(|| secret.verify(params, b"saltsalt", &[0; 15]));
+    assert_eq!(result, Err(rind::Error::WrongLength));
+    assert!(blocks.is_empty());
 }
 
 /// PBKDF2's verification derives its key on the heap where it runs
@@ -448,8 +443,8 @@ fn pbkdf2() {
 
 #[test]
 fn ecdh() {
-    use rind::agreement::{ECDH_P256, ECDH_P384, ECDH_P521, PrivateKey, X448, X25519};
-    for algorithm in [&X25519, &X448, &ECDH_P256, &ECDH_P384, &ECDH_P521] {
+    use rind::agreement::{ECDH_P256, ECDH_P384, ECDH_P521, PrivateKey, X25519};
+    for algorithm in [&X25519, &ECDH_P256, &ECDH_P384, &ECDH_P521] {
         assert_zeroed("ECDH key generation", || {
             PrivateKey::generate(algorithm).unwrap()
         });
@@ -495,13 +490,12 @@ fn mlkem() {
 fn hpke() {
     use rind::hpke::{
         AES_128_GCM, AES_256_GCM, CHACHA20_POLY1305, DHKEM_P256_HKDF_SHA256,
-        DHKEM_P384_HKDF_SHA384, DHKEM_P521_HKDF_SHA512, DHKEM_X448_HKDF_SHA512,
-        DHKEM_X25519_HKDF_SHA256, Exporter, HKDF_SHA256, HKDF_SHA384, HKDF_SHA512, ML_KEM_512,
-        ML_KEM_768, ML_KEM_1024, MLKEM768_X25519, PrivateKey, Recipient, Sender, Suite,
+        DHKEM_P384_HKDF_SHA384, DHKEM_P521_HKDF_SHA512, DHKEM_X25519_HKDF_SHA256, Exporter,
+        HKDF_SHA256, HKDF_SHA384, HKDF_SHA512, ML_KEM_512, ML_KEM_768, ML_KEM_1024,
+        MLKEM768_X25519, PrivateKey, Recipient, Sender, Suite,
     };
     for kem in [
         &DHKEM_X25519_HKDF_SHA256,
-        &DHKEM_X448_HKDF_SHA512,
         &DHKEM_P256_HKDF_SHA256,
         &DHKEM_P384_HKDF_SHA384,
         &DHKEM_P521_HKDF_SHA512,

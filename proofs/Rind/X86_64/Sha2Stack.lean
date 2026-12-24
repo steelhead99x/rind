@@ -5,7 +5,7 @@ import VerifiedGarbage.Proof.Framework.AddrArith
 
 /-! # The aligned stack allocation and the register save area -/
 
-open VG VG.X86_64 Rind.X86_64.Sha2 rind.x86_64.asm
+open VG VG.X86_64 Rind.X86_64.Sha2 rind.x86_64.asm rind.x86_64.asm.stack
 
 namespace rind.x86_64.sha2asm
 
@@ -25,15 +25,6 @@ structure Space (p : Path) (lo sp fp : Addr) : Prop where
   top : sp.toNat + 8 ≤ 2^64
   align : fp.toNat % 16 = 0
 
-theorem round_down (x : Addr) :
-    let y := x &&& (-64 : BitVec 32).signExtend 64
-    y.toNat ≤ x.toNat ∧ x.toNat ≤ y.toNat + 63 ∧ y.toNat % 16 = 0 := by
-  have eq : x &&& (-64 : BitVec 32).signExtend 64 = x >>> 6 <<< 6 := by
-    rw [BitVec.shiftLeft_ushiftRight]; rfl
-  simp only [eq, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, Nat.shiftLeft_eq,
-    Nat.shiftRight_eq_div_pow]
-  omega
-
 theorem space_of (p : Path) (lo sp : Addr) (hl : lo.toNat + 16*p.bytes+143 ≤ sp.toNat)
     (ht : sp.toNat + 8 ≤ 2^64) : Space p lo sp (bottom p sp) := by
   have e : (unaligned p sp).toNat + 16*p.bytes+80 = sp.toNat := by
@@ -50,38 +41,6 @@ theorem space_of (p : Path) (lo sp : Addr) (hl : lo.toNat + 16*p.bytes+143 ≤ s
 def saved (mem : Mem) (sp : Addr) (g : Reg → Addr) : Mem :=
   (((((mem.writeW (sp-8) (g .rbx)).writeW (sp-16) (g .rbp)).writeW (sp-24) (g .r12)).writeW
     (sp-32) (g .r13)).writeW (sp-40) (g .r14)).writeW (sp-48) (g .r15)
-
-private def grow (g : State) (v : Addr) (n : Nat) (rest : List Region) : State :=
-  { g.setReg .rsp v with wr := ⟨v, n⟩ :: rest }
-
-private theorem down (s : S) (v : Addr) {n : Nat} {rest : List Region}
-    (hw : s.vg.wr = ⟨s.vg.gpr .rsp, n⟩ :: rest)
-    (h : s.lo.toNat ≤ v.toNat ∧ v.toNat ≤ (s.vg.gpr .rsp).toNat) :
-    Rind.X86_64.moveSp s v =
-      some {s with vg := grow s.vg v (n + ((s.vg.gpr .rsp).toNat - v.toNat)) rest} := by
-  simp only [Rind.X86_64.moveSp, Rind.X86_64.claimed, hw, ↓reduceIte, Option.bind_some, h,
-    List.tail_cons, grow, and_self]
-
-private theorem push (s : S) (r : Reg) {n : Nat} {rest : List Region}
-    (hr : r ≠ .rsp) (hw : s.vg.wr = ⟨s.vg.gpr .rsp, n⟩ :: rest)
-    (hl : s.lo.toNat + 8 ≤ (s.vg.gpr .rsp).toNat) :
-    Rind.X86_64.exec (.push r) s = some
-      {s with vg := setMem (grow s.vg (s.vg.gpr .rsp - 8) (n+8) rest) (s.vg.mem.writeW (s.vg.gpr .rsp - 8) (s.vg.gpr r))} := by
-  have e : (s.vg.gpr .rsp - 8).toNat + 8 = (s.vg.gpr .rsp).toNat := by
-    bv_omega
-  rw [Rind.X86_64.exec, ite_eq_right hr, down s _ hw ⟨by omega, by omega⟩,
-    show (s.vg.gpr .rsp).toNat - (s.vg.gpr .rsp - 8).toNat = 8 by omega, Option.bind_some]
-  rw [store64_of, Option.map_some]
-  · rfl
-  · apply inR List.mem_cons_self
-    simp [grow]
-
-private theorem grow_reg (g : State) (v : Addr) (n : Nat) (rest : List Region) (r : Reg) :
-    (grow g v n rest).gpr r = if r = .rsp then v else g.gpr r := rfl
-private theorem grow_wr (g : State) (v : Addr) (n : Nat) (rest : List Region) :
-    (grow g v n rest).wr = ⟨v, n⟩ :: rest := rfl
-private theorem grow_mem (g : State) (v : Addr) (n : Nat) (rest : List Region) :
-    (grow g v n rest).mem = g.mem := rfl
 
 def pushes := (prologue .scalar256).take 7
 
@@ -107,16 +66,16 @@ theorem pushes_run {s : S} {rest : List Region} (hw : s.vg.wr = ⟨s.vg.gpr .rsp
     rw [show pushes = [.vg (.mov .rax (.reg .rsp)), .push .rbx, .push .rbp, .push .r12, .push .r13,
       .push .r14, .push .r15] from rfl, execAcc_cons, Rind.X86_64.exec, VG.X86_64.exec]
     simp only [readSrc, Option.map_some, Option.bind_some]
-    rw [execAcc_cons, push (rest := rest) (n := 8), execAcc_cons, push (rest := rest) (n := 16),
-      execAcc_cons, push (rest := rest) (n := 24), execAcc_cons, push (rest := rest) (n := 32),
-      execAcc_cons, push (rest := rest) (n := 40), execAcc_cons, push (rest := rest) (n := 48)]
+    rw [execAcc_cons, push_of (rest := rest) (n := 8), execAcc_cons, push_of (rest := rest) (n := 16),
+      execAcc_cons, push_of (rest := rest) (n := 24), execAcc_cons, push_of (rest := rest) (n := 32),
+      execAcc_cons, push_of (rest := rest) (n := 40), execAcc_cons, push_of (rest := rest) (n := 48)]
     · rfl
     all_goals
-      simp -implicitDefEqProofs only [gpr_setMem, wr_setMem, grow_reg, grow_wr, gpr_setReg,
+      simp -implicitDefEqProofs only [gpr_setMem, wr_setMem, gpr_grow, wr_grow, gpr_setReg,
         wr_setReg, hw, reduceCtorEq, ↓reduceIte, Nat.reduceAdd, BitVec.sub_sub, ne_eq, not_false_eq_true]
     all_goals bv_omega
   · constructor <;> first | rfl |
-      (simp -implicitDefEqProofs only [gpr_setMem, mem_setMem, wr_setMem, grow_reg, grow_mem, grow_wr,
+      (simp -implicitDefEqProofs only [gpr_setMem, mem_setMem, wr_setMem, gpr_grow, mem_grow, wr_grow,
         gpr_setReg, mem_setReg, reduceCtorEq, ↓reduceIte, saved, BitVec.sub_sub]; rfl)
 
 def limit (p : Path) (s : S) := s.vg.gpr .rsi + (s.vg.gpr .rdx <<< 4) * BitVec.ofNat 64 p.bytes
@@ -135,17 +94,12 @@ structure Reserved (p : Path) (s u : S) (rest : List Region) : Prop where
   sym : u.vg.syms = s.vg.syms
   lo : u.lo = s.lo
 
-private theorem grow_rd (g : State) (v : Addr) (n : Nat) (rest : List Region) :
-    (grow g v n rest).rd = g.rd := rfl
-private theorem grow_sym (g : State) (v : Addr) (n : Nat) (rest : List Region) :
-    (grow g v n rest).syms = g.syms := rfl
-
 local macro "reserve_simp" "[" xs:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
   simp -implicitDefEqProofs only [$xs,*, reserve, prologue, List.cons_append, List.drop_succ_cons,
     List.drop_zero, List.take_succ_cons, List.take_zero, execAcc_cons, execAcc_nil,
     Rind.X86_64.exec, VG.X86_64.exec, execShift, execAlu, readSrc, Option.bind_some, Option.map_some,
     State.ea, gpr_setReg, gpr_setFlags, gpr_arithFlags, mem_setReg, mem_setFlags, wr_setReg, wr_setFlags,
-    rd_setReg, rd_setFlags, syms_reg, syms_flags, grow_reg, grow_wr, grow_mem, grow_rd, grow_sym,
+    rd_setReg, rd_setFlags, syms_reg, syms_flags, gpr_grow, wr_grow, mem_grow, rd_grow, syms_grow,
     reduceCtorEq, and_self, or_true, true_or, ↓reduceIte, show (1 ≤ 4 ∧ 4 ≤ 63) from by decide,
     show BitVec.ofInt 64 0 = 0 from rfl, add_zero'])
 
@@ -166,9 +120,9 @@ theorem reserve_run {p : Path} {s u : S} {rest : List Region} (h : Pushed s u re
   apply runs_of_eq
   · rw [execBlock_acc]
     reserve_simp [h.sp]
-    rw [down (n := 56) (rest := rest)]
+    rw [moveSp_down (n := 56) (rest := rest)]
     · reserve_simp [h.sp]
-      rw [down (n := n) (rest := rest)]
+      rw [moveSp_down (n := n) (rest := rest)]
       · rfl
       · reserve_simp [h.sp]; rfl
       · reserve_simp [h.sp, h.lo]; exact ⟨lo, le⟩

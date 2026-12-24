@@ -25,7 +25,7 @@ variable {im : Image} {tables : Tables} {p q r : Addr} {i : Instr} {is : List In
 def Word (im : Image) (tables : Tables) (i : Instr) (p q : Addr) : Prop :=
   ∃ D, UniqueTrace D ∧ ∀ s a b, Related s a → Valid im tables s 0 → a.pc = p → exec i s = some b →
     ∃ pcs z, SailExec im a pcs z ∧ Related b z ∧ z.pc = q ∧
-      ∃ data, D ((addrs i s).map Leak.addr) pcs data ∧ z.trace = a.trace ++ data
+      ∃ data, D ((addrs i s).map Leak.addr) pcs data ∧ Logs a z data
 
 private theorem single (fetch : At im p i) (relocate : Addr → Addr)
     (refineWord : ∃ w : BitVec 32, i.encode = some [w.toNat] ∧
@@ -41,7 +41,7 @@ private theorem single (fetch : At im p i) (relocate : Addr → Addr)
   intro s a b rel v pc ok
   obtain ⟨z, stepOk, ef⟩ := go s a b rel v ok
   exact ⟨_, z, .word (pc ▸ fetch.fetch enc) stepOk, ef.toRelated, by rw [ef.pc, pc],
-    _, ⟨_, ⟨_, size s, rfl, by rw [pc], rfl⟩, rfl⟩, ef.trace⟩
+    _, ⟨_, ⟨_, size s, rfl, by rw [pc], rfl⟩, rfl⟩, ef.logs⟩
 
 theorem Word.ordinary (fetch : At im p i) (hc : covered i) (hl : Legal i) :
     Word im tables i p (p + 4) := by
@@ -70,7 +70,7 @@ theorem Word.symbol {w w' : BitVec 32} (d : Reg) (name : String)
     ArmPilot.symbol d name s b a rel ok (by rw [pc, v.symbols]; exact words)
   have next : m.pc = p + 4 := by rw [mid, pc]
   exact ⟨_, z, .seq (.word (pc ▸ hi) first) (.word (next ▸ lo) second), ef.toRelated,
-    by rw [ef.pc, pc], [], ⟨rfl, by rw [pc, next]; rfl, rfl⟩, ef.trace⟩
+    by rw [ef.pc, pc], [], ⟨rfl, by rw [pc, next]; rfl, rfl⟩, ef.logs⟩
 
 /-- Any run of NOPs implements the silent step, as for `Placed.align`. -/
 theorem Word.align {k n pcs} (_legal : Legal (.align k)) (h : Padding im p n q pcs) :
@@ -79,7 +79,7 @@ theorem Word.align {k n pcs} (_legal : Legal (.align k)) (h : Padding im p n q p
   intro s a b rel _ pc ok
   obtain rfl := Option.some.inj ok
   exact ⟨pcs, _, h.run a pc, ⟨rel.gpr, rel.sp, rel.nzcv, rel.dit, rel.low, rel.mem⟩,
-    rfl, [], ⟨rfl, rfl, rfl⟩, by simp⟩
+    rfl, [], ⟨rfl, rfl, rfl⟩, by simp, rfl, rfl⟩
 
 inductive Block (im : Image) (tables : Tables) : List Instr → Addr → Addr → Prop
   | nil (p : Addr) : Block im tables [] p p
@@ -90,7 +90,7 @@ theorem Block.lifts (h : Block im tables is p r) : Lifts im tables (.block is) p
   | nil =>
     refine ⟨Fixed [], uniqueFixed _, ?_⟩
     intro s a _ rel _ pc _
-    refine ⟨[], s, [], [], a, ?_, .nil _, rel, pc, [], ⟨rfl,rfl,rfl⟩, by simp⟩
+    refine ⟨[], s, [], [], a, ?_, .nil _, rel, pc, [], ⟨rfl,rfl,rfl⟩, by simp, rfl, rfl⟩
     intro u
     rw [show supply [] u = u by funext i; simp [supply]]
     exact .block rfl
@@ -128,7 +128,7 @@ theorem Block.lifts (h : Block im tables is p r) : Lifts im tables (.block is) p
         obtain ⟨t, f, xs, k, z, run, path', rf, pz, data, obs, log⟩ :=
           rest m y n rm (v.after one (Nat.le_refl _)) py sub
         refine ⟨(addrs i s).map Leak.addr ++ t, f, xs, _, z, ?_, .seq path path', rf, pz,
-          _, .join dx obs, by rw [log, tx, List.append_assoc]⟩
+          _, .join dx obs, tx.trans log⟩
         intro u
         cases run u with
         | block tail =>

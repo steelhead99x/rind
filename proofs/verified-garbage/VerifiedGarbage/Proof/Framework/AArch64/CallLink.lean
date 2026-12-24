@@ -1,6 +1,5 @@
 module
 
-public import VerifiedGarbage.Impl.CallLink.AArch64
 public import VerifiedGarbage.Proof.Framework.AArch64.Call
 public import VerifiedGarbage.Proof.Framework.AArch64.VecPreserved
 public import VerifiedGarbage.Proof.Framework.Block
@@ -23,7 +22,7 @@ registers unknown (`viaReg_wp`, `viaVec_wp`), and keeps `x30`
 
 namespace VG.AArch64.CallLink
 
-open VG VG.AArch64.RegUpd VG.Impl.CallLink.AArch64
+open VG VG.AArch64.RegUpd
 
 /-- A leaf writes neither the link nor the registers `rs`. -/
 def Leaf (rs : List Reg) (c : Prog isa) : Prop :=
@@ -67,65 +66,12 @@ theorem ofVDwords_low (x : BitVec 64) : (ofVDwords x x).extractLsb' 0 64 = x := 
   simp only [ofVDwords, BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hi, decide_true, Bool.true_and,
     Nat.zero_add, ite_true]
 
-theorem viaReg_wp {r : Reg} {name : String} {c : Prog isa} (hl : Leaf [r] c) (hr : r ∉ linkRegs)
-    {s : State} {Q P : State → Prop}
-    (h : WP isa c (s.write .x r (s.gpr .x30)).callEntry Q)
-    (hQ : ∀ u, Q u → P (u.write .x .x30 (s.gpr .x30))) : WP isa (viaReg r name c) s P := by
-  refine WP.seq (WP.of_runBlock ⟨_, run_mov s r .x30, ?_⟩)
-  refine WP.seq (WP.mono (WP.callLeaf hl h) fun u ⟨q, g⟩ => ?_)
-  refine WP.of_runBlock ⟨_, run_mov u .x30 r, ?_⟩
-  rw [g r (List.mem_singleton_self _) hr, gpr_write_self, BitVec.setWidth_eq]
-  exact hQ u q
-
-theorem viaVec_wp {v : VReg} {name : String} {c : Prog isa} (hl : Leaf [] c)
-    (hv : c.allInstrs (fun i => !vclobbers i v) = true)
-    {s : State} {Q P : State → Prop}
-    (h : WP isa c (s.setV v (ofVDwords (s.gpr .x30) (s.gpr .x30))).callEntry Q)
-    (hQ : ∀ u, Q u → P (u.write .x .x30 (s.gpr .x30))) : WP isa (viaVec v name c) s P := by
-  refine WP.seq (WP.of_runBlock ⟨_, run_dup s v .x30, ?_⟩)
-  obtain h' : WP isa c (s.setV v (ofVDwords (s.gpr .x30) (s.gpr .x30))).callEntry
-      fun u => Q u ∧ u.v v = ofVDwords (s.gpr .x30) (s.gpr .x30) := by
-    obtain ⟨t, u, e, q⟩ := h
-    rw [Code.allInstrs_eq] at hv
-    refine ⟨t, u, e, q, ?_⟩
-    rw [Exec.vec (fun i hi => by simpa using List.all_eq_true.mp hv i hi) e, State.callEntry_v, v_setV_self]
-  refine WP.seq (WP.mono (WP.callLeaf hl h') fun u ⟨⟨q, hu⟩, _⟩ => ?_)
-  refine WP.of_runBlock ⟨_, run_umov u .x30 v, ?_⟩
-  rw [hu, ofVDwords_low]
-  exact hQ u q
-
 /-- What a block ends in, from its run. -/
 theorem of_run {p : List Instr} {s u s' : State} {t : List Leak} (h : runBlock isa p s = some u)
     (e : Exec isa (.block p) s t s') : s' = u := by
   obtain ⟨t', u', e', hu⟩ : WP isa (.block p) s (fun x => x = u) := WP.of_runBlock ⟨u, h, rfl⟩
   rw [← hu]
   exact (Exec.det e e').2
-
-theorem viaReg_keeps_link {r : Reg} {name : String} {c : Prog isa}
-    (hc : c.allInstrs (fun i => !clobbers i r) = true) (hr : r ∉ linkRegs)
-    (s : State) (t : List Leak) (s' : State) (h : Exec isa (viaReg r name c) s t s') :
-    s'.gpr .x30 = s.gpr .x30 := by
-  cases h with
-  | seq hA hR =>
-    cases hR with
-    | seq hC hB =>
-      rw [Code.allInstrs_eq] at hc
-      obtain g := Exec.gpr (fun i hi => by simpa using List.all_eq_true.mp hc i hi) hC (.inr hr)
-      rw [of_run (run_mov _ _ _) hB, gpr_write_self, BitVec.setWidth_eq, g,
-        of_run (run_mov _ _ _) hA, gpr_write_self, BitVec.setWidth_eq]
-
-theorem viaVec_keeps_link {v : VReg} {name : String} {c : Prog isa}
-    (hc : c.allInstrs (fun i => !vclobbers i v) = true)
-    (s : State) (t : List Leak) (s' : State) (h : Exec isa (viaVec v name c) s t s') :
-    s'.gpr .x30 = s.gpr .x30 := by
-  cases h with
-  | seq hA hR =>
-    cases hR with
-    | seq hC hB =>
-      rw [Code.allInstrs_eq] at hc
-      obtain g := Exec.vec (c := .call name c) (fun i hi => by simpa using List.all_eq_true.mp hc i hi) hC
-      rw [of_run (run_umov _ _ _) hB, gpr_write_self, BitVec.setWidth_eq, g,
-        of_run (run_dup _ _ _) hA, v_setV_self, ofVDwords_low]
 
 /-- A call that keeps the link in a register its callee does not write. -/
 noncomputable def linkCall : Prog isa → Bool
@@ -145,67 +91,5 @@ noncomputable def linkSafe : Prog isa → Bool
   | _ => false
 
 kernel_fn linkSafe
-
-theorem linkCall_keeps {c : Prog isa} (hc : linkCall c = true) {s : State} {t : List Leak} {s' : State}
-    (h : Exec isa c s t s') : s'.gpr .x30 = s.gpr .x30 := by
-  unfold linkCall at hc
-  split at hc
-  · rename_i r n b q
-    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.contains_eq_mem,
-      decide_eq_false_iff_not] at hc
-    obtain ⟨⟨rfl, hr⟩, hb⟩ := hc
-    exact viaReg_keeps_link hb hr s t s' h
-  · rename_i v n b w
-    simp only [Bool.and_eq_true, beq_iff_eq] at hc
-    obtain ⟨rfl, hb⟩ := hc
-    exact viaVec_keeps_link hb s t s' h
-  · cases hc
-
-theorem linkSafe_keeps {c : Prog isa} (hc : linkSafe c = true) {s : State} {t : List Leak} {s' : State}
-    (h : Exec isa c s t s') : s'.gpr .x30 = s.gpr .x30 := by
-  induction h with
-  | block e =>
-    simp only [linkSafe] at hc
-    exact Exec.gpr (c := .block _) (fun i hi => by simpa using List.all_eq_true.mp hc i hi) (.block e) (.inl rfl)
-  | seq h₁ h₂ ih₁ ih₂ =>
-    simp only [linkSafe, Bool.or_eq_true, Bool.and_eq_true] at hc
-    rcases hc with hc | hc
-    · exact linkCall_keeps hc (.seq h₁ h₂)
-    · exact (ih₂ hc.2).trans (ih₁ hc.1)
-  | iteT _ _ ih => simp only [linkSafe, Bool.and_eq_true] at hc; exact ih hc.1
-  | iteF _ _ ih => simp only [linkSafe, Bool.and_eq_true] at hc; exact ih hc.2
-  | loopExit _ _ ih => exact ih hc
-  | loopNext _ _ _ ih₁ ih₂ => exact (ih₂ hc).trans (ih₁ hc)
-  | _ => cases hc
-
-/-- Adds that `x30` is kept, for code that calls. -/
-theorem WP.keepLink {c : Prog isa} (hc : linkSafe c = true) {s : State} {Q : State → Prop} (h : WP isa c s Q) :
-    WP isa c s fun s' => Q s' ∧ ∀ r ∈ [Reg.x30], s'.gpr r = s.gpr r :=
-  let ⟨t, s', e, q⟩ := h
-  ⟨t, s', e, q, fun r hr => by rw [List.mem_singleton.mp hr]; exact linkSafe_keeps hc e⟩
-
-/-- `WP.gprs` with the registers `rs` that no instruction of the code writes,
-and `x30`, for code that calls. -/
-theorem WP.gprsLink {c : Prog isa} (hc : linkSafe c = true) {rs : List Reg}
-    (hg : c.allInstrs (fun i => rs.all fun r => !clobbers i r) = true) (hl : ∀ r ∈ rs, r ∉ linkRegs)
-    {s : State} {Q : State → Prop} (h : WP isa c s Q) :
-    WP isa c s fun s' => Q s' ∧ ∀ r, r = .x30 ∨ r ∈ rs → s'.gpr r = s.gpr r := by
-  obtain ⟨t, s', e, q⟩ := h
-  rw [Code.allInstrs_eq] at hg
-  refine ⟨t, s', e, q, fun r hr => ?_⟩
-  rcases hr with rfl | hr
-  · exact linkSafe_keeps hc e
-  · refine Exec.gpr (fun i hi => ?_) e (.inr (hl r hr))
-    simpa using List.all_eq_true.mp (List.all_eq_true.mp hg i hi) r hr
-
-/-- `WP.gprsLink` with every callee-saved register. -/
-theorem WP.preservedLink {c : Prog isa} {s : State} {Q : State → Prop} (h : WP isa c s Q)
-    (hg : c.allInstrs (fun i => (preserved.filter (· != .x30)).all fun r => !clobbers i r) = true)
-    (hc : linkSafe c = true) : WP isa c s fun s' => Q s' ∧ ∀ r ∈ preserved, s'.gpr r = s.gpr r := by
-  refine WP.mono (WP.gprsLink hc hg (fun r hr => ?_) h) fun s' ⟨q, g⟩ => ⟨q, fun r hr => g r ?_⟩
-  · revert r; decide
-  · by_cases h30 : r = .x30
-    · exact .inl h30
-    · exact .inr (List.mem_filter.mpr ⟨hr, by simpa using h30⟩)
 
 end VG.AArch64.CallLink

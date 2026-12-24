@@ -74,7 +74,7 @@ fn matches_one_state_at_a_time() {
                 // VL copy leaves unwritten fails.
                 let mut got = want.map(|d| d.map(|b| !b));
                 // SAFETY: AVX-512 F and VL were checked above.
-                unsafe { shake256_vl(&inputs, &crate::mid::sha3::RC, &mut got) };
+                unsafe { shake256_vl(&inputs, &mut got) };
                 assert_eq!(got, want, "{parts:?} VL");
             }
         }
@@ -95,23 +95,13 @@ fn unaligned_digests() {
     let lanes = words.each_ref().map(|word| [word.as_slice(), &[], &[]]);
     let expected = lanes.each_ref().map(want);
     let mut four = Guarded(0xAB, [[0; 32]; 4], 0xCD);
-    sha3_keccak4x_shake256(
-        avx2,
-        lanes.first_chunk().unwrap(),
-        &crate::mid::sha3::RC,
-        &mut four.1,
-    );
+    sha3_keccak4x_shake256(avx2, lanes.first_chunk().unwrap(), &mut four.1);
     assert_eq!(four.1, expected[..4]);
     assert_eq!((four.0, four.2), (0xAB, 0xCD));
 
     if let Some(vl) = HaveAvx512Vl::check() {
         let mut eight = Guarded(0xAB, [[0; 32]; 8], 0xCD);
-        super::super::sha3_keccak8_f1600::sha3_keccak8x_shake256(
-            &lanes,
-            &crate::mid::sha3::RC,
-            &mut eight.1,
-            vl,
-        );
+        super::super::sha3_keccak8_f1600::sha3_keccak8x_shake256(&lanes, &mut eight.1, vl);
         assert_eq!(eight.1, expected);
         assert_eq!((eight.0, eight.2), (0xAB, 0xCD));
     }
@@ -141,7 +131,7 @@ fn ct_sde_keccak4x_vl() {
         inputs.each_ref().map(|inputs| {
             let mut out = [[0u8; 32]; 4];
             // SAFETY: AVX-512 F and VL were checked above.
-            unsafe { shake256_vl(inputs, &crate::mid::sha3::RC, &mut out) };
+            unsafe { shake256_vl(inputs, &mut out) };
             out
         })
     });

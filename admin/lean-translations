@@ -56,13 +56,18 @@ while ((${#stack[@]} > 0)); do
     # imports before selecting this module's family.
     if [[ -f $path ]]; then
         for dep in $(imports "$path"); do
-            stack+=("$dep")
+            # A copy left by an earlier run, which this one rewrites, can
+            # import a hand-written module since deleted.
+            dep_path="proofs/${dep//./\/}.lean"
+            if [[ $dep != Rind.* || -f $dep_path ]] || git check-ignore --quiet -- "$dep_path"; then
+                stack+=("$dep")
+            fi
         done
     fi
-    # Portable's SLH-DSA glue is aarch64's serial part. Following the
-    # x86_64 source would also select its SIMD kernels.
-    if [[ $module == Rind.Portable.SlhDsaGlue* ]]; then
-        echo Portable.SlhDsa Portable Der
+    # Portable's and armv7's SLH-DSA glue is aarch64's serial part. Following
+    # the x86_64 source would also select its SIMD kernels.
+    if [[ $module =~ ^Rind\.(Portable|Armv7)\.SlhDsaGlue ]]; then
+        echo "${BASH_REMATCH[1]}.SlhDsa" "${BASH_REMATCH[1]}" Der
         continue
     fi
     # Another target's copy of an x86_64 proof is that proof with the target
@@ -72,20 +77,34 @@ while ((${#stack[@]} > 0)); do
     target=${target%%.*}
     source="proofs/Rind/X86_64/${module#Rind.*.}"
     source="${source//./\/}.lean"
-    # armv7's ML-KEM is the portable backend's Rust. Its copies of the
-    # portable family's hand-written proofs import theirs, renamed, and its
-    # copies of x86_64's proofs take the portable backend's lines.
-    portable_mlkem=
-    if [[ $target == Armv7 && ${module#Rind.Armv7.} =~ ^(Entry|KemModel|MlKem.*)$ ]]; then
-        portable_mlkem=1
-        portable="proofs/Rind/Portable/${module#Rind.Armv7.}"
+    # armv7's ML-KEM and ML-DSA are the portable backend's Rust. Its copies of
+    # the portable families' hand-written proofs import theirs, renamed, and
+    # its copies of x86_64's proofs take the portable backend's lines.
+    portable_lattice=
+    [[ $target != Armv7 || ! ${module#Rind.Armv7.} =~ ^(Entry|KemModel|MlKem.*|MlDsa.*)$ ]] || portable_lattice=1
+    # So are its and the MCUs' keys over the bitsliced AES, and the MCUs'
+    # compares and low-level modes under x86_64's cipher API.
+    if [[ -n $portable_lattice || $module =~ ^Rind\.(Armv7|Mcu)\.AesSchedule ||
+        $module =~ ^Rind\.Mcu\.(Aes(Key|ModesLow|ModesWitnesses)|Gcm(PanicFree|Witnesses)|CtEqual)$ ]]; then
+        portable="proofs/Rind/Portable/${module#Rind.*.}"
         portable="${portable//./\/}.lean"
         if hand_written "$portable"; then
             for dep in $(imports "$portable"); do
-                stack+=("${dep/#Rind.Portable./Rind.Armv7.}")
+                stack+=("${dep/#Rind.Portable./Rind.$target.}")
             done
             source=
         fi
+    fi
+    # The portable backend's AES-GCM is armv7's without its assembly tiers.
+    if [[ $module =~ ^Rind\.(Portable|Mcu)\.(AesGcm|GcmBackend)$ ]]; then
+        source=proofs/Rind/Armv7/${BASH_REMATCH[2]}.lean
+        if hand_written "$source"; then
+            stack+=("Rind.$target.AesKey")
+            for dep in $(imports <(sed '/^-- BEGIN armv7$/,/^-- END armv7$/d' "$source")); do
+                stack+=("${dep/#Rind.Armv7./Rind.$target.}")
+            done
+        fi
+        source=
     fi
     if [[ $target =~ ^(Aarch64|Portable|Armv7|Mcu)$ ]] && hand_written "$source"; then
         # Copies drop target-specific sections, while AArch64 retains the shared RSA
@@ -93,19 +112,15 @@ while ((${#stack[@]} > 0)); do
         sed_expr='/^-- BEGIN x86_64$/,/^-- END x86_64$/d'
         # Only aarch64 shares x86_64's pyca/verified-garbage RSA sections.
         [[ $target == Aarch64 ]] || sed_expr+='; /^-- BEGIN rsa_vg$/,/^-- END rsa_vg$/d'
-        [[ $target != Portable && -z $portable_mlkem ]] || sed_expr+='; /^-- BEGIN interleaved$/,/^-- END interleaved$/d'
+        [[ $target != Portable && -z $portable_lattice ]] || sed_expr+='; /^-- BEGIN interleaved$/,/^-- END interleaved$/d'
         # The MCU's RSA copies take the eager DER encoding's `-- mcu:` lines.
         [[ $target != Mcu ]] || sed_expr+='; /^ *-- BEGIN lazy DER$/,/^ *-- END lazy DER$/d; s/^\( *\)-- mcu: /\1/'
         # Copies uncomment their own target's lines, imports included.
         case $target in
             Aarch64) sed_expr+='; s/^-- aarch64: //' ;;
             Portable | Mcu) sed_expr+='; s/^-- portable: //' ;;
-            Armv7) [[ -z $portable_mlkem ]] || sed_expr+='; s/^-- portable: //' ;;
+            Armv7) [[ -z $portable_lattice ]] || sed_expr+='; s/^-- portable: //' ;;
         esac
-        # Only the 64-bit backends model incremental sealing.
-        if [[ $target =~ ^(Armv7|Mcu)$ && $module == *.AeadDispatch ]]; then
-            sed_expr+='; /ChaChaSealerModel$/d; /Poly1305Unbounded$/d'
-        fi
         for dep in $(imports <(sed "$sed_expr" "$source")); do
             # ARMv7's and aarch64's loader fixtures use RSA directly, without the
             # architecture-wide panic-freedom proofs.
@@ -115,6 +130,17 @@ while ((${#stack[@]} > 0)); do
             # The MCU's take its RSA panic-freedom proofs alone, as admin/prove writes them.
             if [[ $module == Rind.Mcu.RsaWitnesses && $dep == Rind.X86_64.PanicFree ]]; then
                 dep=Rind.Mcu.RsaPanicFree
+            fi
+            # armv7's cipher API is over the mode proofs its block cipher shares.
+            if [[ $module == Rind.Armv7.AesModesApi && $dep == Rind.X86_64.AesModesLow ]]; then
+                dep=Rind.Armv7.AesModes
+            fi
+            # The portable backend has one AES family and one AES-GCM proof, and
+            # its base translation holds its ChaCha20.
+            if [[ $target =~ ^(Portable|Mcu)$ ]]; then
+                dep=${dep/#Rind.X86_64.AesOps./Rind.X86_64.Aes.}
+                dep=${dep/#Rind.X86_64.ChaCha20./Rind.X86_64.}
+                [[ ! $dep =~ ^Rind\.X86_64\.AesGcmA(ead|ny)$ ]] || dep=Rind.X86_64.AesGcm
             fi
             stack+=("${dep/#Rind.X86_64./Rind.$target.}")
         done
@@ -141,20 +167,16 @@ while ((${#stack[@]} > 0)); do
         Aarch64.Symmetric.*) echo Aarch64.Symmetric Aarch64.Aes Aarch64.ChaCha20 Aarch64 Der ;;
         X86_64.Curve25519.*) echo X86_64.Curve25519 X86_64 Der ;;
         Aarch64.Curve25519.*) echo Aarch64.Curve25519 Aarch64 Der ;;
-        X86_64.P448.*) echo X86_64.P448 X86_64 Der ;;
-        Aarch64.P448.*) echo Aarch64.P448 Aarch64 Der ;;
-        X86_64.Curve448.*) echo X86_64.Curve448 X86_64.P448 X86_64 Der ;;
-        Aarch64.Curve448.*) echo Aarch64.Curve448 Aarch64.P448 Aarch64 Der ;;
         X86_64.Nist.*) echo X86_64.Nist X86_64 Der ;;
         Aarch64.Nist.*) echo Aarch64.Nist Aarch64 Der ;;
-        X86_64.Curves.*) echo X86_64.Curves X86_64.Curve448 X86_64.P448 X86_64.Curve25519 X86_64.Nist X86_64 Der ;;
-        Aarch64.Curves.*) echo Aarch64.Curves Aarch64.Curve448 Aarch64.P448 Aarch64.Curve25519 Aarch64.Nist Aarch64 Der ;;
-        X86_64.Constructors.*) echo X86_64.Constructors X86_64.Setup X86_64.MlKem X86_64.MlDsa X86_64.Rsa X86_64.SlhDsa X86_64.Symmetric X86_64.Aes X86_64.AesOps X86_64.ChaCha20 X86_64.Curves X86_64.Curve448 X86_64.P448 X86_64.Curve25519 X86_64.Nist X86_64 Der ;;
+        X86_64.Curves.*) echo X86_64.Curves X86_64.Curve25519 X86_64.Nist X86_64 Der ;;
+        Aarch64.Curves.*) echo Aarch64.Curves Aarch64.Curve25519 Aarch64.Nist Aarch64 Der ;;
+        X86_64.Constructors.*) echo X86_64.Constructors X86_64.Setup X86_64.MlKem X86_64.MlDsa X86_64.Rsa X86_64.SlhDsa X86_64.Symmetric X86_64.Aes X86_64.AesOps X86_64.ChaCha20 X86_64.Curves X86_64.Curve25519 X86_64.Nist X86_64 Der ;;
         # The generated x86 translation imports Abi, whose generated bindings
         # reach these signature-family translations.
-        X86_64.Setup.*) echo X86_64.Setup X86_64.MlKem X86_64.MlDsa X86_64.Rsa X86_64.SlhDsa X86_64.Symmetric X86_64.Aes X86_64.AesOps X86_64.ChaCha20 X86_64.Curves X86_64.Curve448 X86_64.P448 X86_64.Curve25519 X86_64.Nist X86_64 Der ;;
-        Aarch64.Constructors.*) echo Aarch64.Constructors Aarch64.Setup Aarch64.MlKem Aarch64.MlDsa Aarch64.Rsa Aarch64.Symmetric Aarch64.Aes Aarch64.ChaCha20 Aarch64.Curves Aarch64.Curve448 Aarch64.P448 Aarch64.Curve25519 Aarch64.Nist Aarch64 Der ;;
-        Aarch64.Setup.*) echo Aarch64.Setup Aarch64.MlKem Aarch64.MlDsa Aarch64.Rsa Aarch64.Symmetric Aarch64.Aes Aarch64.ChaCha20 Aarch64.Curves Aarch64.Curve448 Aarch64.P448 Aarch64.Curve25519 Aarch64.Nist Aarch64 Der ;;
+        X86_64.Setup.*) echo X86_64.Setup X86_64.MlKem X86_64.MlDsa X86_64.Rsa X86_64.SlhDsa X86_64.Symmetric X86_64.Aes X86_64.AesOps X86_64.ChaCha20 X86_64.Curves X86_64.Curve25519 X86_64.Nist X86_64 Der ;;
+        Aarch64.Constructors.*) echo Aarch64.Constructors Aarch64.Setup Aarch64.MlKem Aarch64.MlDsa Aarch64.Rsa Aarch64.Symmetric Aarch64.Aes Aarch64.ChaCha20 Aarch64.Curves Aarch64.Curve25519 Aarch64.Nist Aarch64 Der ;;
+        Aarch64.Setup.*) echo Aarch64.Setup Aarch64.MlKem Aarch64.MlDsa Aarch64.Rsa Aarch64.Symmetric Aarch64.Aes Aarch64.ChaCha20 Aarch64.Curves Aarch64.Curve25519 Aarch64.Nist Aarch64 Der ;;
         X86_64.Kdf.*) echo X86_64.Symmetric X86_64.Aes X86_64.AesOps X86_64.ChaCha20 X86_64 Der ;;
         Aarch64.Kdf.*) echo Aarch64.Symmetric Aarch64.Aes Aarch64.ChaCha20 Aarch64 Der ;;
         Portable.Edwards*.*) echo Portable.Edwards Portable Der ;;
@@ -165,14 +187,20 @@ while ((${#stack[@]} > 0)); do
         X86_64.*) echo X86_64 Der ;;
         Aarch64.*) echo Aarch64 Der ;;
         Portable.Rsa.*) echo Portable.Rsa Portable Der ;;
+        Portable.Aes.*) echo Portable.Aes Portable Der ;;
+        Mcu.Aes.*) echo Mcu.Aes Mcu Der ;;
+        Portable.Symmetric.*|Portable.Kdf.*) echo Portable.Symmetric Portable.Aes Portable Der ;;
+        Mcu.Symmetric.*) echo Mcu.Symmetric Mcu.Aes Mcu Der ;;
         Portable.*) echo Portable Der ;;
-        Armv7.Aes.*|Armv7.AesNohwCtrLoop) echo Armv7.Aes Armv7 Der ;;
+        Armv7.Aes.*) echo Armv7.Aes Armv7 Der ;;
         Armv7.ChaCha20.*) echo Armv7.ChaCha20 Armv7 Der ;;
         Armv7.Symmetric.*) echo Armv7.Symmetric Armv7.Aes Armv7.ChaCha20 Armv7 Der ;;
         Armv7.Curve25519.*) echo Armv7.Curve25519 Armv7 Der ;;
         Armv7.Curves.*) echo Armv7.Curves Armv7.Curve25519 Armv7.Nist Armv7 Der ;;
         Armv7.Rsa.*|Armv7.Bignum) echo Armv7.Rsa Armv7 Der ;;
         Armv7.MlKem.*) echo Armv7.MlKem Armv7 Der ;;
+        Armv7.MlDsa.*) echo Armv7.MlDsa Armv7 Der ;;
+        Armv7.SlhDsa.*) echo Armv7.SlhDsa Armv7 Der ;;
         # Generated field and ECDSA copies reach Curve25519's Runs, and
         # P-521's Booth copy uses the byte lemmas in X25519Bytes.
         Armv7.P256Field|Armv7.P384Field|Armv7.P384|Armv7.P521EcdsaBase|Armv7.Nist.P521.Booth)

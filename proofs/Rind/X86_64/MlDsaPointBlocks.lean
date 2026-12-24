@@ -8,16 +8,6 @@ open rind.x86_64.asm
 
 namespace rind.x86_64.point
 
-def Runs (code : List Ins) (s u : S) : Prop := ∃ t, execBlock I code s = some (u, t)
-
-theorem Runs.append {a b : List Ins} {s u v : S} (ha : Runs a s u) (hb : Runs b u v) :
-    Runs (a ++ b) s v := by
-  obtain ⟨_, ha⟩ := ha
-  obtain ⟨_, hb⟩ := hb
-  unfold Runs
-  rw [execBlock_append, ha, Option.bind_some, hb]
-  exact ⟨_, rfl⟩
-
 theorem run {code : List Ins} {s u : S} {t : List Leak} {P : S → Prop}
     (e : execBlock I code s = some (u, t)) (post : P u) : ∃ u, Runs code s u ∧ P u :=
   ⟨_, ⟨_, e⟩, post⟩

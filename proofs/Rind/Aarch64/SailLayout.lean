@@ -29,6 +29,11 @@ first word of their continuation, which the caller owns. -/
 structure Object where
   emitted : Option (List Nat × List Reloc)
 
+instance : Coe (Prog isa) Object := ⟨fun c => ⟨function c⟩⟩
+
+/-- An inline block's words, without a RET. -/
+def inlineObject (c : Prog isa) : Object := ⟨layout c 0⟩
+
 /-- The object word and relocation at the corresponding byte offset. -/
 def site (c : Object) (i : Nat) : Option (Nat × Option Reloc) := do
   let (ws, rs) ← c.emitted
@@ -48,6 +53,18 @@ structure LoadedCode (im : Image) (c : Object) (p : Addr) : Prop where
     AddressAt c i d name off →
     ∃ w w', AddressWords d (wordPc p i) (im.symbols name + BitVec.ofNat 64 off) w w' ∧
       im.fetch (wordPc p i) = some w ∧ im.fetch (wordPc p (i+1)) = some w'
+
+/-- `LoadedCode` whose every BL reaches its callee without a linker veneer:
+its 26-bit field is the signed offset in words from its own PC. -/
+structure LinkedCode (im : Image) (c : Object) (p : Addr) : Prop extends LoadedCode im c p where
+  call : ∀ i name, site c i = some (0x94000000, some ⟨4*i, "R_AARCH64_CALL26", name, 0⟩) →
+    ∃ off : BitVec 26, im.fetch (wordPc p i) = some (0b100101#6 ++ off) ∧
+      wordPc p i + (off ++ 0#2).signExtend 64 = im.symbols name
+
+/-- `c` at `p`, and each function it calls, directly or through another, at
+its symbol. -/
+structure LoadedCalls (im : Image) (c : Prog isa) (p : Addr) : Prop extends LinkedCode im c p where
+  callee : ∀ x ∈ c.calls, LinkedCode im x.2 (im.symbols x.1)
 
 /-- `n` steps of the Sail machine from `a`, each executing the word the image
 holds at the current PC, with the PCs it fetched. -/

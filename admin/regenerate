@@ -16,7 +16,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 upstream=.tmp/upstream
 
-for name in aws-lc aws-lc-verification boringssl openssl hacl-star verified-garbage fiat-crypto mlkem-native s2n-bignum sail-arm curve25519-dalek; do
+for name in aws-lc aws-lc-verification boringssl openssl hacl-star rattle verified-garbage fiat-crypto mlkem-native s2n-bignum sail-arm curve25519-dalek; do
     admin/upstream "$name"
 done
 
@@ -44,7 +44,8 @@ quotes=$(mktemp -d .tmp/proof-quotes.XXXXXX)
 trap 'rm -rf "$quotes"' EXIT
 admin/import-proof-quotes --output-dir "$quotes" hacl-star "$upstream/hacl-star"
 admin/import-proof-quotes --output-dir "$quotes" aws-lc-verification "$upstream/aws-lc-verification"
-for name in hacl-star aws-lc-verification; do
+admin/import-proof-quotes --output-dir "$quotes" rattle "$upstream/rattle"
+for name in hacl-star aws-lc-verification rattle; do
     rm -rf "proofs/upstream-statements/$name"
     mv "$quotes/$name" proofs/upstream-statements/
 done
@@ -89,6 +90,7 @@ admin/p521-precomp
 generated=(rind/src "${rsaz[@]}" "${sqr[@]}" proofs/verified-garbage/RindIsa/X86_64/MulP521.lean
     proofs/verified-garbage/RindIsa/X86_64/ChaCha20Poly1305.lean
     proofs/upstream-statements/hacl-star proofs/upstream-statements/aws-lc-verification
+    proofs/upstream-statements/rattle proofs/Rind/X86_64/Rattle.lean
     proofs/verified-garbage/RindIsa/X86_64/AesGcmAvx2.lean proofs/verified-garbage/RindIsa/X86_64/AesGcmAvx512.lean
     proofs/verified-garbage/AvxIfma/Plan.lean)
 if [[ -n "$(git status --porcelain -- "${generated[@]}")" ]]; then

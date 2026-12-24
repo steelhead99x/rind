@@ -1,9 +1,7 @@
 module
 public import Aeneas
 public import Rind.Hide
-public import Rind.CoreLittleEndian
 public import Rind.Aarch64.DerLink
-public import Rind.Aarch64.Neon
 @[expose] public section
 open Aeneas Aeneas.Std Result
 set_option linter.dupNamespace false
@@ -25,7 +23,7 @@ opaque low.aarch64.bignum_copy_row_from_table.bignum_copy_row_from_table_uncheck
   : Slice Std.U64 → Slice Std.U64 → Std.U64 → Std.U64 → Std.U64 → Result (Slice Std.U64)
 
 /-- P-521's comb row select, which calls a naked NEON routine.
-`Rind.Aarch64.PointSelectBinding` binds it to the routine's proof. -/
+`Rind.Aarch64.Aapcs64` describes the call. -/
 opaque low.aarch64.bignum_point_select.bignum_aff_point_select_p521
     (z : Std.Array Std.U64 18#usize) (table : Slice Std.U64) (index : Std.U8) :
     Result (Std.Array Std.U64 18#usize)
@@ -341,11 +339,15 @@ opaque low.aarch64.cpu.HaveSha3.Insts.CoreCloneClone.clone
 
 opaque low.aarch64.cpu.HaveCryptoExt.check : Result (Option low.aarch64.cpu.HaveCryptoExt)
 
-/-! SHA-1's block function, whose contract `Rind.Aarch64.ShaBlocks` states as a
-hypothesis. It picks between aws-lc's routines by the CPU through raw
-pointers, which Aeneas cannot translate. -/
+/-! aws-lc's SHA-1 routines, behind their Rust wrappers. `Rind.Aarch64.Sha1Sail`
+proves both contracts on Arm's Sail model through `aapcs64_call.sha1`. -/
 
-opaque low.aarch64.sha1.sha1_compress_blocks
+opaque low.aarch64.sha1.compress_hw
+  :
+  low.aarch64.cpu.HaveCryptoExt → Array Std.U32 5#usize → Slice Std.U8 → Result
+    (Array Std.U32 5#usize)
+
+opaque low.aarch64.sha1.compress_nohw
   : Array Std.U32 5#usize → Slice Std.U8 → Result (Array Std.U32 5#usize)
 
 /-! aws-lc's SHA-256 routines, behind their Rust wrappers. `Rind.Aarch64.Sha256Hw`

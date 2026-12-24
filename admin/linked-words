@@ -12,6 +12,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 import re
+import runpy
 import struct
 import subprocess
 import sys
@@ -51,8 +52,8 @@ def listing(path, offsets):
         if name in starts:
             fail(f"duplicate inline offset for {name}")
         starts[name] = int(start)
-    if len(starts) != 8:
-        fail("expected the eight inline bignum offsets")
+    if not starts:
+        fail("no inline block offsets")
     functions = {}
     current = None
     for line in path.read_text().splitlines():
@@ -62,7 +63,7 @@ def listing(path, offsets):
             current = None
             if kind == "function" and name.startswith(ARM):
                 current = functions[name] = Function()
-            elif kind == "block" and name.startswith(ARM + "bignum_"):
+            elif kind == "block" and name.startswith(ARM):
                 if name not in starts or name in functions:
                     fail(f"{name}: missing offset or duplicate block")
                 current = functions[name] = Function()
@@ -78,7 +79,7 @@ def listing(path, offsets):
         else:
             current.append(kind, rest)
     if not starts.keys() <= functions.keys():
-        fail("expected the eight inline bignum blocks")
+        fail(f"unlisted inline blocks: {starts.keys() - functions.keys()}")
     return functions, starts
 
 
@@ -119,8 +120,9 @@ def vg_listing(tools, path, out, symbol, objects):
             current.append(kind, [name, *rest])
         else:
             fail(f"unexpected VG line {line}")
-    if len(roots) != 26 or not roots <= functions.keys():
-        fail("expected all 26 VG registrations")
+    want = set(runpy.run_path(str(Path(__file__).with_name("import-vg")))["ROOTS"]["aarch64"])
+    if roots != want or not roots <= functions.keys():
+        fail(f"registrations differ from admin/import-vg's: {sorted(roots ^ want)}")
     data = set()
     units = defaultdict(dict)
     for name, f in functions.items():
@@ -150,6 +152,9 @@ def vg_listing(tools, path, out, symbol, objects):
             body = functions[name]
             if raw != struct.pack(f"<{len(body.words)}I", *body.words):
                 fail(f"{name}: release object differs from Lean assembly")
+            # A table private to its object is named by its own section, whose
+            # start the bytes above are checked against.
+            relocs = {i: (k, t.removeprefix(".rodata.")) for i, (k, t) in relocs.items()}
             if relocs != {i: (k, symbol(t)) for i, (k, t) in body.relocs.items()}:
                 fail(f"{name}: release relocations differ from Lean assembly")
     return functions, roots, tables
@@ -216,11 +221,23 @@ def main():
     bodies, registrations, tables = vg_listing(tools, vg, out, symbol, objects)
     roots = [symbol(name) for name in [*functions, *sorted(registrations)]]
     functions.update(bodies)
+    # rustc makes a function local when one codegen unit holds all its callers,
+    # and `--undefined` roots only globals. Link such a unit's copy first, with
+    # those symbols made global, so its archive member stays out.
+    local = {line.split()[-1] for line in subprocess.check_output(
+        [tools / "llvm-nm", "--defined-only", rlib], text=True).splitlines() if " t " in line}
+    units = defaultdict(list)
+    for root in local.intersection(roots):
+        units[objects[root]].append(root)
+    exposed = [out / f"exposed-{unit.name}" for unit in units]
+    for (unit, names), copy in zip(units.items(), exposed):
+        subprocess.run([tools / "llvm-objcopy", *(f"--globalize-symbol={name}" for name in names),
+                        unit, copy], check=True)
     binary = out / "linked"
     # Unwind tables name std's personality routine, which nothing here runs.
     subprocess.run([tools / "rust-lld", "-flavor", "gnu", "-o", binary, "--gc-sections",
                     "-e", roots[0], "--defsym=rust_eh_personality=0",
-                    *(f"--undefined={root}" for root in roots), rlib], check=True)
+                    *(f"--undefined={root}" for root in roots), *exposed, rlib], check=True)
 
     address, sizes, kinds = {}, {}, {}
     for line in subprocess.check_output([tools / "llvm-nm", "-S", "--defined-only", binary], text=True).splitlines():
@@ -228,6 +245,8 @@ def main():
         kinds[name] = kind.lower()
         address[name] = int(value, 16)
         sizes[name] = int(size, 16)
+    if missing := set(roots) - address.keys():
+        fail(f"the link dropped {sorted(missing)}")
     headers = subprocess.check_output([tools / "llvm-objdump", "-h", binary], text=True)
     image = sections(tools, binary, [".text", ".rodata"], out)
 
@@ -313,7 +332,7 @@ def main():
         relaxed += near
     mutations(bodies, blocks, check, linked)
     print(f"admin/linked-words: {len(functions) - len(bodies) - len(blocks)} RindIsa functions, "
-          f"{len(blocks)} bignum blocks, {len(registrations)} VG registrations ({len(bodies)} bodies), "
+          f"{len(blocks)} inline blocks, {len(registrations)} VG registrations ({len(bodies)} bodies), "
           f"{len(tables)} VG tables, {calls} direct calls, {relaxed} relaxed address pairs, mutations rejected")
 
 

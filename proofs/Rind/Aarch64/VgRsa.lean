@@ -64,6 +64,6 @@ theorem rsa_vg_precompute_spec (run : RsaPrecomputeExec)
       | none => r.1 = false ∧ r.2.val.map (·.bv) = List.replicate pre.length 0 ⦄ := by
   unfold low.aarch64.rsa_vg.Precompute.precompute
   rw [ite_eq_left ⟨hk.1, hk.2, hpre⟩]
-  exact rsa_vg_precompute_ffi run self pre n (aapcs64_call.vgrsa (.precompute self pre n hk hpre))
+  exact rsa_vg_precompute_ffi run self pre n hk hpre (aapcs64_call.vgrsa (.precompute self pre n hk hpre))
 
 end rind.aarch64

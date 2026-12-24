@@ -12,7 +12,8 @@ an `unsafe fn` helper in the same file, whose body it reads the same way, and
 a final local, a narrowing cast of the return word, or nothing. Each argument
 is a pointer to a borrowed argument, a local, or a field of either, as a
 reference coerces or `as_ptr`, `as_mut_ptr`, `cast`, and `as *const Self`
-give it; a length (`len`, `size_of_val`, or `a.len().min(b.len())`), or a
+give it, or to the elements `a[m..n]` of an integer array, whose reads must
+stay in that range; a length (`len`, `size_of_val`, or `a.len().min(b.len())`), or a
 byte slice's length over a literal `d` (`len() / d`), which the axiom states
 exactly divisible, nonzero where the theorem needs a positive count, and below
 `2 ^ 32`, since the routine reads it in a word; an integer literal; or a
@@ -39,14 +40,20 @@ When the result is one `&mut` word array whose every element the
 postcondition reads as the same index of one list, possibly let-bound, the
 result is that list, given its length.
 
-A read of `bytes(p,n)`, `bytes32 p`, `bytes64 p`, or `bytes128 p` resolves
-`p` to a place and an offset, linear in at most one index variable a
+A read of `bytes(p,n)`, `bytelist(p,n)`, `bytes32 p`, `bytes64 p`, or
+`bytes128 p` resolves `p` to a place and an offset from its root, linear in at most one index variable a
 quantifier bounds, and must lie inside it for every value of the index and of
 each variable an antecedent restricts to finitely many numerals. In a byte
 array or slice it reads those bytes; in a slice of 16-byte rows, one row; in
-a word array, one element; in a `#[repr(C)]` struct, a `u32` field or 16
-bytes of a `[u32; N]` field, whose offsets and sizes are computed from the
-Rust declarations with C's layout rules.
+a word array, one element, or a `[u64; 2]` as 128 bits; in a `#[repr(C)]`
+struct, a `u32` field, 16 bytes of a `[u32; N]` field, or a `[u64; 2]` in a
+field, whose offsets and sizes are computed from the Rust declarations with
+C's layout rules, skipping `super::cpu`'s zero-sized tokens. A `bytelist` is
+all of a byte slice, or whole words of a `u32` array as their little-endian
+bytes.
+
+A premise that a slice's bytes number under `2 ^ 32` is a hypothesis: Lean's
+`usize` has no such bound, though every object on a 32-bit target meets it.
 """
 
 import glob
@@ -76,7 +83,6 @@ DROPPED = {
     "code_align": "`n divides pc`, or `aligned n` of the code's base `word pc`, for the code: the object row's first symbol follows the assembly source's `.align k` with `2 ^ k` a multiple of `n`",
     "entry": "`read PC s = word (pc + off)` at entry: the proof checks that the routine's symbol is at `off` in its bytes",
     "closed": "an antecedent the call's literal arguments make closed, such as `~(val enc = 0)` with `enc` the literal 1, which the translator evaluates and checks holds",
-    "slice_size": "`k * n < 2 EXP 32` with `n` a slice's element count and `k` at most its element's size: Rust keeps every object below `isize::MAX` bytes, `2 ^ 31 - 1` on a 32-bit target",
     "events": "`read events s = e` before, and `?e2. read events s = APPEND e2 e /\\ ...` after, with the theorem's `?f_events` that names the trace: Rust cannot observe the trace",
 }
 
@@ -249,7 +255,10 @@ class Binding:
             if not layout:
                 self.fail(f"{name} is not #[repr(C)] or #[repr(C, align(n))]")
             align = int(layout[1] or 1)
-            fields = [(field, self.ty(ty)) for field, ty in record["fields"]]
+            # `super::cpu`'s tokens are zero-sized with alignment 1, so they
+            # move no field.
+            fields = [(field, self.ty(ty)) for field, ty in record["fields"]
+                      if not (re.fullmatch(r"Have\w+", ty) and self.hol.rust.imports(self.abi, "super::cpu", ty))]
             self.structs[name] = Ty("struct", name, struct=Struct(name, align, fields))
         return self.structs[name]
 
@@ -398,6 +407,17 @@ class Binding:
             if (m[2] == "as_mut_ptr") != (root.mode in ("mut", "local")):
                 self.fail(f"takes `{e}`, not as `{m[1]}`'s borrow allows")
             return Ptr(Place(root, root.ty), m[2] == "as_mut_ptr")
+        if m := re.fullmatch(r"(\w+)\[(\d+)\.\.(\d*)\]\.as_ptr\(\)", e):
+            # The elements `a..b` of an array: a place of their own type, at
+            # their offset in the array.
+            root = self.root(m[1], env)
+            if root.kind != "array" or root.ty.elem.kind != "int":
+                self.fail(f"takes `{e}`, no part of an integer array")
+            start, end = int(m[2]), int(m[3]) if m[3] else root.ty.n
+            if not start < end <= root.ty.n:
+                self.fail(f"takes `{e}`, outside the array")
+            part = Ty("array", elem=root.ty.elem, n=end - start)
+            return Ptr(Place(root, part, offset=start * root.ty.elem.size), False)
         if m := re.fullmatch(r"(\w+)\.len\(\)\.min\((\w+)\.len\(\)\)", e):
             a, b = self.root(m[1], env), self.root(m[2], env)
             if a.kind != "slice" or b.kind != "slice" or a is b:
@@ -529,8 +549,8 @@ class Binding:
             target = self.ty(m[2])
             # `*const u8` takes any byte pointer, and a struct's when the
             # wrapper casts it, as aws-lc's `void *` would.
-            if not (target == a.place.ty or (target == Ty("int", "u8") and (a.place.ty is None or a.place.ty.kind == "struct"
-                                                                           or a.place.ty.elem == Ty("int", "u8")))):
+            if not (target == a.place.ty or (a.place.ty is not None and target == a.place.ty.elem)
+                    or (target == Ty("int", "u8") and (a.place.ty is None or a.place.ty.kind == "struct"))):
                 if not (a.place.ty is None and a.place.root.elem in (target, Ty("int", "u8"))):
                     self.fail(f"passes a pointer to {a.place.ty and a.place.ty.rust()} as `{p}`")
         call = Call(links[0], params, args, decl["ret"])
@@ -1127,7 +1147,7 @@ def generate(hol, entries, stmts, vocab, prove_bytes):
                 if t in self.addresses:
                     base, _ = self.addresses[t]
                     if base is not v.place:
-                        same = isinstance(base, Place) and base.root is v.place.root and base.path == v.place.path
+                        same = isinstance(base, Place) and base.root is v.place.root and base.offset == v.place.offset
                         if not same:
                             self.fail(f"{hol.show(t)} names two places")
                     return
@@ -1269,6 +1289,8 @@ def generate(hol, entries, stmts, vocab, prove_bytes):
                     count = self.counts.get(n)
                     if count is not None and count.slices and n not in self.word_counts and \
                             all(m <= count.scale * r.elem.size for r in count.slices):
+                        atom = count.atom if count.scale == 1 else f"({count.atom} / {count.scale})"
+                        self.extra_hyps.append(f"{atom if m == 1 else f'{m} * {atom}'} < 2 ^ 32")
                         return True
             if a := hol.app(c, "nonoverlapping", 2):
                 if not self.disjoint(*map(self.pair_region, a)):
@@ -1310,8 +1332,9 @@ def generate(hol, entries, stmts, vocab, prove_bytes):
             m = r and r[1] == state and hol.app(r[0], ":>", 2)
             if not m or not hol.is_const(m[0], "memory"):
                 return None
-            if b := hol.app(m[1], "bytes", 1):
-                return self.pair_region(b[0]), "bytes"
+            for kind in ("bytes", "bytelist"):
+                if b := hol.app(m[1], kind, 1):
+                    return self.pair_region(b[0]), kind
             for n in (8, 16, 32, 64, 128):
                 if b := hol.app(m[1], f"bytes{n}", 1):
                     return self.region(b[0], ("N", n // 8)), n
@@ -1414,6 +1437,11 @@ def generate(hol, entries, stmts, vocab, prove_bytes):
                         self.fail("a read of no whole limbs of a word slice")
                     atom = self.counts[x].atom
                     return f"(rind.spec.readLimbs {obj}.val {atom if k == 4 else f'({k // 4} * {atom})'})"
+                if width == "bytelist":
+                    whole = {x: 1 for x in size[1] if x in self.counts and self.counts[x].atom == f"{root.name}.length"}
+                    if root.elem != Ty("int", "u8") or off != (0, {}) or len(whole) != 1 or size != (0, whole):
+                        self.fail("a byte list must cover one whole byte slice")
+                    return f"({obj}.val.map (·.bv))"
                 if root.elem.size == 1:
                     if (c, xs) == (0, {}) and width == "bytes" and len(size[1]) == 1 and size[0] == 0:
                         (x, _), = size[1].items()
@@ -1426,8 +1454,9 @@ def generate(hol, entries, stmts, vocab, prove_bytes):
                     return self.bits(f"({part})", width)
                 (i, k), = xs.items()
                 return f"(rind.simd.loadBytes {obj}.val[{self.index_name(i)}]!.val)"
-            rel = c - place.offset
-            ty, path = place.ty, list(place.path)
+            # `c` is the read's offset from the root, wherever in it the
+            # pointer started, so find what is there from the root's type.
+            rel, ty, path = c, root.ty, []
             while ty.kind == "struct":
                 for fname, fty, foff in ty.struct.fields:
                     if foff <= rel and rel < foff + fty.size:
@@ -1445,6 +1474,12 @@ def generate(hol, entries, stmts, vocab, prove_bytes):
                 if xs or rel or width != 8 * ty.size:
                     self.fail("a read of part of an integer field")
                 return f"{lean}.bv"
+            if width == "bytelist":
+                # The words' little-endian bytes, in order.
+                if ty.kind != "array" or ty.elem != Ty("int", "u32") or xs or rel % 4 or size[1] or size[0] % 4:
+                    self.fail("a byte list must cover whole words of a u32 array")
+                self.imports.add("Rind.BytesLayout")
+                return f"(rind.spec.vg.wordBytes (({lean}.val.drop {rel // 4}).take {size[0] // 4}))"
             if ty.kind == "array" and ty.elem == Ty("int", "u8"):
                 if xs:
                     self.fail("an indexed read of a byte array")
@@ -1464,6 +1499,13 @@ def generate(hol, entries, stmts, vocab, prove_bytes):
                 if xs or rel % ty.elem.size:
                     self.fail("an indexed or unaligned read of a word array")
                 return f"({lean}.val[{rel // ty.elem.size}]!).bv"
+            pair = Ty("array", elem=Ty("int", "u64"), n=2)
+            if width == 128 and ty.kind == "array" and pair in (ty, ty.elem):
+                # Two `u64`s, the first the low half.
+                if xs or rel % pair.size:
+                    self.fail("a read across a word array's pairs")
+                words = lean if ty == pair else f"{lean}.val[{rel // pair.size}]!"
+                return f"(({words}.val[1]!).bv ++ ({words}.val[0]!).bv)"
             if ty.kind == "array" and ty.elem == Ty("int", "u32") and width == 128:
                 if rel % 16 or any(k != 16 for k in xs.values()) or len(xs) > 1:
                     self.fail("a read across a word array's quads")
@@ -1566,9 +1608,9 @@ def generate(hol, entries, stmts, vocab, prove_bytes):
                 if (r := hol.app(t, "read", 2)) and r[1] == state:
                     m = hol.app(r[0], ":>", 2)
                     if m and hol.is_const(m[0], "memory"):
-                        for n in ("bytes", "bytes32", "bytes64", "bytes128"):
+                        for n in ("bytes", "bytelist", "bytes32", "bytes64", "bytes128"):
                             if b := hol.app(m[1], n, 1):
-                                a = hol.app(b[0], ",", 2)[0] if n == "bytes" else b[0]
+                                a = hol.app(b[0], ",", 2)[0] if n in ("bytes", "bytelist") else b[0]
                                 base, _ = self.address(a)
                                 found.append(base)
                     return

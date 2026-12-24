@@ -12,7 +12,7 @@ Recipient setup propagates rejection and divergence as well as success.
 -/
 
 open Aeneas Aeneas.Std Result rind.spec rind.spec.hpke rind.vale
-open rind.x86_64.setup rind.x86_64.kdf rind.x86_64.curves
+open rind.x86_64.setup rind.x86_64.kdf rind.x86_64.curves rind.x86_64.mlkem
 
 namespace rind.x86_64.setup
 
@@ -90,7 +90,6 @@ theorem parse_dh_panic_free (h : Runs) (held : Held) (ht : table kem.id.val = dh
   have hp : high.agreement.PublicKey.new d.agreement b ⦃ _ => True ⦄ := by
     cases d.agreement
     · exact WP.spec_mono (x25519_parse h b) fun _ _ => trivial
-    · exact WP.spec_mono (x448_parse b) fun _ _ => trivial
     · exact WP.spec_mono (p256_parse h held b) fun _ _ => trivial
     · exact WP.spec_mono (p384_parse h b) fun _ _ => trivial
     · exact WP.spec_mono (p521_parse h b) fun _ _ => trivial
@@ -109,10 +108,6 @@ theorem load_x25519_panic_free {o : Option low.x86_64.curve25519_ifma.Curve25519
     (h : Runs) (hc : CurveIfma o) (hid : kem.id.val = 32) :
     PanicFree (high.hpke.PrivateKey.from_bytes kem b) :=
   .of_spec (load_x25519 h hc hid)
-
-theorem load_x448_panic_free (h : Runs) (hid : kem.id.val = 33) :
-    PanicFree (high.hpke.PrivateKey.from_bytes kem b) :=
-  .of_spec (load_x448 h hid)
 
 theorem load_nist_panic_free (he : ∃ e, low.entry.Entry.new_secret = ok e)
     (ht : table kem.id.val = dh d) (order : Nat) (holds : Nat → DhKey → Prop)
@@ -168,8 +163,8 @@ variable {recipient : high.hpke.Decap}
 
 theorem mlkem_keys_panic_free (h : Runs) (hs : Simd) (h3 : RunsSha3)
     (ps : ParameterSet) (h8x : Probes8x (k ps)) (hkc : VgKeyPairChecks ps) (hv : VgEncapsChecks ps)
-    {sk : high.kem.DecapsulationKey (alg ps) → high.hpke.Decap}
-    {pk : high.kem.EncapsulationKey (alg ps) → high.hpke.Encap}
+    {sk : high.kem.Impl.DecapsulationKey (alg ps) → high.hpke.Decap}
+    {pk : high.kem.Impl.EncapsulationKey (alg ps) → high.hpke.Encap}
     (ht : table kem.id.val = pq (alg ps) sk pk) :
     PanicFree (high.hpke.PublicKey.new kem b) ∧ PanicFree (high.hpke.PrivateKey.from_bytes kem b) := by
   constructor
@@ -186,7 +181,7 @@ theorem mlkem_keys_panic_free (h : Runs) (hs : Simd) (h3 : RunsSha3)
 
 theorem mlkem_decap_panic_free (h : Runs) (hs : Simd) (h3 : RunsSha3)
     (ps : ParameterSet) (h8x : Probes8x (k ps)) (hkc : VgKeyPairChecks ps)
-    (sk : high.kem.DecapsulationKey (alg ps)) (handle : PrivateHandle (alg ps) sk recipient)
+    (sk : high.kem.Impl.DecapsulationKey (alg ps)) (handle : PrivateHandle (alg ps) sk recipient)
     (pub : high.hpke.PublicKey) (D : 𝔹 (768 * k ps + 96)) (hk : KeyHolds ps sk D) :
     RecipientSafe ⟨recipient, pub⟩ b := by
   by_cases hl : b.length = 32 * (dᵤ ps * k ps + dᵥ ps)
@@ -223,7 +218,7 @@ theorem xwing_keys_panic_free (h : Runs) (h3 : RunsSha3) (hc : CurveIfma o)
     exact hp (.of_dspec (load_pq_div h.1 ht (diverge hl hn)))
 
 theorem xwing_decap_panic_free (h : Runs) (h3 : RunsSha3) (hc : CurveIfmaLadder o)
-    (hkc : VgKeyPairChecks .ML_KEM_768) (sk : high.kem.DecapsulationKey xwing)
+    (hkc : VgKeyPairChecks .ML_KEM_768) (sk : high.kem.Impl.DecapsulationKey xwing)
     (pub : high.hpke.PublicKey) (seed : Std.Array U8 32#usize)
     (hk : KeyAs mlkem DecapAs EkAs (cpuX25519Base o) sk seed) :
     RecipientSafe ⟨.XWing sk, pub⟩ b := by
@@ -240,7 +235,7 @@ namespace rind.x86_64.kdf
 theorem recipient_open_panic_free (he : ∃ e, low.entry.Entry.new_secret = ok e)
     (held : low.entry.Entry.assert_held = ok ())
     (s : high.hpke.Recipient) (key : List Byte) (aad buf : Slice U8) {enc dec limit}
-    (hc : Cipher key s.sealing.key (buf.length - 16) (Opens aad) enc dec limit)
+    (hc : Cipher key s.sealing.key (buf.length - 16) (fun len => aad.length < 2 ^ 63 ∧ Opens aad len) enc dec limit)
     [Decidable (limit aad.length)] :
     PanicFree (high.hpke.Recipient.open_in_place s aad buf) :=
   .of_spec (recipient_open_spec he held s key aad buf hc)

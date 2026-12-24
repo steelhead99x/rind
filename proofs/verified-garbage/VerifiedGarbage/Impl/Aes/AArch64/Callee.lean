@@ -1,8 +1,7 @@
 module
 
-public import VerifiedGarbage.Impl.Aes.AArch64.ExpandKey
-public import VerifiedGarbage.Impl.Aes.AArch64.Blocks
-public import VerifiedGarbage.Impl.Aes.AArch64.AeseBlocks
+public import VerifiedGarbage.Impl.Aes.AArch64.Aese
+public import VerifiedGarbage.Impl.Tbl.AArch64
 public import VerifiedGarbage.Impl.Scrub.AArch64.Scrub
 
 /-!
@@ -40,15 +39,6 @@ structure Ctr32 where
   has only these in its frame (`Proof.Aes.AArch64.Ctr32Impl.scratch_eq`). -/
   scratch : Nat
 
-def Ctr32.scalar : Ctr32 where
-  name := "vg_aes_ctr32"
-  code := ctr32N
-  clear := ⟨[.x1, .x3, .x4, .x6, .x8, .x9, .x10],
-    [.v0, .v1, .v2, .v3, .v4, .v5, .v6, .v16, .v17, .v18, .v19, .v20, .v21, .v22, .v23, .v24, .v25, .v26,
-     .v27, .v28, .v29, .v30, .v31],
-    []⟩
-  scratch := 2048
-
 def Ctr32.aese : Ctr32 where
   name := "vg_aes_ctr32_aes"
   code := Aese.ctr32
@@ -60,15 +50,6 @@ def Ctr32.aese : Ctr32 where
 
 /-! Their out-of-place forms, internal functions (`ctr32ToN`, `Aese.ctr32To`), which
 `vg_aes_gcm_open_to` calls to decrypt into `dst` as it reads `src`. -/
-
-def Ctr32.scalarTo : Ctr32 where
-  name := "vg_aes_ctr32_to"
-  code := ctr32ToN
-  clear := ⟨[.x1, .x3, .x4, .x6, .x8, .x9, .x10],
-    [.v0, .v1, .v2, .v3, .v4, .v5, .v6, .v16, .v17, .v18, .v19, .v20, .v21, .v22, .v23, .v24, .v25, .v26,
-     .v27, .v28, .v29, .v30, .v31],
-    []⟩
-  scratch := 2048
 
 def Ctr32.aeseTo : Ctr32 where
   name := "vg_aes_ctr32_to_aes"
@@ -87,14 +68,6 @@ structure ExpandKey where
   preserve (`Proof.Aes.AArch64.Ctr32Impl.expandScrub`). -/
   clear : Impl.Scrub.AArch64.Clear
 
-def ExpandKey.scalar : ExpandKey where
-  name := "vg_aes_expand_key_scratch"
-  code := expandKey
-  clear := ⟨[.x1, .x2, .x3, .x4, .x5, .x6, .x7, .x8, .x9],
-    [.v0, .v1, .v2, .v3, .v4, .v5, .v6, .v7, .v16, .v17, .v18, .v19, .v20, .v21, .v22, .v23, .v24, .v25,
-     .v26, .v27, .v28, .v29, .v30, .v31],
-    []⟩
-
 def ExpandKey.aese : ExpandKey where
   name := "vg_aes_expand_key_scratch_aes"
   code := Aese.expandKey
@@ -112,41 +85,5 @@ structure Blocks where
   has only these in its frame (`Proof.Aes.AArch64.BlocksImpl.encScratch_eq`,
   `decScratch_eq`). -/
   scratch : Nat
-
-def Blocks.encScalar : Blocks where
-  name := "vg_aes_encrypt_blocks"
-  code := encryptBlocksN
-  clear := ⟨[.x1, .x2, .x3, .x6, .x9, .x10],
-    [.v0, .v1, .v2, .v3, .v4, .v5, .v6, .v16, .v17, .v18, .v19, .v20, .v21, .v22, .v23, .v24, .v25, .v26,
-     .v27, .v28, .v29, .v30, .v31],
-    []⟩
-  scratch := 2048
-
-def Blocks.decScalar : Blocks where
-  name := "vg_aes_decrypt_blocks"
-  code := decryptBlocksN
-  clear := ⟨[.x1, .x2, .x3, .x6, .x9, .x10],
-    [.v0, .v1, .v2, .v3, .v4, .v5, .v6, .v7, .v16, .v17, .v18, .v19, .v20, .v21, .v22, .v23, .v24, .v25,
-     .v26, .v27, .v28, .v29, .v30],
-    []⟩
-  scratch := 2048
-
-def Blocks.encAese : Blocks where
-  name := "vg_aes_encrypt_blocks_aes"
-  code := Aese.encryptBlocks
-  clear := ⟨[.x2, .x3, .x6, .x7, .x9, .x13],
-    [.v0, .v1, .v2, .v3, .v4, .v5, .v6, .v7, .v16, .v17, .v18, .v19, .v20, .v21, .v22, .v23, .v24, .v25,
-     .v26, .v27, .v28, .v29, .v30],
-    []⟩
-  scratch := 0
-
-def Blocks.decAese : Blocks where
-  name := "vg_aes_decrypt_blocks_aes"
-  code := Aese.decryptBlocks
-  clear := ⟨[.x2, .x3, .x6, .x7, .x9, .x13],
-    [.v0, .v1, .v2, .v3, .v4, .v5, .v6, .v7, .v16, .v17, .v18, .v19, .v20, .v21, .v22, .v23, .v24, .v25,
-     .v26, .v27, .v28, .v29, .v30],
-    []⟩
-  scratch := 0
 
 end VG.Impl.Aes.AArch64

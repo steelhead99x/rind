@@ -1,6 +1,7 @@
 module
 
-public import VerifiedGarbage.Impl.AesGcm.X86_64.SealSplit
+public import VerifiedGarbage.Impl.AesGcm.X86_64.Short
+public import VerifiedGarbage.Impl.ChaCha20Poly1305.X86_64.SealGather
 
 /-!
 # AES-GCM on x86-64: `seal_split`'s path for TLS records

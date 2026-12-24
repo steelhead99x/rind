@@ -1,6 +1,0 @@
-# The portable backend flags, forced on x86_64 as `just portable` forces them, with
-# dalek's serial backend, which the architectures that need the portable backend
-# run. One line, read by the scripts, admin/ct-vartime, and the workflows that set
-# them; admin/prove keeps its own copy, which its proof cache keys hash, and
-# sh/test-dispatch.sh checks that the two agree.
---cfg rind_portable --cfg curve25519_dalek_backend="serial"

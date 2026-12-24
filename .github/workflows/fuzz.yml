@@ -7,10 +7,9 @@ name: fuzz
 # own. A crash, timeout, or out-of-memory fails the run, which alert.yml
 # reports, and the input that caused it is uploaded as an artifact.
 
-# Weekly, at its own hour: see TESTING.md, "Scheduled workflows".
+# weekly.yml calls it: see TESTING.md, "Scheduled workflows".
 on:
-  schedule:
-    - cron: "23 2 * * 6"
+  workflow_call:
   # A dispatch fuzzes every target, unless `targets` names some, such as
   # `-f targets='keys verify'`: then the run builds all of them but fuzzes and
   # replays only those.
@@ -24,7 +23,7 @@ on:
 # A dispatch naming targets has a group of its own, so it never cancels the
 # full run.
 concurrency:
-  group: fuzz-${{ github.ref }}-${{ inputs.targets }}
+  group: fuzz-${{ github.workflow }}-${{ github.ref }}-${{ inputs.targets }}
   cancel-in-progress: true
 
 permissions:
@@ -83,24 +82,20 @@ jobs:
           sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
 
       # The cfg lets sh/fuzz-replay.sh deny CPU features.
-      # The portable backend's flags, from the one file that defines them.
-      - name: Read the portable flags
-        if: matrix.arch == 'portable'
-        run: |
-          portable=$(grep -v '^#' sh/portable-rustflags)
-          echo "PORTABLE_RUSTFLAGS=$portable" >>"$GITHUB_ENV"
-
       - name: Build fuzz targets
         run: |
+          [[ "$ARCH" != portable ]] || RUSTFLAGS=$(<sh/portable.rustflags)
+          export RUSTFLAGS
           cargo fuzz build --target "$TARGET" --sanitizer "$SANITIZER"
           mkdir bin
           for target in $(cargo fuzz list); do
             cp "target/$TARGET/release/$target" bin/
           done
         env:
+          ARCH: ${{ matrix.arch }}
           TARGET: ${{ matrix.target }}
           SANITIZER: ${{ matrix.sanitizer || 'address' }}
-          RUSTFLAGS: ${{ matrix.arch == 'portable' && env.PORTABLE_RUSTFLAGS || '--cfg rind_cpu_disable' }}
+          RUSTFLAGS: --cfg rind_cpu_disable
           CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
           CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
           CXX_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-g++
@@ -270,10 +265,7 @@ jobs:
 
       - uses: ./.github/actions/nix
 
-      # As in x86-cpu.yml, for the dev shell's SDE sandbox.
-      - name: Allow user namespaces
-        if: runner.environment != 'self-hosted'
-        uses: ./.github/actions/sde-apparmor
+      - uses: ./.github/actions/userns
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

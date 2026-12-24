@@ -1,5 +1,7 @@
 module
-public import VerifiedGarbage.Impl.AesGcm.X86_64.DirectGather
+public import VerifiedGarbage.Impl.AesGcm.X86_64.Fast
+public import VerifiedGarbage.Impl.Scrub.X86_64.Fn
+public import VerifiedGarbage.Impl.Gcm.X86_64.Flag
 public import VerifiedGarbage.Proof.AesGcm.X86_64.OpenSplit.Seal
 import VerifiedGarbage.Proof.Framework.X86_64.RelCT
 import VerifiedGarbage.Proof.AesGcm.X86_64.CTBase
@@ -11,7 +13,6 @@ meta import VerifiedGarbage.TCB.X86_64.State
 import VerifiedGarbage.Proof.Framework.Omega
 public import VerifiedGarbage.Proof.AesGcm.X86_64.StreamTo.BlkCall
 public import VerifiedGarbage.Proof.AesGcm.X86_64.OneBlocks.Piece
-public import VerifiedGarbage.Impl.AesGcm.X86_64.SealSplit
 import VerifiedGarbage.Proof.Framework.X86_64.CallSp
 import VerifiedGarbage.Proof.AesGcm.X86_64.Arith
 import VerifiedGarbage.Proof.Gcm.Stream
@@ -326,93 +327,12 @@ end
 section
 variable {M : CtxMode} {Ctx W SP D S : Addr} {R n sl : Nat} {σ σ' : State}
 
-theorem mid2_call_wp (h : CallRegions M Ctx W SP D S R n sl σ) (T : BlocksTo.SealFn M) {s : State} (g : G₂ Ctx W SP D S R sl σ s) :
-    WP isa (DirectGather.callSeal T.fn) s
-      (Mid2 Ctx W SP D S R sl σ) := by
-  obtain ⟨he, di, si, dx, cx, r8, r9, r10, r11, ax, m, rd, wr⟩ := g
-  apply WP.seq
-  refine WP.of_runBlock ⟨s.setReg .r10 D, by xrun [r11], ?_⟩
-  refine WP.mono (compactCall_ok h.forSeal T (st := s.setReg .r10 D) (q := sl / 16) (by omega_arith)
-    (by simpa [gpr_setReg] using he.rsp) rd wr m (by simpa [gpr_setReg] using di)
-    (by simpa [gpr_setReg] using si) (by simpa [gpr_setReg] using dx) (by simpa [gpr_setReg] using cx)
-    (by simpa [gpr_setReg] using r8) (by simpa [gpr_setReg] using r9) (by simp [gpr_setReg])
-    (by simpa [gpr_setReg] using ax))
-    fun s₃ ⟨cs₃, rd₃, wr₃, fr₃, bl₃, ct₃, y₃⟩ => ⟨he.keep (fun r hr => (cs₃ r (by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-      rcases hr with rfl | rfl | rfl | rfl <;> simp [calleeSaved])).trans (by
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-        rcases hr with rfl | rfl | rfl | rfl <;> simp [gpr_setReg])) rd₃ wr₃,
-      rd₃.trans rd, wr₃.trans wr, by
-        rw [← m]
-        exact fr₃.sub fun r hr => by
-          rcases List.mem_append.mp hr with hw | hk
-          · exact ⟨r, List.mem_append_left _ hw, fun _ hc => hc⟩
-          · obtain rfl := List.mem_singleton.mp hk
-            exact ⟨_, List.mem_append_right _ (List.mem_singleton_self _), below_sub (by decide) (by decide)⟩,
-      bl₃, ct₃, y₃⟩
-
 private def moved (Ctx W SP D S : Addr) (R sl : Nat) (σ t : State) : Prop :=
   ∃ x, G₂ Ctx W SP D S R sl σ x ∧ t = x.setReg .r10 D
 
 private theorem move_ok {t : State} (g : G₂ Ctx W SP D S R sl σ t) :
     WP isa (.block [.mov .r10 (.reg .r11)]) t (moved Ctx W SP D S R sl σ) :=
   WP.of_runBlock ⟨t.setReg .r10 D, by xrun [g.2.2.2.2.2.2.2.2.1], t,g,rfl⟩
-
-theorem call_rel (h : CallRegions M Ctx W SP D S R n sl σ) (h' : CallRegions M Ctx W SP D S R n sl σ') (T : BlocksTo.SealFn M) :
-    RelCT isa (fun s₁ s₂ => G₂ Ctx W SP D S R sl σ s₁ ∧ G₂ Ctx W SP D S R sl σ' s₂)
-      (DirectGather.callSeal T.fn) fun _ _ => True := by
-  have hq : 16 * (sl / 16) ≤ sl := Nat.mul_div_le _ _
-  have mv := (rel_taint (P := fun a b => G₂ Ctx W SP D S R sl σ a ∧ G₂ Ctx W SP D S R sl σ' b)
-    [] (fun _ _ _ r hr => by cases hr) (c := .block [.mov .r10 (.reg .r11)]) ⟨_, by taint_decide⟩).wp
-    (fun _ _ g => ⟨move_ok g.1,move_ok g.2⟩)
-  refine RelCT.seq mv (RelCT.frame (fun _ _ g => by
-    obtain ⟨_,⟨_,a,rfl⟩,⟨_,b,rfl⟩⟩ := g
-    simp [gpr_setReg,a.1.rsp,b.1.rsp])
-    (RelCT.callEx (k := compactContract M) (callable T) T.ct fun _ _ hab => ?_))
-  obtain ⟨_, _, ⟨_,⟨s₁,g₁,rfl⟩,⟨s₂,g₂,rfl⟩⟩, rfl, rfl⟩ := hab
-  have one {σ x : State} (r : CallRegions M Ctx W SP D S R n sl σ) (z : G₂ Ctx W SP D S R sl σ x) := by
-    obtain ⟨he,di,si,dx,cx,r8,r9,_,_,ax,m,rd,wr⟩ := z
-    exact compactInput r.forSeal hq (st := x.setReg .r10 D) (by simpa [gpr_setReg] using he.rsp)
-      rd wr m (by simpa [gpr_setReg] using di) (by simpa [gpr_setReg] using si)
-      (by simpa [gpr_setReg] using dx) (by simpa [gpr_setReg] using cx)
-      (by simpa [gpr_setReg] using r8) (by simpa [gpr_setReg] using r9)
-      (by simp [gpr_setReg]) (by simpa [gpr_setReg] using ax)
-  obtain ⟨p₁, cr₁, cw₁, gu₁, sp₁, sc₁⟩ := one h g₁
-  obtain ⟨p₂, cr₂, cw₂, gu₂, sp₂, sc₂⟩ := one h' g₂
-  obtain ⟨he₁, di₁, si₁, dx₁, cx₁, r8₁, r9₁, _, _, _, _, _, _⟩ := g₁
-  obtain ⟨he₂, di₂, si₂, dx₂, cx₂, r8₂, r9₂, _, _, _, _, _, _⟩ := g₂
-  refine ⟨_,_,_,_,p₁,p₂,?_,cr₁,cw₁,cr₂,cw₂,by simp [pushed_rsp,gpr_setReg,he₁.rsp,he₂.rsp]⟩
-  constructor
-  all_goals first
-    | exact sp₂.trans sp₁.symm
-    | exact sc₂.trans sc₁.symm
-    | (try simp only [BlocksTo.K, BlocksTo.C, BlocksTo.Y, BlocksTo.Src, BlocksTo.Dst, ↓reduceIte])
-      rw [gu₂ _ (by decide),gu₁ _ (by decide)]
-      simp only [gpr_setReg]
-      first | rfl | exact di₂.trans di₁.symm | exact si₂.trans si₁.symm | exact dx₂.trans dx₁.symm
-            | exact cx₂.trans cx₁.symm | exact r8₂.trans r8₁.symm | exact r9₂.trans r9₁.symm
-
-theorem callPart_rel (h : CallInputs M Ctx W SP D S R n sl σ) (h' : CallInputs M Ctx W SP D S R n sl σ') (T : BlocksTo.SealFn M) :
-    RelCT isa (fun a b => G₀ Ctx W SP sl σ a ∧ G₀ Ctx W SP sl σ' b)
-      (.seq (.block SealSplit.preArgs) (DirectGather.callSeal T.fn))
-      fun a b => Mid2 Ctx W SP D S R sl σ a ∧ Mid2 Ctx W SP D S R sl σ' b := by
-  refine RelCT.seq (step [.r13, .r14, .r15] preArgs_check (F₁ := G₀ Ctx W SP sl σ) (F₂ := G₀ Ctx W SP sl σ')
-    (fun _ _ g r hr => by
-      have e₁ := g.1.1; have e₂ := g.2.1
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-      rcases hr with rfl | rfl | rfl
-      · rw [e₁.r13, e₂.r13]
-      · rw [e₁.r14, e₂.r14]
-      · rw [e₁.r15, e₂.r15])
-    (fun _ _ g => g) (fun _ g => g₂_wp h g) (fun _ g => g₂_wp h' g)) ?_
-  exact (rel_wp (call_rel h.regions h'.regions T) (fun _ _ g => g) (fun _ g => mid2_call_wp h.regions T g)
-    (fun _ g => mid2_call_wp h'.regions T g)).mono (fun _ _ g => g) fun _ _ g => g.2
-
-theorem call_ok (h : CallInputs M Ctx W SP D S R n sl σ) (T : BlocksTo.SealFn M) {s : State}
-    (he : Env Ctx (W + BitVec.ofNat 64 16) W SP s) (ax : s.gpr .rax = BitVec.ofNat 64 (sl / 16))
-    (m : s.mem = σ.mem) (rd : s.rd = σ.rd) (wr : s.wr = σ.wr) :
-    WP isa (.seq (.block SealSplit.preArgs) (DirectGather.callSeal T.fn)) s (Mid2 Ctx W SP D S R sl σ) :=
-  WP.seq (WP.mono (g₂_wp h ⟨he,ax,m,rd,wr⟩) fun _ g => mid2_call_wp h.regions T g)
 
 end
 end VG.Proof.AesGcm.X86_64.Split.Compact

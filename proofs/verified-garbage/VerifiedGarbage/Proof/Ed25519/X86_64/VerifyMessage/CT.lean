@@ -31,13 +31,9 @@ meta import VerifiedGarbage.Proof.Sha512.X86_64.Stream.Init
 public import VerifiedGarbage.Impl.Ed25519.X86_64.VerifyMessage
 import VerifiedGarbage.Proof.Framework.X86_64.Syms
 import VerifiedGarbage.Proof.Sha512.X86_64.Avx2Rolled.Lit
-import VerifiedGarbage.Proof.Sha512.X86_64.Rolled.Lit
-import VerifiedGarbage.Proof.Sha512.X86_64.ShaNi.Lit
 meta import VerifiedGarbage.Impl.Ed25519.X86_64.VerifyMessage
 meta import VerifiedGarbage.Proof.Framework.X86_64.Syms
 meta import VerifiedGarbage.Proof.Sha512.X86_64.Avx2Rolled.Lit
-meta import VerifiedGarbage.Proof.Sha512.X86_64.Rolled.Lit
-meta import VerifiedGarbage.Proof.Sha512.X86_64.ShaNi.Lit
 
 /-! ### `Ed25519.X86_64.VerifyMessage.Args`, which only this module used -/
 

@@ -541,27 +541,22 @@ theorem parse_rind_fips (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : Pr
 
 /-! ## pyca/verified-garbage's encapsulation -/
 
-/-- pyca/verified-garbage's encapsulation does not run for `ps`: it handles
-only ML-KEM-768, and for that its check, which reads only the CPU, finds no
-token. -/
-def NoVgEncaps (ps : ParameterSet) : Prop := kU ps = 3#usize → low.x86_64.mlkem768_vg.Encaps.check = ok none
+/-- pyca/verified-garbage's encapsulation does not run for `ps`, by the CPU
+probe its dispatch reads (`NoEncaps`). -/
+def NoVgEncaps (ps : ParameterSet) : Prop := NoEncaps (k ps)
 
 /-- VG's encapsulation check, which reads only the CPU, returns, where it runs
 at all: for ML-KEM-768. -/
-def VgEncapsChecks (ps : ParameterSet) : Prop :=
-  kU ps = 3#usize → ∃ o, low.x86_64.mlkem768_vg.Encaps.check = ok o
+def VgEncapsChecks (ps : ParameterSet) : Prop := EncapsProbe (k ps)
 
-theorem NoVgEncaps.checks {ps : ParameterSet} (h : NoVgEncaps ps) : VgEncapsChecks ps :=
-  fun h3 => ⟨none, h h3⟩
-
-theorem vg_encaps_none (ps : ParameterSet) (hvg : NoVgEncaps ps) {X : Type} (P : Params ps X) (hP : IsSet ps P) :
-    mid.mlkem.vg_encaps P = ok none := by
+theorem vg_encaps_none_iff (ps : ParameterSet) {X : Type} (P : Params ps X) (hP : IsSet ps P) :
+    mid.mlkem.vg_encaps P = ok none ↔ NoVgEncaps ps := by
   unfold mid.mlkem.vg_encaps
   simp only [hP.K, bind_ok]
   rcases ps
-  · rfl
-  · exact hvg rfl
-  · rfl
+  · exact ⟨fun _ => noEncaps_of_ne (by decide), fun _ => rfl⟩
+  · exact noEncaps_iff.symm
+  · exact ⟨fun _ => noEncaps_of_ne (by decide), fun _ => rfl⟩
 
 theorem vg_encaps_checks (ps : ParameterSet) (hv : VgEncapsChecks ps) {X : Type} (P : Params ps X)
     (hP : IsSet ps P) : ∃ o, mid.mlkem.vg_encaps P = ok o := by
@@ -569,7 +564,7 @@ theorem vg_encaps_checks (ps : ParameterSet) (hv : VgEncapsChecks ps) {X : Type}
   simp only [hP.K, bind_ok]
   rcases ps
   · exact ⟨none, rfl⟩
-  · exact hv rfl
+  · exact encaps_check hv
   · exact ⟨none, rfl⟩
 
 -- BEGIN vg_encaps

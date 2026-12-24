@@ -4,9 +4,6 @@ public import VerifiedGarbage.Impl.Weierstrass.AArch64.PubNafWide
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.PubNaf.PrepTiming
 public import VerifiedGarbage.Proof.Weierstrass.FastNaf
 import VerifiedGarbage.Proof.Weierstrass.AArch64.FastNaf9
-import VerifiedGarbage.Proof.Weierstrass.AArch64.PubNaf.Wide
-import VerifiedGarbage.Proof.Weierstrass.AArch64.PubNaf.WidePrep
-import VerifiedGarbage.Proof.Weierstrass.AArch64.PubNaf.WideTiming
 import VerifiedGarbage.Proof.Framework.AArch64.RegUpd
 import VerifiedGarbage.Proof.Weierstrass.AArch64.Loop
 import VerifiedGarbage.Proof.Framework.Mem

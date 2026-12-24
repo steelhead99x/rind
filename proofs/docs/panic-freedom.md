@@ -30,16 +30,18 @@ stated within that constructor's post, for every key it returns.
   SHA-512, PSS with any salt length and each `verify::legacy` algorithm.
   The verification theorems take a loaded key. On x86_64 and portable,
   the SHA-256 theorems also start at the PKCS#1 and SPKI parsers;
+- x86_64, aarch64, portable and MCU cover AES-KW and KWP unwrapping in
+  `Rind/X86_64/AesKw.lean`, which `admin/prove` copies to the others;
 - x86_64, in `Rind/X86_64/PanicFree.lean` and its imports, also covers
   Ed25519 public keys and verification under them on every CPU tier,
   X25519 agreement, RSA key pairs from PKCS#8 and PKCS#1, AES-GCM, GCM
   (including its custom-IV separate-tag open), ChaCha20-Poly1305, and
-  XChaCha20-Poly1305 opening, and AES-KW and KWP unwrapping; ML-KEM
+  XChaCha20-Poly1305 opening; ML-KEM
   ciphertexts, encapsulation and decapsulation keys, and decapsulation;
   X-Wing ciphertexts, encapsulation keys, and decapsulation, over
   `XWingModel`'s abstract ML-KEM-768, whose `from_bytes` and decapsulation
   returning are hypotheses until
-  `quest/m2/verified/aeneas-fn-pointers.md` lands; ML-DSA public
+  `quest/m4/aeneas-fn-pointers.md` lands; ML-DSA public
   keys, alone and from SPKI, one-shot verification, streaming verification
   with no limit on the combined length of the chunks, expanded secret keys
   and PKCS#8 key pairs; and SLH-DSA verification;
@@ -57,10 +59,12 @@ stated within that constructor's post, for every key it returns.
   `Rind/Portable/MlKem.lean` covers ML-KEM
   ciphertexts, encapsulation and decapsulation keys, and decapsulation
   without CPU assumptions. Its copy of `XWingApi.lean` covers seed import,
-  encapsulation key parsing and decapsulation over portable ML-KEM-768;
+  encapsulation key parsing and decapsulation over portable ML-KEM-768.
+  `Rind/Portable/GcmPanicFree.lean`, which `admin/prove` copies to
+  `Rind/Mcu/`, covers AES-GCM and GCM opening on 64-bit and 32-bit targets;
 - armv7, in `Rind/Armv7/PanicFree.lean`: X25519 agreement, Ed25519 public
-  keys and verification, and AES-GCM, GCM, ChaCha20-Poly1305, and
-  XChaCha20-Poly1305 opening. Its RSA corollaries are in `Rind/Armv7/Rsa.lean`
+  keys and verification, SLH-DSA verification of a message under 2^32 bytes,
+  and AES-GCM, GCM, ChaCha20-Poly1305, and XChaCha20-Poly1305 opening. Its RSA corollaries are in `Rind/Armv7/Rsa.lean`
   and the shared `RsaDispatch.lean`;
 - ESP32-S3, in `Rind/Mcu/PanicFree.lean`, covers ChaCha20-Poly1305 and
   XChaCha20-Poly1305 opening with the split 26-bit Poly1305 implementation.
@@ -72,21 +76,11 @@ The following proofs also cover the outer key encodings and dispatch.
   three, `Ed25519.lean` also covers public key parsing and verification.
   `X25519Agreement.lean` covers scalar and PKCS#8 loading on all but ESP32-S3.
   Portable also covers X25519 agreement and X-Wing ciphertext parsing.
-- `X448.lean` covers scalar and PKCS#8 loading and agreement on x86_64
-  and aarch64. The translated PKCS#8 loader also checks a supplied
-  public key.
-- On x86_64 and aarch64, `Ed448Keys.lean` covers the Ed448-specific
-  PKCS#8 loader, raw public keys, SPKI and verification with any message
-  and signature under a key returned by `PublicKey::new`. Only x86_64
-  assumes the point proof's IFMA dispatch contract. On both targets,
-  `ed448_verify_wrong_length` proves that every signature length other
-  than 114 bytes returns `BadSignature` for any key, without a point
-  invariant or dispatch assumption.
 - On x86_64 and aarch64, `RsaOaepLoad.lean` covers all five RSA-OAEP
   loaders, encryption and decryption. The operations inherit the hypotheses
   of `RsaOaepApi.lean` above. The message and ciphertext are arbitrary.
 - `SlhDsaKeys.lean` covers raw public keys, SPKI and PKCS#8 on x86_64,
-  aarch64 and 64-bit portable.
+  aarch64, armv7 and 64-bit portable.
   `EcdsaPublicKey.lean` and `EcdsaPanicFree.lean` cover ECDSA SPKI for
   every curve and digest pairing on x86_64, aarch64 and armv7.
   `HpkeSetup.lean` covers agreement SPKI on x86_64 and aarch64.
@@ -94,7 +88,7 @@ The following proofs also cover the outer key encodings and dispatch.
   SPKI reader. The ledger lists the files with their Rust quotes,
   `EcdsaDispatch.lean` and `Setup/FunsExternal.lean`, respectively.
 - On x86_64, `AnyKey.lean` models `rind::KeyPair::from_pkcs8` through
-  the selected loader, including Ed448 (`Ed448Keys.lean`). It discards
+  the selected loader. It discards
   returned values after each loader and preserves failure and divergence.
   The ECDSA signing statics use the same point parsers for ASN.1 and fixed
   signatures. The typed post-quantum table allows any selection of the

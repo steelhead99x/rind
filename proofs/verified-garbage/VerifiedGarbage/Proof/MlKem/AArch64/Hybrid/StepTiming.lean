@@ -3,11 +3,9 @@ module
 public import VerifiedGarbage.Proof.MlKem.AArch64.Hybrid.Squeeze
 public import VerifiedGarbage.Proof.AesGcm.AArch64.RelBase
 import Std.Tactic.BVDecide.Normalize.Prop
-import VerifiedGarbage.TCB.Axioms
 meta import VerifiedGarbage.Proof.MlKem.AArch64.Hybrid.Squeeze
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.RelBase
 meta import Std.Tactic.BVDecide.Normalize.Prop
-meta import VerifiedGarbage.TCB.Axioms
 import VerifiedGarbage.Proof.Framework.Offset
 meta import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.AArch64.VectorCaller

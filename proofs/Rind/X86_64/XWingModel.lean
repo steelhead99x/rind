@@ -290,10 +290,9 @@ The model departs from the Rust in these ways, and adds no axiom:
 - `expect` on `Ciphertext::from_slice` of 1,088 bytes and the
   `copy_from_slice` of ML-KEM's ciphertext, whose length `M` does not fix,
   panic as the Rust does.
-- `free_decoded` and the `Drop` impls, which wipe and free, and `Clone`,
-  which no theorem uses, are left out, as the translation leaves out every
-  drop. `Algorithm::free_decoded` is left out with them, and each other
-  `Algorithm` method drops its `Internal`, which holds nothing.
+- The `Drop` impls, which wipe and free, are left out, as the translation
+  leaves out every drop, and so is `free_decoded`'s wiping. The `Debug` impls
+  only format, so they write nothing.
 -/
 
 namespace rind.x86_64
@@ -321,6 +320,10 @@ structure mid.xwing.MlKem768 where
   ciphertext_from_slice : Slice U8 → Result (Option Ciphertext)
   /-- `Ciphertext::as_ref`. -/
   ciphertext_as_ref : Ciphertext → Result (Slice U8)
+  /-- `EncapKey::free_decoded`. -/
+  free_decoded : EncapKey → Result EncapKey
+  /-- `EncapKey::clone`. -/
+  clone : EncapKey → Result EncapKey
 
 variable (M : mid.xwing.MlKem768)
 
@@ -487,25 +490,52 @@ def high.kem.XWing.encapsulate (key : mid.xwing.EncapKey M) :
 def high.kem.XWing.parse_ciphertext (bytes : Slice U8) : Result (Option mid.xwing.Ciphertext) :=
   mid.xwing.Ciphertext.from_slice bytes
 
+/-- `XWing::free_decoded`. -/
+def high.kem.XWing.free_decoded (key : mid.xwing.EncapKey M) : Result (mid.xwing.EncapKey M) := do
+  let mlkem ← M.free_decoded key.mlkem
+  ok { key with mlkem }
+
+/-- `xwing::EncapKey`'s derived `Clone`. -/
+def mid.xwing.EncapKey.clone (key : mid.xwing.EncapKey M) : Result (mid.xwing.EncapKey M) := do
+  let mlkem ← M.clone key.mlkem
+  ok { key with mlkem }
+
+/-- `kem::XWing`, a marker type no value of which the methods take. -/
+inductive high.kem.XWing : Type
+
 /-- `impl Algorithm for XWing`, as used by the generic KEM wrappers. -/
-@[reducible] def high.kem.xwing : high.kem.Algorithm where
+@[reducible] def high.kem.xwing : high.kem.Impl where
+  Self := high.kem.XWing
   DecapKey := mid.xwing.DecapKey M
   EncapKey := mid.xwing.EncapKey M
   Ciphertext := mid.xwing.Ciphertext
   SharedSecret := mid.xwing.SharedSecret
   Seed := Std.Array U8 32#usize
-  SeedInst := mid.mlkem.FixedArray.array U8 32#usize
-  ciphertext_as_ref c := ok (Std.Array.to_slice c.bytes)
-  shared_secret_as_ref s := ok s
-  generate := high.kem.XWing.generate M
-  from_seed := high.kem.XWing.from_seed M
-  public_key key := do
-    let ek ← high.kem.XWing.public_key M key
-    ok (ek, key)
-  decapsulate key _ := high.kem.XWing.decapsulate M key
-  parse_encapsulation_key := high.kem.XWing.parse_encapsulation_key M
-  encapsulation_key_bytes := high.kem.XWing.encapsulation_key_bytes M
-  encapsulate := high.kem.XWing.encapsulate M
-  parse_ciphertext := high.kem.XWing.parse_ciphertext
+  inst := {
+    sealedSealedInst := {}
+    corefmtDebugInst := mid.mlkem.debug _
+    PlainInst := high.kem.Plain.all _
+    PlainDecapKeyInst := high.kem.Plain.all _
+    PlainEncapKeyInst := high.kem.Plain.all _
+    corecloneCloneEncapKeyInst :=
+      { clone := mid.xwing.EncapKey.clone M, clone_from := fun _ key => mid.xwing.EncapKey.clone M key }
+    PlainCiphertextInst := high.kem.Plain.all _
+    corecloneCloneCiphertextInst := { clone := fun c => ok c, clone_from := fun _ c => ok c }
+    corefmtDebugCiphertextInst := mid.mlkem.debug _
+    coreconvertAsRefSelf_CiphertextSliceU8Inst := { as_ref := fun c => ok (Std.Array.to_slice c.bytes) }
+    PlainSharedSecretInst := high.kem.Plain.all _
+    coreconvertAsRefSelf_SharedSecretArrayU832Inst := { as_ref := fun s => ok s }
+    midmlkemFixedArraySelf_SeedU8Inst := mid.mlkem.FixedArray.array U8 32#usize
+    generate _ := high.kem.XWing.generate M
+    from_seed _ := high.kem.XWing.from_seed M
+    public_key _ key := do
+      let ek ← high.kem.XWing.public_key M key
+      ok (ek, key)
+    decapsulate _ key _ := high.kem.XWing.decapsulate M key
+    parse_encapsulation_key _ := high.kem.XWing.parse_encapsulation_key M
+    encapsulation_key_bytes _ := high.kem.XWing.encapsulation_key_bytes M
+    encapsulate _ := high.kem.XWing.encapsulate M
+    parse_ciphertext _ := high.kem.XWing.parse_ciphertext
+    free_decoded _ := high.kem.XWing.free_decoded M }
 
 end rind.x86_64

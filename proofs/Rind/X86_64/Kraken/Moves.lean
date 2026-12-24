@@ -1,4 +1,5 @@
 module
+public import Rind.X86_64.Kraken.Alu
 public import Rind.X86_64.Kraken.Memory
 public import Rind.X86_64.Kraken.Evex
 
@@ -48,8 +49,17 @@ inductive Move (m : MemOp) (a : AddrExpr) : VG.X86_64.Instr → _root_.Instr →
 forms separate from VG-backed moves so the translator cannot accidentally
 erase the stack and opmask state. -/
 inductive IsaMove (m : MemOp) (a : AddrExpr) : Rind.X86_64.Instr → _root_.Instr → Prop
+  | movupsLoad (d : Xmm) : IsaMove m a (.ps (.movdquLoad d m))
+      (.avx .W64 .W128 (.movups (.avx (x d)) (.mem a)))
+  | movupsStore (r : Xmm) : IsaMove m a (.ps (.movdquStore m r))
+      (.avx .W64 .W128 (.movups (.mem a) (.avx (x r))))
   | vmovdStore (r : Xmm) : IsaMove m a (.vmovdStore m r)
       (.avx .W64 .W128 (.vmovOut .W32 (.mem a) (x r)))
+  /-- Kraken has no VMOVHPD, the store of the high quadword. -/
+  | vmovqStore (r : Xmm) : IsaMove m a (.vstoreQ false m r)
+      (.avx .W64 .W128 (.vmovOut .W64 (.mem a) (x r)))
+  | imm (v : BitVec 32) : IsaMove m a (.storeImm m v)
+      (.regular .W64 .W64 (.mov (.mem a) (.imm (immediate .W64 v))))
 
 set_option exponentiation.threshold 512 in
 theorem Move.access {m : MemOp} {w : Width} {i j}
@@ -192,6 +202,40 @@ theorem IsaMove.access {m : MemOp} {w : Width} {i j}
     ExtensionAccess i j := by
   intro s t k h e _ p
   cases move with
+  | imm v =>
+    simp only [Rind.X86_64.exec, VG.X86_64.State.store64] at e
+    split at e <;> cases e
+    rename_i hr
+    have b := h.regions.write hr
+    refine ⟨s.vg.ea m, rfl, ?_⟩
+    simp only [run, Instr.interp, Operation.interp, Operand.interp, MachineData.set,
+      MachineData.store, h.ea m w hw p, immediate, ConstExpr.interp!, ↓reduceIte,
+      Int64.toBitVec_ofBitVec, BitVec.truncate, Width.bytes, BitVec.zeroExtend,
+      BitVec.setWidth_eq, h.bytes.load b]
+    apply transfer (.inr rfl) b.bound
+    exact ⟨rfl, rfl, Extends.store _ _ _ _, { h.toRelated with }, h.bytes.store _ (n := 8) (by decide) _,
+      h.regions.mono (Extends.store _ _ _ _)⟩
+  | vmovqStore r =>
+    simp only [Rind.X86_64.exec, VG.X86_64.State.store64] at e
+    split at e <;> cases e
+    rename_i hr
+    have b := h.regions.write hr
+    refine ⟨s.vg.ea m, rfl, ?_⟩
+    simp only [run, Instr.interp, AvxOperation.interp, MachineData.set, MachineData.store,
+      h.ea m w hw p, Width.bytes, BitVec.zeroExtend, BitVec.setWidth_eq, h.readX, h.bytes.load b]
+    apply transfer (.inr rfl) b.bound
+    exact ⟨rfl, rfl, Extends.store _ _ _ _, { h.toRelated with }, h.bytes.store _ (n := 8) (by decide) _,
+      h.regions.mono (Extends.store _ _ _ _)⟩
+  -- Kraken gives legacy MOVUPS and MOVDQU the same unaligned memory
+  -- semantics. The witness still names the instruction encoded by .ps.
+  | movupsLoad d =>
+    simp only [Rind.X86_64.exec, Option.map_eq_some_iff] at e
+    obtain ⟨g, hg, rfl⟩ := e
+    exact (Move.loadX (m := m) (a := address m w) d).access hw h hg p
+  | movupsStore r =>
+    simp only [Rind.X86_64.exec, Option.map_eq_some_iff] at e
+    obtain ⟨g, hg, rfl⟩ := e
+    exact (Move.storeX (m := m) (a := address m w) r).access hw h hg p
   | vmovdStore r =>
     simp only [Rind.X86_64.exec, VG.X86_64.State.store32] at e
     split at e <;> cases e

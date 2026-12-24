@@ -25,6 +25,39 @@ open low.generic.mlkem (MlkemPoly MlkemMulCache)
 /-- What the CPU needs for the routines below: aarch64's need nothing. -/
 def Simd : Prop := True
 
+/-- pyca/verified-garbage's key generation and decapsulation never run on
+aarch64, so nothing is asked of the CPU. -/
+def KeyPairProbe (_ : ℕ) : Prop := True
+
+/-- The CPU probe for pyca/verified-garbage's encapsulation answers, which
+rind asks for a rank-3 matrix: the SHA3 instructions' own, on Apple's cores. -/
+def EncapsProbe (k : ℕ) : Prop := k = 3 → ∃ o, low.aarch64.cpu.HaveSha3.check_fast = ok o
+
+/-- pyca/verified-garbage's encapsulation does not run at rank `k`: it handles
+only rank 3, and there its probe finds nothing. -/
+def NoEncaps (k : ℕ) : Prop := k = 3 → low.aarch64.cpu.HaveSha3.check_fast = ok none
+
+theorem keyPair_check (_ : KeyPairProbe 3) : ∃ o, low.generic.mlkem768_vg.KeyPair.check = ok o := ⟨none, rfl⟩
+
+/-- VG encapsulates exactly where Keccak-f runs on the SHA3 instructions. -/
+theorem encaps_check_eq : low.aarch64.mlkem768_vg.Encaps.check = low.aarch64.cpu.HaveSha3.check_fast := by
+  unfold low.aarch64.mlkem768_vg.Encaps.check
+  refine Eq.trans (congrArg (Std.bind _) (funext fun o => ?_)) (Std.bind_pure _)
+  cases o <;> simp [core.option.Option.Insts.CoreOpsTry_traitTry.branch,
+    core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual]
+
+theorem encaps_check (h : EncapsProbe 3) : ∃ o, low.aarch64.mlkem768_vg.Encaps.check = ok o :=
+  encaps_check_eq ▸ h rfl
+
+theorem noEncaps_iff : NoEncaps 3 ↔ low.aarch64.mlkem768_vg.Encaps.check = ok none :=
+  encaps_check_eq ▸ ⟨fun h => h rfl, fun h _ => h⟩
+
+theorem keyPairProbe_of_ne {k : ℕ} (_ : k ≠ 3) : KeyPairProbe k := trivial
+
+theorem encapsProbe_of_ne {k : ℕ} (h : k ≠ 3) : EncapsProbe k := fun h3 => absurd h3 h
+
+theorem noEncaps_of_ne {k : ℕ} (h : k ≠ 3) : NoEncaps k := fun h3 => absurd h3 h
+
 /-- The NTT-domain coefficient memory slot `p` holds: FIPS 203's own order. -/
 def lay (p : ℕ) : ℕ := p
 

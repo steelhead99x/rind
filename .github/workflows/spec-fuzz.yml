@@ -1,12 +1,11 @@
 name: spec-fuzz
 
 on:
-  schedule:
-    - cron: "23 16 * * 0"
+  workflow_call:
   workflow_dispatch:
 
 concurrency:
-  group: spec-fuzz-${{ github.ref }}
+  group: spec-fuzz-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -32,7 +31,7 @@ jobs:
 
       - uses: ./.github/actions/nix
 
-      - name: Build both servers and check translated models
+      - name: Build the servers and check the models
         run: nix develop .#prove --command admin/prove model-check
 
       - name: Install nightly toolchain

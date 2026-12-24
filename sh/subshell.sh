@@ -8,11 +8,10 @@
 # hosted CI does.
 #
 # Proof shells (`prove`, `hol-light`, `vg`) default to bounded memory outside
-# CI on Linux with a reachable `systemd-run --user`, running in a transient
-# `background.slice` scope capped by `RIND_SUBSHELL_MEMORY_HIGH` (`32G`),
-# `RIND_SUBSHELL_MEMORY_MAX` (`40G`, `0` disables), and
-# `RIND_SUBSHELL_SWAP_MAX` (`8G`), so one runaway proof cannot starve sibling
-# builds on a shared host.
+# CI on Linux with a reachable `systemd-run --user`, capped as sh/memory-cap.sh
+# says in the `quest gate` scope they run in or else a transient
+# `background.slice` one, so one runaway proof cannot starve sibling builds on a
+# shared host.
 set -euo pipefail
 
 if [ $# -lt 3 ] || [ "$2" != -- ] || [[ ! $1 =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; then
@@ -38,9 +37,8 @@ fi
 case $subshell in
 prove | hol-light | vg)
     if [[ ${GITHUB_ACTIONS:-} != true ]]; then
-        mem_max=${RIND_SUBSHELL_MEMORY_MAX:-40G}
-        mem_high=${RIND_SUBSHELL_MEMORY_HIGH:-32G}
-        swap_max=${RIND_SUBSHELL_SWAP_MAX:-8G}
+        # shellcheck source=sh/memory-cap.sh
+        source "${BASH_SOURCE[0]%/*}/memory-cap.sh"
         bus=${RIND_SYSTEMD_BUS:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus}
         if [[ $mem_max != 0 && -z ${RIND_SUBSHELL_SCOPED:-} ]] &&
             [[ $(uname -s) == Linux || -n ${RIND_SYSTEMD_BUS:-} ]] &&
@@ -50,13 +48,15 @@ prove | hol-light | vg)
             if [[ -z ${DBUS_SESSION_BUS_ADDRESS:-} && -z ${XDG_RUNTIME_DIR:-} ]]; then
                 export DBUS_SESSION_BUS_ADDRESS="unix:path=$bus"
             fi
-            # Name the unit so host reports and OOM logs attribute it to rind. systemd
-            # refuses a name still loaded, which a reused PID alone could repeat.
-            scope=(systemd-run --user --quiet --scope --unit="rind-$subshell-$$-$RANDOM" --slice=background.slice)
-            [[ $mem_high == 0 ]] || scope+=(-p "MemoryHigh=$mem_high")
-            scope+=(-p "MemoryMax=$mem_max")
-            [[ $swap_max == 0 ]] || scope+=(-p "MemorySwapMax=$swap_max")
-            cmd=("${scope[@]}" -- "${cmd[@]}")
+            if ! cap_gate_scope; then
+                # Name the unit so host reports and OOM logs attribute it to rind. systemd
+                # refuses a name still loaded, which a reused PID alone could repeat.
+                scope=(systemd-run --user --quiet --scope --unit="rind-$subshell-$$-$RANDOM" --slice=background.slice)
+                [[ $mem_high == 0 ]] || scope+=(-p "MemoryHigh=$mem_high")
+                scope+=(-p "MemoryMax=$mem_max")
+                [[ $swap_max == 0 ]] || scope+=(-p "MemorySwapMax=$swap_max")
+                cmd=("${scope[@]}" -- "${cmd[@]}")
+            fi
         fi
     fi
     ;;

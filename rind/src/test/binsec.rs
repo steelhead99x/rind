@@ -284,7 +284,12 @@ fn ct_binsec_argon2() {
     // halves of the first pass, and a second pass, run in a short search.
     // The data-dependent references are declassified, as Argon2id's
     // exception to the constant-time rule allows.
-    let params = Params::new(8, 2, 1).unwrap();
+    let params = Params::new(Config {
+        memory_kib: 8,
+        passes: 2,
+        lanes: 1,
+    })
+    .unwrap();
     checked(|| {
         let password = Secret::new(&secret::<20>(1));
         let mut out = [0; 32];

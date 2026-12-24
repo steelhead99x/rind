@@ -18,7 +18,6 @@ axiom vg_mlkem768_check_ek_ffi (self : low.aarch64.mlkem768_vg.Encaps) (ek : Std
         bytesAt m e 1184 = ek.val.map (·.bv) ∧ r = decide (v = 1) ∧
         vg_mlkem768_check_ek_post e m m' v ⦄
 
--- rind.vg.aarch64.vg_mlkem768_encaps_x2_sha3
 -- rind.vg.aarch64.vg_mlkem768_encaps_x2_sha3_keccak_sha3
 def vg_mlkem768_encaps_post : (VG.Spec.MlKem.encapsSig).Post 64 :=
   fun ek msg key ct scratch m m' r =>
@@ -39,7 +38,6 @@ axiom vg_mlkem768_encaps_ffi (self : low.aarch64.mlkem768_vg.Encaps) (ek : Std.A
         r = (if v = 1 then some (key, ct) else none) ∧
         vg_mlkem768_encaps_post e b k c s m m' v ⦄
 
--- rind.vg.aarch64.vg_mlkem768_encaps_h_x2_sha3
 -- rind.vg.aarch64.vg_mlkem768_encaps_h_x2_sha3_keccak_sha3
 def vg_mlkem768_encaps_h_pre : VG.Curry (VG.Spec.MlKem.encapsHSig.words 64) (VG.Mem → Prop) :=
   fun ek h _msg _key _ct _scratch m => VG.Spec.Sha3.bytesAt m h 32 = VG.Spec.MlKem.H (VG.Spec.Sha3.bytesAt m ek 1184)

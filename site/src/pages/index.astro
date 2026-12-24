@@ -45,7 +45,7 @@ const highlights = [
 				<h2>{landing.proofTitle}</h2>
 				<Fragment set:html={html(landing.explanation)} />
 				<a class="progress" href="/verified" aria-label={`Proof progress across ${progress.hosts} benchmark CPUs: ${progressLabel}`}>
-					<span class="caption">{progress.total} operations across {progress.hosts} benchmark CPUs</span>
+					<span class="caption">{progress.total} primitive operations across {progress.hosts} benchmark CPUs</span>
 					<svg class="bar" viewBox={`0 0 ${progress.total} 1`} preserveAspectRatio="none" aria-hidden="true">
 						{progressRows.map((row, i) => (
 							<rect class={row.kind} x={progressRows.slice(0, i).reduce((sum, r) => sum + r.count, 0)} width={row.count} height="1" />

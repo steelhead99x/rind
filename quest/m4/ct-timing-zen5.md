@@ -6,7 +6,7 @@ Once, on real hardware, a statistical timing test measures rind's AVX-512, VAES,
 
 ## Plan
 
-Decided 2026-12-05 (contributor steelhead99x, /quest-plan; the maintainer confirmed it on 2026-12-09, below): ✅ plan it in m2/confidence (rejected: m2/verified-garbage, whose leakage contracts replace trace harnesses with proofs instead of measuring hardware; drop).
+Decided 2026-12-05 (contributor steelhead99x, /quest-plan; the maintainer confirmed it on 2026-12-09, below; later moved to `m4/` as a contributor-hardware wait): ✅ plan it in confidence (rejected: verified-garbage, whose leakage contracts replace trace harnesses with proofs instead of measuring hardware; drop).
 
 This reopens a maintainer decision, which the 2026-12-09 decision below settles. On 2026-11-18 the maintainer removed dudect ([kixel-ai/rind#915](https://github.com/kixel-ai/rind/pull/915), "dudect is removed; Marvin stays"; this epic's README calls it "noise and no signal"). The reasons given:
 

@@ -85,7 +85,7 @@ theorem aes_gcm_new_spec (h : RunsAesGcm) (alg : Algorithm) (key : Slice U8)
 private theorem clone_array_eq {T : Type} {N : Usize} (inst : core.clone.Clone T)
     (a : Std.Array T N) (h : ∀ x, inst.clone x = ok x) :
     (core.clone.CloneArray N inst).clone a = ok a := by
-  obtain ⟨_, he, rfl⟩ := pmull.exists_of_spec (core.array.CloneArray.clone_spec inst a fun x _ => h x)
+  obtain ⟨_, he, rfl⟩ := vpaes.ok_of_spec (core.array.CloneArray.clone_spec inst a fun x _ => h x)
   exact he
 
 /-- Cloning the crypto extension's key gives it back. -/

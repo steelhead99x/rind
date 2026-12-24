@@ -733,31 +733,49 @@ theorem context_export_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (sid sec
       high.hpke.Recipient.export s ctx out ⦃ r => post r ⦄) := by
   constructor <;> intro s hs <;> exact exporter_export_spec a hr sid secret _ hs ctx out hc
 
-private theorem xor_tail (xs : List U8) (ys : List Byte) :
-    bv (List.zipWith (fun b s => @UScalar.mk UScalarTy.U8 (b.bv ^^^ s)) xs ys) =
-      List.zipWith (· ^^^ ·) (bv xs) ys := by
-  induction xs generalizing ys with
-  | nil => rfl
-  | cons x xs ih =>
-    cases ys with
-    | nil => rfl
-    | cons y ys => exact congrArg (List.cons (x.bv ^^^ y)) (ih ys)
+/-- XOR on words is XOR on their big-endian bytes. -/
+private theorem toBEBytes_xor (l : List Byte) (s x : BitVec 64) (hl : l.length = 8)
+    (hx : x = (BitVec.fromBEBytes l).cast (by simp [hl]) ^^^ s) :
+    x.toBEBytes = List.zipWith (· ^^^ ·) l s.toBEBytes := by
+  have hc : ((BitVec.fromBEBytes l).cast (by simp [hl]) : BitVec 64).toLEBytes = l.reverse := by
+    rw [BitVec.fromBEBytes, BitVec.cast_cast]
+    exact toLEBytes_fromLEBytes l.reverse (by simp [hl])
+  rw [hx, BitVec.toBEBytes, toLEBytes_xor, hc, xorBytes, BitVec.toBEBytes,
+    List.reverse_zipWith (by simp [hl]), List.reverse_reverse]
 
 /-- The four leading IV bytes are unchanged by XOR with the zero padding. -/
 theorem nonce_spec (iv : Std.Array U8 12#usize) (seq : U64) :
-    aead.Nonce.from_sequence iv seq ⦃ n => bv n.bytes.val = computeNonce (bv iv.val) seq.bv ⦄ := by
-  simp only [aead.Nonce.from_sequence, WP.spec_ok, Array.make_val, bv_append, xor_tail]
-  have h : iv.val.length = 12 := by simp
-  generalize iv.val = xs at h ⊢
-  rcases xs with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, xs⟩⟩⟩⟩ <;> simp at h
-  simp [computeNonce, bv, List.replicate_succ, List.zipWith]
+    aead.Nonce.from_sequence iv seq ⦃ n => bv n.val = computeNonce (bv iv.val) seq.bv ⦄ := by
+  unfold aead.Nonce.from_sequence
+  step*
+  have hiv : iv.val = [a, b, c, d] ++ [e, f, g, h, i, j, k, l] := by
+    apply List.ext_getElem (by simp)
+    intro n h1 _
+    have : n < 12 := by simpa using h1
+    interval_cases n
+    exacts [a_post.symm, b_post.symm, c_post.symm, d_post.symm, e_post.symm, f_post.symm, g_post.symm,
+      h_post.symm, i_post.symm, j_post.symm, k_post.symm, l_post.symm]
+  have hx := toBEBytes_xor (bv [e, f, g, h, i, j, k, l]) seq.bv tail.bv (by simp [bv])
+    (tail_post1.trans (congrArg (· ^^^ seq.bv) i1_post))
+  have ha : a1.val = [e1, f1, g1, h1, i2, j1, k1, l1] := by
+    apply List.ext_getElem (by simp)
+    intro n h1 _
+    have : n < 8 := by simpa using h1
+    interval_cases n
+    exacts [e1_post.symm, f1_post.symm, g1_post.symm, h1_post.symm, i2_post.symm, j1_post.symm,
+      k1_post.symm, l1_post.symm]
+  have hb : bv [e1, f1, g1, h1, i2, j1, k1, l1] = tail.bv.toBEBytes := by
+    rw [← ha, a1_post, bv, List.map_map]
+    exact List.map_id _
+  rw [hiv, computeNonce, bv_append, List.zipWith_append (by simp [bv]), rind.exec.bytesBE_eq, ← hx, ← hb]
+  simp [bv, List.replicate_succ]
 
 /-- Refuse an exhausted counter, otherwise prepare the current nonce and successor. -/
 theorem sealing_step_spec (s : high.hpke.Sealing) :
     high.hpke.Sealing.step s ⦃ r =>
       if s.seq.val < 2^64 - 1 then
         ∃ n next, r = .Ok (n, next) ∧ next.val = s.seq.val + 1 ∧
-          bv n.bytes.val = computeNonce (bv s.base_nonce.val) s.seq.bv
+          bv n.val = computeNonce (bv s.base_nonce.val) s.seq.bv
       else r = .Err .MessageLimitReached ⦄ := by
   have h := U64.checked_add_bv_spec s.seq 1#u64
   unfold high.hpke.Sealing.step
@@ -833,7 +851,8 @@ sender unchanged. Success appends the tag and advances exactly once. -/
 theorem sender_seal_spec (he : ∃ e, low.entry.Entry.new_secret = ok e)
     (s : high.hpke.Sender) (key : List Byte) (aad : Slice U8) (buf : alloc.vec.Vec U8)
     (room : buf.length + 16 ≤ Usize.max) {enc dec limit}
-    (hc : Cipher key s.sealing.key buf.length (Seals aad) enc dec limit) [Decidable (limit aad.length)] :
+    (hc : Cipher key s.sealing.key buf.length (fun len => aad.length < 2 ^ 63 ∧ Seals aad len) enc dec limit)
+    [Decidable (limit aad.length)] :
     high.hpke.Sender.seal_in_place_append_tag VecAsMut VecExtend s aad buf ⦃ r =>
       if s.sealing.seq.val < 2^64 - 1 then
         if limit aad.length then r = (.Err .WrongLength, s, buf)
@@ -856,19 +875,19 @@ theorem sender_seal_spec (he : ∃ e, low.entry.Entry.new_secret = ok e)
       core.convert.FromSame.from, bind_tc_ok, WP.spec_ok]
   rename_i h
   obtain ⟨n, next, rfl, hn, hv⟩ := hs
-  have sealOp : rind.x86_64.symmetric.aead.Key.seal_in_place_separate_tag s.sealing.key n aad buf.slice
+  have sealOp : rind.x86_64.symmetric.aead.Key.seal_in_place_separate_tag s.sealing.key ⟨n⟩ aad buf.slice
       ⦃ r => if limit aad.length then r.1 = .Err .WrongLength ∧ r.2 = buf.slice
         else ∃ tag, r.1 = .Ok tag ∧ r.2.length = buf.length ∧
-          (bv r.2.val, bv tag.bytes.val) = enc (bv n.bytes.val) (bv aad.val) (bv buf.val) ⦄ := by
+          (bv r.2.val, bv tag.bytes.val) = enc (bv n.val) (bv aad.val) (bv buf.val) ⦄ := by
     cases hc with
     | aes alg hk =>
-      apply WP.spec_mono (aes_gcm_seal ⟨e, he⟩ alg key _ hk n aad buf.slice)
+      apply WP.spec_mono (aes_gcm_seal ⟨e, he⟩ alg key _ hk ⟨n⟩ aad buf.slice)
       intro r hr
       split at hr
       · rw [ite_eq_left (by assumption)]; exact hr
       · rw [ite_eq_right (by assumption)]; exact hr
     | chacha hk hs =>
-      apply WP.spec_mono (chacha20_poly1305_seal key _ hk n aad buf.slice hs)
+      apply WP.spec_mono (chacha20_poly1305_seal key _ hk ⟨n⟩ aad buf.slice hs.2 hs.1)
       intro r hr
       split at hr
       · rw [ite_eq_right (by change ¬ 2^38 - 64 < buf.slice.length; omega)]; exact hr
@@ -898,7 +917,7 @@ and sequence exhaustion all preserve the entire context for a retry. -/
 theorem recipient_open_spec (he : ∃ e, low.entry.Entry.new_secret = ok e)
     (held : low.entry.Entry.assert_held = ok ())
     (s : high.hpke.Recipient) (key : List Byte) (aad buf : Slice U8) {enc dec limit}
-    (hc : Cipher key s.sealing.key (buf.length - 16) (Opens aad) enc dec limit)
+    (hc : Cipher key s.sealing.key (buf.length - 16) (fun len => aad.length < 2 ^ 63 ∧ Opens aad len) enc dec limit)
     [Decidable (limit aad.length)] :
     high.hpke.Recipient.open_in_place s aad buf ⦃ r =>
       if s.sealing.seq.val < 2^64 - 1 then
@@ -921,16 +940,16 @@ theorem recipient_open_spec (he : ∃ e, low.entry.Entry.new_secret = ok e)
     simp only [ite_eq_right h, WP.spec_ok, and_self]
   rename_i h
   obtain ⟨n, next, rfl, hn, hv⟩ := hs
-  have openOp : rind.x86_64.symmetric.aead.Key.open_in_place s.sealing.key n aad buf ⦃ r =>
+  have openOp : rind.x86_64.symmetric.aead.Key.open_in_place s.sealing.key ⟨n⟩ aad buf ⦃ r =>
       if buf.length < 16 then r.1 = .Err .DecryptFailed else
       if limit aad.length then r.1 = .Err .WrongLength ∧ r.2.val = buf.val.take (buf.length - 16) else
-      let out := dec (bv n.bytes.val) (bv aad.val) (bv (buf.val.take (buf.length - 16)))
+      let out := dec (bv n.val) (bv aad.val) (bv (buf.val.take (buf.length - 16)))
         (bv (buf.val.drop (buf.length - 16)))
       if out.2 then r.1 = .Ok r.2 ∧ bv r.2.val = out.1
       else r.1 = .Err .DecryptFailed ∧ r.2.val = List.replicate (buf.length - 16) 0#u8 ⦄ := by
     cases hc with
     | aes alg hk =>
-      apply WP.spec_mono (aes_gcm_open ⟨e, he⟩ held alg key _ hk n aad buf)
+      apply WP.spec_mono (aes_gcm_open ⟨e, he⟩ held alg key _ hk ⟨n⟩ aad buf)
       intro r hr
       split at hr
       · rw [ite_eq_left (by assumption)]; exact hr
@@ -939,7 +958,7 @@ theorem recipient_open_spec (he : ∃ e, low.entry.Entry.new_secret = ok e)
       · rw [ite_eq_left (by assumption)]; exact hr
       · rw [ite_eq_right (by assumption)]; exact hr
     | chacha hk ho =>
-      apply WP.spec_mono (chacha20_poly1305_open key _ hk n aad buf ho)
+      apply WP.spec_mono (chacha20_poly1305_open key _ hk ⟨n⟩ aad buf ho.2 ho.1)
       intro r hr
       split at hr
       · rw [ite_eq_left (by assumption)]; exact hr

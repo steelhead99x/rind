@@ -1,5 +1,6 @@
 module
 public import Rind.AesKw
+public import Rind.PanicFree
 public import Rind.X86_64.AesCipher
 public import Rind.X86_64.CtEqual
 @[expose] public section
@@ -8,37 +9,43 @@ open Aeneas Aeneas.Std Result rind.vale rind.simd
 namespace rind.x86_64
 open rind.x86_64.aes
 
-/-- A word's 8 bytes as `to_ne_bytes` writes them, little-endian on rind's targets. -/
-abbrev le8 (a : U64) : List (BitVec 8) := a.bv.toLEBytes
+theorem toBEBytes_cast {w w' : Nat} (h : w = w') (x : BitVec w) : (x.cast h).toBEBytes = x.toBEBytes := by
+  subst h; rfl
 
-theorem le8_from (arr : Std.Array U8 8#usize) : le8 (core.num.U64.from_le_bytes arr) = bvs arr.val := by
-  exact (toLEBytes_cast (by simp) _).trans (toLEBytes_fromLEBytes (List.map U8.bv arr.val))
+theorem toBEBytes_fromBEBytes (l : List (BitVec 8)) : (BitVec.fromBEBytes l).toBEBytes = l := by
+  rw [BitVec.toBEBytes, BitVec.fromBEBytes, toLEBytes_cast, toLEBytes_fromLEBytes, List.reverse_reverse]
 
-theorem bvs_to_le (a : U64) : bvs (core.num.U64.to_le_bytes a).val = le8 a := by
-  simp [core.num.U64.to_le_bytes, bvs, List.map_map, Function.comp_def]
+theorem toBEBytes_xor {w : Nat} (x y : BitVec w) :
+    (x ^^^ y).toBEBytes = xorBytes x.toBEBytes y.toBEBytes := by
+  simp only [BitVec.toBEBytes, toLEBytes_xor, xorBytes]
+  exact List.reverse_zipWith (by simp)
 
-theorem le8_xor (a b : U64) : le8 (a ^^^ b) = xorBytes (le8 a) (le8 b) := by
-  exact toLEBytes_xor a.bv b.bv
-
-theorem le8_to_be (t : U64) : le8 (core.num.U64.from_le_bytes (core.num.U64.to_be_bytes t)) = be64 t.val := by
-  rw [le8_from]
-  simp [core.num.U64.to_be_bytes, bvs, List.map_map, Function.comp_def, toBEBytes_64]
+/-- `xor_step` XORs the step into A, big-endian. -/
+@[step]
+theorem xor_step_spec (a : Std.Array U8 8#usize) (t : U64) :
+    mid.aes_kw.xor_step a t ⦃ r => bvs r.val = xorBytes (bvs a.val) (be64 t.val) ⦄ := by
+  have hto (x : U64) : bvs (core.num.U64.to_be_bytes x).val = x.bv.toBEBytes := by
+    simp [core.num.U64.to_be_bytes, bvs, List.map_map, Function.comp_def]
+  have hfrom : (core.num.U64.from_be_bytes a).bv.toBEBytes = bvs a.val :=
+    (toBEBytes_cast (by simp) _).trans (toBEBytes_fromBEBytes _)
+  unfold mid.aes_kw.xor_step
+  simp only [lift, bind_ok, WP.spec_ok]
+  exact (hto _).trans ((toBEBytes_xor (core.num.U64.from_be_bytes a).bv t.bv).trans
+    (congrArg₂ xorBytes hfrom (toBEBytes_64 t.bv)))
 
 @[step]
-theorem block_spec (a : U64) (ri : Std.Array U8 8#usize) :
-    mid.aes_kw.block a ri ⦃ blk => bvs blk.val = le8 a ++ bvs ri.val ⦄ := by
+theorem block_spec (a ri : Std.Array U8 8#usize) :
+    mid.aes_kw.block a ri ⦃ blk => bvs blk.val = bvs a.val ++ bvs ri.val ⦄ := by
   unfold mid.aes_kw.block
-  simp only [core.num.U64.to_ne_bytes]
   step*
-  set L := (core.num.U64.to_le_bytes a).val
-  have hL : L.length = 8 := by simp [L]
-  have e1 := rind.spec.setSlice!_append [] (List.replicate 8 0#u8) (List.replicate 8 0#u8) L (by simp [hL])
-  have e2 := rind.spec.setSlice!_append L (List.replicate 8 0#u8) [] ri.val (by simp)
+  have hL : a.val.length = 8 := by simp
+  have e1 := rind.spec.setSlice!_append [] (List.replicate 8 0#u8) (List.replicate 8 0#u8) a.val (by simp)
+  have e2 := rind.spec.setSlice!_append a.val (List.replicate 8 0#u8) [] ri.val (by simp)
   simp only [List.length_nil, List.nil_append, List.append_nil, hL] at e1 e2
   have e0 : (Std.Array.repeat 16#usize 0#u8).val = List.replicate 8 0#u8 ++ List.replicate 8 0#u8 := by
     simp
   rw [s3_post2, s5_post, s4_post, s2_post, s_post2, e0, s1_post, Std.Array.val_to_slice, e1, Std.Array.val_to_slice, e2]
-  simp [bvs, L, bvs_to_le a]
+  simp [bvs]
 
 theorem enc_bytes {alg : Algorithm} {key : List (BitVec 8)} {k : mid.aes.Aes} (hk : AesIs alg key k)
     (b : Std.Array U8 16#usize) :
@@ -50,6 +57,7 @@ theorem dec_bytes {alg : Algorithm} {key : List (BitVec 8)} {k : low.x86_64.aes.
     low.x86_64.aes.AesDecKey.decrypt_block k b ⦃ out => bvs out.val = aesBlockDecrypt alg key (bvs b.val) ⦄ := by
   rw [aes_decrypt alg key k hk b, WP.spec_ok, store_bytes]; rfl
 
+-- BEGIN assembly
 /-- `expand_copy` passes `AesKey::new` its key unchanged. -/
 theorem expand_copy_eq (n : Usize) (key : Slice U8) (hn : n.val ≤ 32) (hk : key.length = n.val) :
     mid.aes.expand_copy n key = low.x86_64.aes.AesKey.new key := by
@@ -72,10 +80,12 @@ theorem expand_key_eq (key : Slice U8) (hk : key.length = 16 ∨ key.length = 24
   · rw [expand_key_24_eq key hk]; exact expand_copy_eq _ key (by simp) (by simpa using hk)
   · rw [expand_key_32_eq key hk]; exact expand_copy_eq _ key (by simp) (by simpa using hk)
 
-theorem aes_key_new_spec (h : RunsAes) (alg : Algorithm) (key : Slice U8) (hk : key.length = 4 * nk alg) :
+/-- `AesKey::new` of a key of `alg`'s length holds its round keys. -/
+theorem enc_key_new_mode_spec (h : RunsAes) (alg : Algorithm) (key : Slice U8) (hk : key.length = 4 * nk alg) :
     low.x86_64.aes.AesKey.new key ⦃ k => AesIs alg (bvs key.val) k ⦄ := by
   rw [← expand_key_eq key (by cases alg <;> simp only [nk] at hk <;> omega)]
   exact expand_key_mode_spec h alg key hk
+-- END assembly
 
 /-- The KEK holds the key bytes `kek`, which `alg` sizes. -/
 def KekIs (alg : Algorithm) (kek : List (BitVec 8)) (self : mid.aes_kw.AesKek) : Prop :=
@@ -121,24 +131,25 @@ theorem kek_new_spec (h : RunsAes) (alg : Algorithm) (algorithm : cipher.Algorit
 abbrev chunks (r : Slice (Std.Array U8 8#usize)) : List (List (BitVec 8)) := r.val.map fun x => bvs x.val
 
 theorem wrap_pass_loop_spec {alg : Algorithm} {key : List (BitVec 8)} {aes : mid.aes.Aes} (hk : AesIs alg key aes)
-    (n j : Nat) (iter : core.ops.range.Range Usize) (a t : U64) (r : Slice (Std.Array U8 8#usize))
+    (n j : Nat) (iter : core.ops.range.Range Usize) (a : Std.Array U8 8#usize) (t : U64)
+    (r : Slice (Std.Array U8 8#usize))
     (hn : r.length = n) (he : iter.end.val = n) (hs : iter.start.val ≤ n)
     (ht : t.val = j * n + iter.start.val) (hb : j * n + n < 2 ^ 64) :
     mid.aes_kw.wrap_pass_loop iter aes a t r ⦃ res =>
-      res.2.length = n ∧ (le8 res.1, chunks res.2) =
-        (List.range' (j * n + iter.start.val) (n - iter.start.val)).foldl (wStep alg key n) (le8 a, chunks r) ⦄ := by
+      res.2.length = n ∧ (bvs res.1.val, chunks res.2) =
+        (List.range' (j * n + iter.start.val) (n - iter.start.val)).foldl (wStep alg key n) (bvs a.val, chunks r) ⦄ := by
   unfold mid.aes_kw.wrap_pass_loop
   apply loop.spec_decr_nat (fun x => n - x.1.start.val)
     (fun x => x.1.start.val ≤ n ∧ x.1.end.val = n ∧ x.2.2.2.length = n ∧ x.2.2.1.val = j * n + x.1.start.val ∧
-      (List.range' (j * n + x.1.start.val) (n - x.1.start.val)).foldl (wStep alg key n) (le8 x.2.1, chunks x.2.2.2) =
-      (List.range' (j * n + iter.start.val) (n - iter.start.val)).foldl (wStep alg key n) (le8 a, chunks r))
+      (List.range' (j * n + x.1.start.val) (n - x.1.start.val)).foldl (wStep alg key n)
+        (bvs x.2.1.val, chunks x.2.2.2) =
+      (List.range' (j * n + iter.start.val) (n - iter.start.val)).foldl (wStep alg key n) (bvs a.val, chunks r))
   · rintro ⟨it, a, t, r⟩ ⟨hs, he, hn, ht, hf⟩
     simp only at hs he hn ht hf ⊢
     unfold mid.aes_kw.wrap_pass_loop.body
     by_cases hlt : it.start.val < it.end.val
     · step with core.iter.range.IteratorRange.next_Usize_some_spec as ⟨o, it', ho, hst, hen⟩
       subst ho
-      simp only [core.num.U64.from_ne_bytes, core.num.U64.to_be]
       step*
       step with enc_bytes hk a2 as ⟨out, hout⟩
       have h8 : (8#usize : Usize).val ≤ out.to_slice.length := by simp
@@ -159,7 +170,7 @@ theorem wrap_pass_loop_spec {alg : Algorithm} {key : List (BitVec 8)} {aes : mid
       have hri : (chunks r)[it.start.val]! = bvs a1.val := by
         rw [a1_post]; simp [chunks, getElem!_pos, hn, hi]
       simp only [wStep, hmod, hri, ← a2_post, ← hout]
-      rw [le8_xor, le8_to_be, le8_from, t1_post, ht]
+      rw [a4_post, t1_post, ht]
       congr 1
       · simp [bvs, List.map_take]
       · simp [s2_post, chunks, List.map_set, bvs, List.map_drop]
@@ -180,29 +191,29 @@ theorem cast_u64 (x : Usize) : (UScalar.cast .U64 x).val = x.val := by
   rw [UScalar.cast_val_eq]; simp only [UScalarTy.numBits]; exact Nat.mod_eq_of_lt (usize_lt x)
 
 theorem wrap_pass_spec {alg : Algorithm} {key : List (BitVec 8)} {aes : mid.aes.Aes} (hk : AesIs alg key aes)
-    (j : Nat) (a t : U64) (r : Slice (Std.Array U8 8#usize))
+    (j : Nat) (a : Std.Array U8 8#usize) (t : U64) (r : Slice (Std.Array U8 8#usize))
     (ht : t.val = j * r.length) (hb : j * r.length + r.length < 2 ^ 64) :
     mid.aes_kw.wrap_pass aes a t r ⦃ res =>
-      res.2.length = r.length ∧ (le8 res.1, chunks res.2) =
-        (List.range' (j * r.length) r.length).foldl (wStep alg key r.length) (le8 a, chunks r) ⦄ := by
+      res.2.length = r.length ∧ (bvs res.1.val, chunks res.2) =
+        (List.range' (j * r.length) r.length).foldl (wStep alg key r.length) (bvs a.val, chunks r) ⦄ := by
   unfold mid.aes_kw.wrap_pass
   apply WP.spec_mono (wrap_pass_loop_spec hk r.length j _ a t r rfl (by simp) (by simp) (by simpa using ht) hb)
   intro res hres
   simpa using hres
 
 theorem wrap_blocks_loop_spec {alg : Algorithm} {key : List (BitVec 8)} {aes : mid.aes.Aes}
-    (hk : AesIs alg key aes) (n : Nat) (iter : core.ops.range.Range U64) (r : Slice (Std.Array U8 8#usize))
-    (nn a : U64) (hn : r.length = n) (hnn : nn.val = n) (he : iter.end.val = 6) (hs : iter.start.val ≤ 6)
-    (hb : 6 * n < 2 ^ 64) :
-    mid.aes_kw.wrap_blocks_loop iter aes r nn a ⦃ res =>
-      res.1.length = n ∧ (le8 res.2, chunks res.1) =
-        (List.range' (iter.start.val * n) ((6 - iter.start.val) * n)).foldl (wStep alg key n) (le8 a, chunks r) ⦄ := by
+    (hk : AesIs alg key aes) (n : Nat) (iter : core.ops.range.Range U64) (a : Std.Array U8 8#usize)
+    (r : Slice (Std.Array U8 8#usize)) (nn : U64) (hn : r.length = n) (hnn : nn.val = n)
+    (he : iter.end.val = 6) (hs : iter.start.val ≤ 6) (hb : 6 * n < 2 ^ 64) :
+    mid.aes_kw.wrap_blocks_loop iter aes a r nn ⦃ res =>
+      res.2.length = n ∧ (bvs res.1.val, chunks res.2) =
+        (List.range' (iter.start.val * n) ((6 - iter.start.val) * n)).foldl (wStep alg key n) (bvs a.val, chunks r) ⦄ := by
   unfold mid.aes_kw.wrap_blocks_loop
   apply loop.spec_decr_nat (fun x => 6 - x.1.start.val)
-    (fun x => x.1.start.val ≤ 6 ∧ x.1.end.val = 6 ∧ x.2.1.length = n ∧
-      (List.range' (x.1.start.val * n) ((6 - x.1.start.val) * n)).foldl (wStep alg key n) (le8 x.2.2, chunks x.2.1) =
-      (List.range' (iter.start.val * n) ((6 - iter.start.val) * n)).foldl (wStep alg key n) (le8 a, chunks r))
-  · rintro ⟨it, r, a⟩ ⟨hs, he, hn, hf⟩
+    (fun x => x.1.start.val ≤ 6 ∧ x.1.end.val = 6 ∧ x.2.2.length = n ∧
+      (List.range' (x.1.start.val * n) ((6 - x.1.start.val) * n)).foldl (wStep alg key n) (bvs x.2.1.val, chunks x.2.2) =
+      (List.range' (iter.start.val * n) ((6 - iter.start.val) * n)).foldl (wStep alg key n) (bvs a.val, chunks r))
+  · rintro ⟨it, a, r⟩ ⟨hs, he, hn, hf⟩
     simp only at hs he hn hf ⊢
     unfold mid.aes_kw.wrap_blocks_loop.body
     by_cases hlt : it.start.val < it.end.val
@@ -216,7 +227,6 @@ theorem wrap_blocks_loop_spec {alg : Algorithm} {key : List (BitVec 8)} {aes : m
       step as ⟨i, i_post⟩
       step with wrap_pass_spec hk it.start.val a i r (by rw [i_post, hnn, hn]) (by rw [hn]; omega)
         as ⟨ra, rr, hl, hres⟩
-      try simp only [WP.spec_ok]
       refine ⟨by omega, by rw [hen]; exact he, by rw [hl, hn], ?_, by omega⟩
       rw [← hf]
       obtain ⟨m, hm⟩ : ∃ m, 6 - it.start.val = m + 1 := ⟨6 - it.start.val - 1, by omega⟩
@@ -238,39 +248,37 @@ theorem wrap_blocks_spec {alg : Algorithm} {key : List (BitVec 8)} {aes : mid.ae
       res.2.length = r.length ∧ (bvs res.1.val, chunks res.2) =
         (List.range (6 * r.length)).foldl (wStep alg key r.length) (bvs a.val, chunks r) ⦄ := by
   unfold mid.aes_kw.wrap_blocks
-  simp only [core.num.U64.from_ne_bytes, core.num.U64.to_ne_bytes, bind_ok]
   step as ⟨nn, hnn⟩
-  step with wrap_blocks_loop_spec hk r.length { start := 0#u64, «end» := 6#u64 } r nn _ rfl
-    (by rw [hnn, cast_u64, Slice.len_val]) (by simp) (by simp) hb as ⟨rr, ra, hl, hres⟩
-  try simp only [WP.spec_ok]
+  step with wrap_blocks_loop_spec hk r.length { start := 0#u64, «end» := 6#u64 } a r nn rfl
+    (by rw [hnn, cast_u64, Slice.len_val]) (by simp) (by simp) hb as ⟨res, hl, hres⟩
   refine ⟨hl, ?_⟩
-  rw [bvs_to_le, hres, le8_from]
+  rw [hres]
   simp [List.range_eq_range']
 
 theorem unwrap_pass_loop_spec {alg : Algorithm} {key : List (BitVec 8)} {aes : low.x86_64.aes.AesDecKey}
-    (hk : AesDecIs alg key aes) (n p : Nat) (iter : core.ops.range.Range Usize) (a t : U64)
+    (hk : AesDecIs alg key aes) (n p : Nat) (iter : core.ops.range.Range Usize) (a : Std.Array U8 8#usize) (t : U64)
     (r : Slice (Std.Array U8 8#usize)) (hn : r.length = n) (he : iter.end.val = n) (hs : iter.start.val ≤ n)
     (ht : t.val = p * n + n - iter.start.val) (hb : p * n + n < 2 ^ 64) :
     mid.aes_kw.unwrap_pass_loop iter aes a t r ⦃ res =>
-      res.2.length = n ∧ (le8 res.1, chunks res.2) =
-        (List.range' (p * n) (n - iter.start.val)).reverse.foldl (uStep alg key n) (le8 a, chunks r) ⦄ := by
+      res.2.length = n ∧ (bvs res.1.val, chunks res.2) =
+        (List.range' (p * n) (n - iter.start.val)).reverse.foldl (uStep alg key n) (bvs a.val, chunks r) ⦄ := by
   unfold mid.aes_kw.unwrap_pass_loop
   apply loop.spec_decr_nat (fun x => n - x.1.start.val)
     (fun x => x.1.start.val ≤ n ∧ x.1.end.val = n ∧ x.2.2.2.length = n ∧
       x.2.2.1.val = p * n + n - x.1.start.val ∧
-      (List.range' (p * n) (n - x.1.start.val)).reverse.foldl (uStep alg key n) (le8 x.2.1, chunks x.2.2.2) =
-      (List.range' (p * n) (n - iter.start.val)).reverse.foldl (uStep alg key n) (le8 a, chunks r))
+      (List.range' (p * n) (n - x.1.start.val)).reverse.foldl (uStep alg key n) (bvs x.2.1.val, chunks x.2.2.2) =
+      (List.range' (p * n) (n - iter.start.val)).reverse.foldl (uStep alg key n) (bvs a.val, chunks r))
   · rintro ⟨it, a, t, r⟩ ⟨hs, he, hn, ht, hf⟩
     simp only at hs he hn ht hf ⊢
     unfold mid.aes_kw.unwrap_pass_loop.body
     by_cases hlt : it.start.val < it.end.val
     · step with core.iter.range.IteratorRange.next_Usize_some_spec as ⟨o, it', ho, hst, hen⟩
       subst ho
-      simp only [core.num.U64.from_ne_bytes, core.num.U64.to_be, bind_ok, lift]
       have hi : it.start.val < n := by omega
       step as ⟨i1, hi1⟩
       step as ⟨i2, hi2⟩
       step as ⟨a1, ha1⟩
+      step as ⟨a2, ha2⟩
       step as ⟨b, hbk⟩
       have ht1' : (1#u64 : U64).val ≤ t.val := by simp; omega
       step as ⟨t1, ht1⟩
@@ -291,12 +299,12 @@ theorem unwrap_pass_loop_spec {alg : Algorithm} {key : List (BitVec 8)} {aes : l
       have hkk : p * n + 1 * m = p * n + i2.val := by omega
       have hmod : (p * n + i2.val) % n = i2.val := by
         rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt (by omega)]
-      have hri : (chunks r)[i2.val]! = bvs a1.val := by
+      have hri : (chunks r)[i2.val]! = bvs a2.val := by
         have hi2n : i2.val < n := by omega
-        rw [ha1]; simp [chunks, getElem!_pos, hn, hi2n]
-      rw [le8_xor, le8_to_be] at hbk
+        rw [ha2]; simp [chunks, getElem!_pos, hn, hi2n]
+      rw [ha1] at hbk
       simp only [uStep, hkk, hmod, hri]
-      rw [show p * n + i2.val + 1 = t.val by omega, ← hbk, ← hb1, le8_from]
+      rw [show p * n + i2.val + 1 = t.val by omega, ← hbk, ← hb1]
       congr 1
       · simp [bvs, List.map_take]
       · simp [s2_post, chunks, List.map_set, bvs, List.map_drop]
@@ -309,11 +317,12 @@ theorem unwrap_pass_loop_spec {alg : Algorithm} {key : List (BitVec 8)} {aes : l
   · exact ⟨hs, he, hn, ht, rfl⟩
 
 theorem unwrap_pass_spec {alg : Algorithm} {key : List (BitVec 8)} {aes : low.x86_64.aes.AesDecKey}
-    (hk : AesDecIs alg key aes) (p : Nat) (a t : U64) (r : Slice (Std.Array U8 8#usize))
+    (hk : AesDecIs alg key aes) (p : Nat) (a : Std.Array U8 8#usize) (t : U64)
+    (r : Slice (Std.Array U8 8#usize))
     (ht : t.val = p * r.length + r.length) (hb : p * r.length + r.length < 2 ^ 64) :
     mid.aes_kw.unwrap_pass aes a t r ⦃ res =>
-      res.2.length = r.length ∧ (le8 res.1, chunks res.2) =
-        (List.range' (p * r.length) r.length).reverse.foldl (uStep alg key r.length) (le8 a, chunks r) ⦄ := by
+      res.2.length = r.length ∧ (bvs res.1.val, chunks res.2) =
+        (List.range' (p * r.length) r.length).reverse.foldl (uStep alg key r.length) (bvs a.val, chunks r) ⦄ := by
   unfold mid.aes_kw.unwrap_pass
   apply WP.spec_mono (unwrap_pass_loop_spec hk r.length p _ a t r rfl (by simp) (by simp)
     (by simpa using ht) hb)
@@ -321,18 +330,18 @@ theorem unwrap_pass_spec {alg : Algorithm} {key : List (BitVec 8)} {aes : low.x8
   simpa using hres
 
 theorem unwrap_blocks_loop_spec {alg : Algorithm} {key : List (BitVec 8)} {aes : low.x86_64.aes.AesDecKey}
-    (hk : AesDecIs alg key aes) (n : Nat) (iter : core.ops.range.Range U64) (r : Slice (Std.Array U8 8#usize))
-    (nn a : U64) (hn : r.length = n) (hnn : nn.val = n) (he : iter.end.val = 6) (hs : iter.start.val ≤ 6)
-    (hb : 6 * n < 2 ^ 64) :
-    mid.aes_kw.unwrap_blocks_loop iter aes r nn a ⦃ res =>
-      res.1.length = n ∧ (le8 res.2, chunks res.1) =
-        (List.range' 0 ((6 - iter.start.val) * n)).reverse.foldl (uStep alg key n) (le8 a, chunks r) ⦄ := by
+    (hk : AesDecIs alg key aes) (n : Nat) (iter : core.ops.range.Range U64) (a : Std.Array U8 8#usize)
+    (r : Slice (Std.Array U8 8#usize)) (nn : U64) (hn : r.length = n) (hnn : nn.val = n)
+    (he : iter.end.val = 6) (hs : iter.start.val ≤ 6) (hb : 6 * n < 2 ^ 64) :
+    mid.aes_kw.unwrap_blocks_loop iter aes a r nn ⦃ res =>
+      res.2.length = n ∧ (bvs res.1.val, chunks res.2) =
+        (List.range' 0 ((6 - iter.start.val) * n)).reverse.foldl (uStep alg key n) (bvs a.val, chunks r) ⦄ := by
   unfold mid.aes_kw.unwrap_blocks_loop
   apply loop.spec_decr_nat (fun x => 6 - x.1.start.val)
-    (fun x => x.1.start.val ≤ 6 ∧ x.1.end.val = 6 ∧ x.2.1.length = n ∧
-      (List.range' 0 ((6 - x.1.start.val) * n)).reverse.foldl (uStep alg key n) (le8 x.2.2, chunks x.2.1) =
-      (List.range' 0 ((6 - iter.start.val) * n)).reverse.foldl (uStep alg key n) (le8 a, chunks r))
-  · rintro ⟨it, r, a⟩ ⟨hs, he, hn, hf⟩
+    (fun x => x.1.start.val ≤ 6 ∧ x.1.end.val = 6 ∧ x.2.2.length = n ∧
+      (List.range' 0 ((6 - x.1.start.val) * n)).reverse.foldl (uStep alg key n) (bvs x.2.1.val, chunks x.2.2) =
+      (List.range' 0 ((6 - iter.start.val) * n)).reverse.foldl (uStep alg key n) (bvs a.val, chunks r))
+  · rintro ⟨it, a, r⟩ ⟨hs, he, hn, hf⟩
     simp only at hs he hn hf ⊢
     unfold mid.aes_kw.unwrap_blocks_loop.body
     by_cases hlt : it.start.val < it.end.val
@@ -349,7 +358,6 @@ theorem unwrap_blocks_loop_spec {alg : Algorithm} {key : List (BitVec 8)} {aes :
       have h5 : (5 - it.start.val) * n ≤ 5 * n := Nat.mul_le_mul_right _ (by omega)
       step with unwrap_pass_spec hk (5 - it.start.val) a i1 r
         (by rw [i1_post, i_post, hnn, hn, ← h65]) (by rw [hn]; omega) as ⟨ra, rr, hl, hres⟩
-      try simp only [WP.spec_ok]
       refine ⟨by omega, by rw [hen]; exact he, by rw [hl, hn], ?_, by omega⟩
       rw [← hf]
       obtain ⟨m, hm⟩ : ∃ m, 6 - it.start.val = m + 1 := ⟨6 - it.start.val - 1, by omega⟩
@@ -374,13 +382,11 @@ theorem unwrap_blocks_spec {alg : Algorithm} {key : List (BitVec 8)} {aes : low.
       res.2.length = r.length ∧ (bvs res.1.val, chunks res.2) =
         (List.range (6 * r.length)).reverse.foldl (uStep alg key r.length) (bvs a.val, chunks r) ⦄ := by
   unfold mid.aes_kw.unwrap_blocks
-  simp only [core.num.U64.from_ne_bytes, core.num.U64.to_ne_bytes, bind_ok]
   step as ⟨nn, hnn⟩
-  step with unwrap_blocks_loop_spec hk r.length { start := 0#u64, «end» := 6#u64 } r nn _ rfl
-    (by rw [hnn, cast_u64, Slice.len_val]) (by simp) (by simp) hb as ⟨rr, ra, hl, hres⟩
-  try simp only [WP.spec_ok]
+  step with unwrap_blocks_loop_spec hk r.length { start := 0#u64, «end» := 6#u64 } a r nn rfl
+    (by rw [hnn, cast_u64, Slice.len_val]) (by simp) (by simp) hb as ⟨res, hl, hres⟩
   refine ⟨hl, ?_⟩
-  rw [bvs_to_le, hres, le8_from]
+  rw [hres]
   simp [List.range_eq_range']
 
 /-! ## The API -/
@@ -465,7 +471,7 @@ theorem kek_wrap_spec (h : RunsAes) {alg : Algorithm} {kek : List (BitVec 8)} {s
   subst r1
   simp only [low.ct.secret_slice, bind_ok]
   step with kek_key_spec hk as ⟨s, hsl, hsb⟩
-  step with aes_key_new_spec h alg s hsl as ⟨ak, hak⟩
+  step with enc_key_new_mode_spec h alg s hsl as ⟨ak, hak⟩
   rw [hsb] at hak
   simp only [core.mem.manually_drop.ManuallyDrop.new, core.mem.manually_drop.ManuallyDrop.Insts.CoreOpsDerefDeref.deref,
     bind_ok]
@@ -653,7 +659,7 @@ theorem kek_wrap_padded_spec (h : RunsAes) {alg : Algorithm} {kek : List (BitVec
   set r2 := split_at_mut_back1 (r_key1, r_pad1) with hr2def
   simp only [low.ct.secret_slice, bind_ok]
   step with kek_key_spec hk as ⟨s6, hsl, hsb⟩
-  step with aes_key_new_spec h alg s6 hsl as ⟨ak, hak⟩
+  step with enc_key_new_mode_spec h alg s6 hsl as ⟨ak, hak⟩
   rw [hsb] at hak
   simp only [core.mem.manually_drop.ManuallyDrop.new,
     core.mem.manually_drop.ManuallyDrop.Insts.CoreOpsDerefDeref.deref, bind_ok]
@@ -1109,5 +1115,16 @@ theorem kek_unwrap_key_spec (h : RunsAes) (hheld : low.entry.Entry.assert_held =
       · obtain ⟨rfl, hp⟩ := hpost
         simpa using hp
   · exact kek_unwrap_padded_spec h hheld hk wrapped key
+
+/-- Unwrapping never panics, whatever the wrapped key. -/
+theorem kek_unwrap_panic_free (h : RunsAes) (hheld : low.entry.Entry.assert_held = ok ())
+    {alg : Algorithm} {kek : List (BitVec 8)} {self : mid.aes_kw.AesKek} (hk : KekIs alg kek self)
+    (mode : mid.aes_kw.Mode) (wrapped key : Slice U8) :
+    PanicFree (mid.aes_kw.AesKek.unwrap self wrapped key) ∧
+    PanicFree (mid.aes_kw.AesKek.unwrap_padded self wrapped key) ∧
+    PanicFree (mid.aes_kw.AesKek.unwrap_key self mode wrapped key) :=
+  ⟨.of_spec (kek_unwrap_spec h hheld hk wrapped key),
+    .of_spec (kek_unwrap_padded_spec h hheld hk wrapped key),
+    .of_spec (kek_unwrap_key_spec h hheld hk mode wrapped key)⟩
 
 end rind.x86_64

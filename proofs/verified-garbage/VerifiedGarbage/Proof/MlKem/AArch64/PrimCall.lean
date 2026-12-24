@@ -3,7 +3,9 @@ module
 public import VerifiedGarbage.Proof.MlKem.AArch64.AddSub
 public import VerifiedGarbage.Proof.MlKem.AArch64.CompressEncode
 public import VerifiedGarbage.Proof.MlKem.AArch64.DecodeDecompress
-public import VerifiedGarbage.Proof.MlKem.AArch64.Sample
+public import VerifiedGarbage.Proof.MlKem.AArch64.KeccakCall
+public import VerifiedGarbage.Proof.MlKem.AArch64.SampleLoop
+public import VerifiedGarbage.Proof.Framework.RelCT
 public import VerifiedGarbage.Proof.MlKem.AArch64.Codec16.DecBase
 public import VerifiedGarbage.Proof.MlKem.AArch64.NttCommon
 public import VerifiedGarbage.Proof.MlKem.AArch64.Cbd16.Base

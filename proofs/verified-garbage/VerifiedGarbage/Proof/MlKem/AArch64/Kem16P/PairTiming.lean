@@ -11,7 +11,6 @@ import VerifiedGarbage.Proof.Framework.RelCTAssoc
 import VerifiedGarbage.Proof.Framework.AArch64.Syms
 import VerifiedGarbage.Proof.Framework.Offset
 import Std.Tactic.BVDecide.Normalize.Prop
-import VerifiedGarbage.TCB.Axioms
 meta import VerifiedGarbage.Proof.MlKem.AArch64.Kem16P.Pair
 meta import VerifiedGarbage.Proof.MlKem.AArch64.Hybrid.PairTiming
 meta import VerifiedGarbage.Proof.MlKem.AArch64.Paired.PairTiming
@@ -23,7 +22,6 @@ meta import VerifiedGarbage.Proof.Framework.RelCTAssoc
 meta import VerifiedGarbage.Proof.Framework.AArch64.Syms
 meta import VerifiedGarbage.Proof.Framework.Offset
 meta import Std.Tactic.BVDecide.Normalize.Prop
-meta import VerifiedGarbage.TCB.Axioms
 public import VerifiedGarbage.Proof.AesGcm.AArch64.RelBase
 meta import VerifiedGarbage.Proof.AesGcm.AArch64.RelBase
 public import VerifiedGarbage.Proof.MlKem.AArch64.Kem16P.Squeeze

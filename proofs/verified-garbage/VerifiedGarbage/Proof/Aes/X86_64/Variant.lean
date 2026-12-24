@@ -2,7 +2,9 @@ module
 
 public import VerifiedGarbage.Proof.Framework.X86_64.CalleeSide
 public import VerifiedGarbage.Proof.Aes.X86_64.Vaes.Ctr32
-public import VerifiedGarbage.Proof.Aes.X86_64.ExpandKey
+public import VerifiedGarbage.Proof.Aes.X86_64.Ctr32
+public import VerifiedGarbage.Proof.Framework.X86_64.Straight
+public import VerifiedGarbage.Proof.Aes.KeyWords
 import VerifiedGarbage.Proof.Aes.X86_64.AesNi.ExpandKey
 public import VerifiedGarbage.Impl.Aes.X86_64.Callee
 public import VerifiedGarbage.Proof.Framework.X86_64.Depth
@@ -161,54 +163,6 @@ def Ctr32Impl.space (v : Ctr32Impl) : Impl.Aes.X86_64.Space :=
   | none, none => .full
 
 namespace Ctr32Impl
-
-theorem scalar_nosp : NoSp Impl.Aes.X86_64.Ctr32.scalar.code := by
-  have : ((instrs Impl.Aes.X86_64.Ctr32.scalar.code).all fun i => !Taint.clobbers i .rsp) = true := by
-    rw [← Code.allInstrs_eq]; lit_decide
-  exact fun i hi => by simpa using List.all_eq_true.mp this i hi
-
-theorem expandKey_nosp : NoSp Impl.Aes.X86_64.ExpandKey.scalar.code := by
-  have : ((instrs Impl.Aes.X86_64.ExpandKey.scalar.code).all fun i => !Taint.clobbers i .rsp) = true := by
-    rw [← Code.allInstrs_eq]; lit_decide
-  exact fun i hi => by simpa using List.all_eq_true.mp this i hi
-
-theorem scalarTo_nosp : NoSp Impl.Aes.X86_64.Ctr32.scalarTo.code := by
-  have : ((instrs Impl.Aes.X86_64.Ctr32.scalarTo.code).all fun i => !Taint.clobbers i .rsp) = true := by
-    rw [← Code.allInstrs_eq]; lit_decide
-  exact fun i hi => by simpa using List.all_eq_true.mp this i hi
-
-/-- `vg_aes_ctr32_to`, the bitsliced implementation out of place. -/
-def scalarTo : Ctr32ToImpl where
-  level := .sse
-  callee := .scalarTo
-  depth := by lit_decide
-  ok := ctr32To_correct
-  ct := ctr32To_ct
-  nosp := scalarTo_nosp
-  mxcsr := by lit_decide
-  spSafe := Code.all_of_spTest (by lit_decide)
-
-/-- The bitsliced implementation, `vg_aes_ctr32`, in the baseline ISA. -/
-def scalar : Ctr32Impl where
-  level := .sse
-  callee := .scalar
-  depth := by lit_decide
-  ok := ctr32_correct
-  ct := ctr32_ct
-  nosp := scalar_nosp
-  mxcsr := by lit_decide
-  spSafe := Code.all_of_spTest (by lit_decide)
-  suffix := ""
-  features := []
-  ctrTo := scalarTo
-  small := some { ok := ctr32S_correct, ct := ctr32S_ct }
-  expand := .scalar
-  expandDepth := by lit_decide
-  expandOk := expandKey_correct
-  expandCt := expandKey_ct
-  expandNosp := expandKey_nosp
-  expandMxcsr := by lit_decide
-  expandSpSafe := Code.all_of_spTest (by lit_decide)
 
 theorem aesni_nosp : NoSp Impl.Aes.X86_64.Ctr32.aesni.code := by
   have : ((instrs Impl.Aes.X86_64.Ctr32.aesni.code).all fun i => !Taint.clobbers i .rsp) = true := by

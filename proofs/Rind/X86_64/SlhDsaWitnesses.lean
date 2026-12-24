@@ -76,7 +76,7 @@ theorem verify (h : Checks) (h5 : RunsSha512) (h3 : RunsSha3) (he : ∃ e, low.e
     hypotheses_of% SlhDsaApi.api_verify_spec :=
   ⟨blocks h, h5, h3, he, Unit, _, _, alg, sha2_128s, member, constants, glue h, pk,
     Array.repeat 32#usize 0#u8, empty, empty, empty,
-    by simp [empty, Slice.length, maxInput, U64.max_eq], trivial⟩
+    by simp [empty, Slice.length, maxInput, U64.max_eq], /- armv7: by decide, -/ trivial⟩
 
 theorem load (h : Checks) (h5 : RunsSha512) (h3 : RunsSha3) :
     hypotheses_of% SlhDsaSign.from_secret_key_spec :=
@@ -105,7 +105,7 @@ theorem sign (h : Checks) (h5 : RunsSha512) (h3 : RunsSha3) (hf : getrandom.Retu
   obtain ⟨r, out, hl, hr⟩ := fill hf
   exact ⟨blocks h, h5, h3, (blocks h).entry, Unit, _, _, alg, sha2_128s, member, constants, glue h, sk, rfl,
     ⟨⟨Array.repeat 64#usize 0#u8⟩, Array.repeat 32#usize 0#u8⟩, empty, empty,
-    by simp [empty, Slice.length, maxInput, U64.max_eq],
+    by simp [empty, Slice.length, maxInput, U64.max_eq], /- armv7: by decide, -/
     r, out, hl, hr, trivial⟩
 
 end rind.x86_64.witness.slh

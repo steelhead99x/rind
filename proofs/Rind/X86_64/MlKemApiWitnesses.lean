@@ -18,8 +18,8 @@ open rind.witness.mlKem
 private abbrev ps : ParameterSet := .ML_KEM_512
 private abbrev X := Marker ps
 private theorem hP : IsSet ps (base ps) := base_set ps
-private theorem hkc : VgKeyPairChecks ps := fun h => by cases h
-private theorem hvc : VgEncapsChecks ps := fun h => by cases h
+theorem hkc : VgKeyPairChecks .ML_KEM_512 := keyPairProbe_of_ne (by decide)
+theorem hvc : VgEncapsChecks .ML_KEM_512 := encapsProbe_of_ne (by decide)
 -- BEGIN x86_64
 private theorem h8x : Probes8x (k ps) := fun h => by cases h
 -- END x86_64
@@ -47,7 +47,7 @@ private def ek : EncapKey ps X := ⟨ekBytes, hash, true, none⟩
 private theorem has : EkHas ps ek E := ⟨rfl, fun _ => hashEq _, fun _ hd => by cases hd⟩
 private def dk : DecapKey ps X := ⟨ek, Array.repeat 2#usize (Array.repeat 384#usize 0#u8), bytes32⟩
 private def D := dkBytes ps dk.dk_pke ekBytes hash bytes32
-private def sk : high.kem.DecapsulationKey (alg ps) := ⟨dk, ⟨ek⟩, ⟨seed, 0#u64⟩⟩
+private noncomputable def sk : high.kem.Impl.DecapsulationKey (alg ps) := ⟨dk, ⟨ek⟩, ⟨seed, 0#u64⟩⟩
 
 -- Keep the key symbolic while slicing its encoding. Otherwise kernel replay
 -- can reduce the entire FIPS hash of the concrete 800-byte public key.
@@ -78,7 +78,7 @@ private theorem keyHolds : KeyHolds ps sk D := keyHoldsOf dk has rfl
 
 /-- The same ML-KEM-512 key for both HPKE directions. Its public seed is
 zero, so all four matrix entries finish rejection sampling. -/
-theorem key512 : ∃ key : high.kem.DecapsulationKey (alg .ML_KEM_512),
+theorem key512 : ∃ key : high.kem.Impl.DecapsulationKey (alg .ML_KEM_512),
     ∃ d, KeyHolds .ML_KEM_512 key d ∧ ∀ i : ℕ, i < 2 → ∀ j : ℕ, j < 2 →
       Halts (Vector.append (Vector.append (slice (dkEk .ML_KEM_512 d) 768 32)
         #v[(i : Byte)]) #v[(j : Byte)]).toList := by
@@ -193,7 +193,8 @@ theorem decaps (h : RunsSha3) : hypotheses_of% decaps_mitigated_fips := by
 -- portable: theorem decapsulateSafe (h : Runs) (h3 : RunsSha3) : hypotheses_of% mlkem_decapsulate_panic_free :=
 -- portable:   ⟨h, h3, ps, sk, D, keyHolds, ctBytes, trivial⟩
 
-theorem toSeed (h : Runs) : hypotheses_of% to_seed_spec := ⟨h, ps, sk, trivial⟩
+theorem toSeed (h : Runs) (held : low.entry.Entry.assert_secret_held = ok ()) :
+    hypotheses_of% to_seed_spec := ⟨h, held, ps, sk, trivial⟩
 
 theorem toBytes (h : Runs) : hypotheses_of% MlKemApi.to_bytes_spec := ⟨h, ps, sk, D, keyHolds, trivial⟩
 

@@ -125,9 +125,11 @@ theorem xor_saved_block_spec (input : Slice U8) (block : Block) (offset : Usize)
 theorem chunk_blocks_eq : mid.gcm_sealer.CHUNK_BLOCKS = 192#usize := by
   unfold mid.gcm_sealer.CHUNK_BLOCKS; rfl
 
+variable {cap : Nat}
+
 /-- Whole blocks at a boundary encrypt and hash a chunk at a time. -/
 theorem crypt_blocks_spec {d : Spec} (g : mid.aes_gcm.AesGcm)
-    (h : Correct d (mid.aes_gcm.AesGcm.ctr g d.nonce) (mid.aes_gcm.AesGcm.ghash g))
+    (h : Correct d cap (mid.aes_gcm.AesGcm.ctr g d.nonce) (mid.aes_gcm.AesGcm.ghash g))
     (counter : U32) (xi : Block) (blocks : Slice U8) (b : Bytes) {c : Bytes}
     (hs : Boundary d ⟨counter.val, xi, b⟩ c) (hb : blocks.length % 16 = 0) :
     mid.gcm_sealer.crypt_blocks g d.nonce counter xi blocks ⦃ r =>
@@ -164,7 +166,7 @@ theorem crypt_blocks_spec {d : Spec} (g : mid.aes_gcm.AesGcm)
       apply WP.spec_bind (as_blocks chunk1 (by rw [hc1l]; omega))
       rintro ⟨bs, rest⟩ ⟨hbs, -⟩
       simp only at hbs ⊢
-      apply WP.spec_bind (h.ghash x bs (by rw [hbs]; exact chunk1.property) (by rw [hbs, hc1l]; omega))
+      apply WP.spec_bind (h.ghash x bs (by rw [hbs]; exact chunk1.property) (by rw [hbs, hc1l]; have := h.chunk; omega))
       intro x1 hx1
       rw [hbs] at hx1
       step as ⟨i5, hi5⟩
@@ -219,7 +221,7 @@ theorem crypt_blocks_nil (g : mid.aes_gcm.AesGcm) (nonce : Std.Array U8 12#usize
 
 /-- Whole blocks continue a boundary, and none leave a part block as it is. -/
 theorem crypt_blocks_open {d : Spec} (g : mid.aes_gcm.AesGcm)
-    (h : Correct d (mid.aes_gcm.AesGcm.ctr g d.nonce) (mid.aes_gcm.AesGcm.ghash g))
+    (h : Correct d cap (mid.aes_gcm.AesGcm.ctr g d.nonce) (mid.aes_gcm.AesGcm.ghash g))
     (counter : U32) (xi : Block) (blocks : Slice U8) (b : Bytes) {c : Bytes} {Q : Prop}
     (hs : Boundary d ⟨counter.val, xi, b⟩ c ∨ (Q ∧ gcm.Ready d ⟨counter.val, xi, b⟩ c))
     (hq : Q → blocks.length = 0) (hb : blocks.length % 16 = 0) :
@@ -262,10 +264,11 @@ private theorem one_block (a : Block) :
     (lift (Std.Array.to_slice (Std.Array.make 1#usize [a]))) ⦃ s => s.val.flatMap (·.val) = a.val ⦄ := by
   simp [lift, Std.Array.to_slice, Std.Array.make]
 
-/-- Starting hashes the AAD: its whole blocks, then its padded tail. -/
+/-- Starting hashes the AAD: its whole blocks, then its padded tail. `hcap` is
+the backend's limit on one GHASH call, where it is below AES-GCM's own. -/
 theorem new_spec {d : Spec} (he : ∃ e, low.entry.Entry.new_secret = ok e) (g : mid.aes_gcm.AesGcm)
-    (h : Correct d (mid.aes_gcm.AesGcm.ctr g d.nonce) (mid.aes_gcm.AesGcm.ghash g))
-    (aad : Slice U8) (ha : aad.val = d.aad) :
+    (h : Correct d cap (mid.aes_gcm.AesGcm.ctr g d.nonce) (mid.aes_gcm.AesGcm.ghash g))
+    (aad : Slice U8) (ha : aad.val = d.aad) (hcap : aad.length < 2^61 → aad.length < cap) :
     mid.gcm_sealer.State.new g d.nonce aad ⦃ r =>
       if 2^61 ≤ aad.length then r = .Err .WrongLength else ∃ st, r = .Ok st ∧ Sealing d st [] ⦄ := by
   obtain ⟨e, he⟩ := he
@@ -284,7 +287,7 @@ theorem new_spec {d : Spec} (he : ∃ e, low.entry.Entry.new_secret = ok e) (g :
   rintro ⟨blocks, tail⟩ ⟨hbs, ht⟩
   simp only at hbs ht ⊢
   apply WP.spec_bind (h.ghash _ blocks (by rw [hbs]; exact (List.length_take_le' _ _).trans aad.property)
-    (by rw [hbs]; simp only [Slice.length] at hl; exact (List.length_take_le' _ _).trans_lt (by omega)))
+    (by rw [hbs]; exact (List.length_take_le' _ _).trans_lt (hcap (not_le.mp hl))))
   intro xi1 hx1
   rw [hbs, poly_zero, ha, show aad.length = d.aad.length from hal] at hx1
   step as ⟨b, hb⟩
@@ -305,7 +308,7 @@ theorem new_spec {d : Spec} (he : ∃ e, low.entry.Entry.new_secret = ok e) (g :
       apply WP.spec_bind (one_block a)
       intro s1 hs1
       apply WP.spec_mono (h.ghash xi1 s1 (by rw [hs1, hav, length_pad (by omega)]; scalar_tac)
-        (by rw [hs1, hav, length_pad (by omega)]; decide))
+        (by rw [hs1, hav, length_pad (by omega)]; have := h.chunk; omega))
       intro xi2 hx2
       rwa [hs1, hav] at hx2
   intro xi2 hx2
@@ -319,7 +322,7 @@ set_option maxHeartbeats 1000000 in
 /-- A piece encrypts under the stream after the bytes already returned, and
 keeps the invariant, unless the message would pass `limit`. -/
 theorem update_spec {d : Spec} (he : ∃ e, low.entry.Entry.new_secret = ok e) (g : mid.aes_gcm.AesGcm)
-    (h : Correct d (mid.aes_gcm.AesGcm.ctr g d.nonce) (mid.aes_gcm.AesGcm.ghash g))
+    (h : Correct d cap (mid.aes_gcm.AesGcm.ctr g d.nonce) (mid.aes_gcm.AesGcm.ghash g))
     {st : mid.gcm_sealer.State} {c : Bytes} (hs : Sealing d st c) (input : Slice U8) :
     mid.gcm_sealer.State.update st g input ⦃ r =>
       if limit < c.length + input.length then r = (.Err .WrongLength, st, input)
@@ -406,7 +409,7 @@ theorem update_spec {d : Spec} (he : ∃ e, low.entry.Entry.new_secret = ok e) (
       · rename_i h7
         have h16 : pos.val + head.val = 16 := by rw [← hi7, h7]; rfl
         have hal : a.val.length = 16 := a.property
-        apply WP.spec_bind (h.ghash st.xi _ (by rw [one_block', hal]; scalar_tac) (by rw [one_block', hal]; decide))
+        apply WP.spec_bind (h.ghash st.xi _ (by rw [one_block', hal]; scalar_tac) (by rw [one_block', hal]; have := h.chunk; omega))
         intro a2 ha2
         rw [one_block'] at ha2
         rw [WP.spec_ok]
@@ -548,7 +551,7 @@ theorem lengths_eq (x y : U64) (i2 i4 : U128)
 /-- Finishing hashes the pending block and the lengths, then masks with
 counter one: the one-shot tag. -/
 theorem finish_spec {d : Spec} (he : ∃ e, low.entry.Entry.new_secret = ok e) (g : mid.aes_gcm.AesGcm)
-    (h : Correct d (mid.aes_gcm.AesGcm.ctr g d.nonce) (mid.aes_gcm.AesGcm.ghash g))
+    (h : Correct d cap (mid.aes_gcm.AesGcm.ctr g d.nonce) (mid.aes_gcm.AesGcm.ghash g))
     {st : mid.gcm_sealer.State} {c : Bytes} (hs : Sealing d st c) :
     mid.gcm_sealer.State.finish st g ⦃ r =>
       r.1.val.map (·.bv) =
@@ -576,7 +579,7 @@ theorem finish_spec {d : Spec} (he : ∃ e, low.entry.Entry.new_secret = ok e) (
       apply WP.spec_bind (padded_spec s (by rw [hsl, hposv]; omega))
       intro a hav
       have hal : a.val.length = 16 := a.property
-      apply WP.spec_mono (h.ghash st.xi _ (by rw [one_block', hal]; scalar_tac) (by rw [one_block', hal]; decide))
+      apply WP.spec_mono (h.ghash st.xi _ (by rw [one_block', hal]; scalar_tac) (by rw [one_block', hal]; have := h.chunk; omega))
       intro xi hx
       rw [one_block', hav, hsv'] at hx
       exact (hs.ready.flush xi (fun _ => hx) (fun h' => absurd h' hp)).1
@@ -586,7 +589,7 @@ theorem finish_spec {d : Spec} (he : ∃ e, low.entry.Entry.new_secret = ok e) (
   have hl : core.num.U128.to_be_bytes (i2 ||| i4) = lengths d.aad.length c.length := by
     rw [← hs.aad, ← hs.len]; exact lengths_eq _ _ _ _ hi2 hi4
   rw [hl]
-  apply WP.spec_bind (h.ghash xi _ (by rw [one_block']; scalar_tac) (by rw [one_block']; simp [lengths]))
+  apply WP.spec_bind (h.ghash xi _ (by rw [one_block']; scalar_tac) (by rw [one_block']; have := h.chunk; simp [lengths]; omega))
   intro y hy
   rw [one_block'] at hy
   simp only [Std.Array.to_slice_mut, hs.nonce]

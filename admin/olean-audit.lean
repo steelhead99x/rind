@@ -63,8 +63,7 @@ def parsePins (text : String) : Except String (Std.HashMap String (Array Pin)) :
       | [_, file, decl] =>
         if kind == "implemented_by" && !file.startsWith vgProof then
           throw s!"olean-audit: {decl} in {file} needs an equality theorem"
-        if kind == "init" && !["proofs/Rind/HypothesisWitness.lean",
-            "proofs/verified-garbage/VerifiedGarbage/TCB/AuditRecords.lean"].contains file then
+        if kind == "init" && file != "proofs/Rind/HypothesisWitness.lean" then
           throw s!"olean-audit: {file} permits no initializer"
         if kind == "unsafe" && file.startsWith "proofs/Rind/" then
           throw s!"olean-audit: {file} permits no unsafe declaration"

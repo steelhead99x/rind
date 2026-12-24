@@ -1,0 +1,13 @@
+name: Allow user namespaces
+description: Let the dev shell's `sde` start its sandbox on a hosted Ubuntu runner.
+
+runs:
+  using: composite
+  steps:
+    # `sde` runs Intel's binaries in a bubblewrap sandbox, which needs the
+    # unprivileged user namespaces Ubuntu's AppArmor denies an unprofiled
+    # program.
+    # See UPSTREAM.md, "Ubuntu's AppArmor denies Intel SDE's sandbox".
+    - if: runner.environment != 'self-hosted'
+      shell: bash
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

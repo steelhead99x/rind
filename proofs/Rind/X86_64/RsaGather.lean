@@ -17,7 +17,7 @@ namespace rind.x86_64.rsa
 @[step]
 theorem gather_spec (_havx : ∃ t, low.x86_64.cpu.HaveAvx2.check = ok t)
     (z powers : Slice U64) (i : U64)
-    (hp : powers.length = 32 * z.length) (hi : i.val < 32) (hw : 8 * powers.length < 2 ^ 64) :
+    (hp : powers.length = 32 * z.length) (hi : i.val < 32) (hw : 8 * powers.length < 2 ^ 63) :
     low.x86_64.mont_exp.gather z powers i ⦃ r =>
       r.val = (powers.val.drop (i.val * z.length)).take z.length ⦄ := by
   rcases _havx with ⟨t, ht⟩

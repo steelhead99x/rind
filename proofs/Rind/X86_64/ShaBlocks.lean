@@ -6,6 +6,7 @@ import Rind.X86_64.Generated.Sha256Avx
 import Rind.X86_64.Generated.Sha256Ssse3
 import Rind.X86_64.Generated.Sha256Nohw
 import Rind.X86_64.HolBindings
+import Rind.X86_64.Sha1Bridge
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
@@ -26,28 +27,34 @@ checks that Apple's copy holds the same code and reads the same constants.
 The generated contracts for aws-lc's AVX, SSSE3 and integer routines
 come from `Sha2Proof`. Aeneas translates their length checks and empty
 returns. All SHA-256 paths therefore need only entry and dispatch to
-succeed. The SHA-1 routines still take `Sha1Blocks` as a hypothesis.
+succeed.
+
+SHA-1's integer routine is proven through `Rind.X86_64.Sha1Bridge`, whose call
+describes a slice no longer than Rust allows, so the SHA-1 theorems bound the
+input's length. `Sha1Blocks` still assumes its other tiers.
 -/
 
 namespace rind.x86_64
 
 /-- What the SHA-1 theorems assume of the code below rind's padding on
-x86_64: each routine computes FIPS 180-4's block function, or pads and
-compresses as FIPS 180-4 does on the SHA extensions, the CPU dispatch picks
-one, and the entry checks pass. None reads an input. -/
+x86_64: each routine without a proof computes FIPS 180-4's block function, or
+pads and compresses as FIPS 180-4 does on the SHA extensions, the CPU dispatch
+picks a routine, and the entry checks pass. None reads an input. -/
 structure Sha1Blocks : Prop where
   entry : ∃ e, low.entry.Entry.new_secret = ok e
   held : low.entry.Entry.assert_held = ok ()
-  sha1_path : ∃ p, low.x86_64.sha1_mux.path = ok p
-  /-- SHA-1's padded compression on the SHA extensions: `m` padded and closed
-  by `length`. -/
-  sha1_shaext : ∀ t h (m : Slice U8) (length : Std.Array U8 8#usize),
+  path : ∃ p, low.x86_64.sha1_mux.path = ok p
+  shaext : ∀ t, Compresses sha1.compress fun h b => low.x86_64.sha1.sha1_compress_blocks_shaext h b t
+  avx2 : ∀ t, Compresses sha1.compress fun h b => low.x86_64.sha1.sha1_compress_blocks_avx2 h b t
+  avx : ∀ t, Compresses sha1.compress fun h b => low.x86_64.sha1.sha1_compress_blocks_avx h b t
+  ssse3 : ∀ t, Compresses sha1.compress fun h b => low.x86_64.sha1.sha1_compress_blocks_ssse3 h b t
+  /-- The padded compression on the SHA extensions: `m` padded and closed by
+  `length`. -/
+  padded : ∀ t h (m : Slice U8) (length : Std.Array U8 8#usize),
     low.x86_64.sha1.sha1_compress_padded_shaext h m length t ⦃ h' =>
       words h'.val = (blocks 64 (bv (m.val ++ [128#u8] ++
         List.replicate (padZeros 64 8 m.length) 0#u8 ++ length.val))).foldl sha1.compress
           (words h.val) ⦄
-  -- After `sha1_shaext`, whose `sha1.compress` would otherwise name this field.
-  sha1 : Compresses sha1.compress low.x86_64.sha1_mux.sha1_compress_blocks
 
 /-- `SHA256_AVX2_SUBROUTINE_CORRECT_WORDS`: for `n` blocks, at least one, whose `i`th
 block's `j`th word, read big-endian, is the `j`th word of `m i`, the state's
@@ -162,18 +169,44 @@ theorem sha256_block_spec (hb : Sha256Blocks) : Compresses sha256.compress mid.s
   rw [hb.held]
   simpa using sha256_compress_blocks_spec hb h b hl
 
+theorem sha1_nohw_compresses (h : Std.Array U32 5#usize) (input : Slice U8) (hl : input.length % 64 = 0)
+    (hs : input.length < 2 ^ 63) :
+    low.x86_64.sha1.sha1_compress_blocks_nohw h input ⦃ h' =>
+      words h'.val = (blocks 64 (bv input.val)).foldl sha1.compress (words h.val) ⦄ := by
+  unfold low.x86_64.sha1.sha1_compress_blocks_nohw
+  step*
+  · simp_all [bv, blocks_nil]
+  · have hn : input.length ≠ 0 := by rwa [ne_eq, ← b1_post]
+    exact sha1.compress_nohw_spec h input hl (by omega) hs
+
+/-- Every tier the dispatch picks compresses the whole blocks. -/
+theorem sha1_compress_blocks_spec (hb : Sha1Blocks) (h : Std.Array U32 5#usize) (b : Slice U8)
+    (hl : b.length % 64 = 0) (hs : b.length < 2 ^ 63) :
+    low.x86_64.sha1_mux.sha1_compress_blocks h b ⦃ h' =>
+      words h'.val = (blocks 64 (bv b.val)).foldl sha1.compress (words h.val) ⦄ := by
+  obtain ⟨p, hp⟩ := hb.path
+  unfold low.x86_64.sha1_mux.sha1_compress_blocks
+  rw [hp]
+  cases p with
+  | Shaext t => exact (by simpa using hb.shaext t h b hl)
+  | Avx2 t => exact (by simpa using hb.avx2 t h b hl)
+  | Avx t => exact (by simpa using hb.avx t h b hl)
+  | Ssse3 t => exact (by simpa using hb.ssse3 t h b hl)
+  | Nohw => exact (by simpa using sha1_nohw_compresses h b hl hs)
+
 /-- SHA-1's block function as `Sha1State` calls it. -/
-theorem sha1_block_spec (hb : Sha1Blocks) :
-    Compresses sha1.compress mid.sha1.Sha1State.compress := by
-  intro h b hl
+theorem sha1_block_spec (hb : Sha1Blocks) (h : Std.Array U32 5#usize) (b : Slice U8)
+    (hl : b.length % 64 = 0) (hs : b.length < 2 ^ 63) :
+    mid.sha1.Sha1State.compress h b ⦃ h' =>
+      words h'.val = (blocks 64 (bv b.val)).foldl sha1.compress (words h.val) ⦄ := by
   unfold mid.sha1.Sha1State.compress
   rw [hb.held]
-  simpa using hb.sha1 h b hl
+  simpa using sha1_compress_blocks_spec hb h b hl hs
 
 /-- SHA-1's padded last blocks. -/
 theorem sha1_compress_padded_spec (hb : Sha1Blocks) (P : List U8) (state : Std.Array U32 5#usize)
     (message : Slice U8) (length : Std.Array U8 8#usize)
-    (hR : Absorbed sha1.compress sha1.H0 P state) :
+    (hR : Absorbed sha1.compress sha1.H0 P state) (hm : message.length < 2 ^ 63) :
     low.x86_64.sha1_mux.sha1_compress_padded state message length ⦃ h' =>
       Absorbed sha1.compress sha1.H0
         (P ++ message.val ++ [128#u8] ++ List.replicate (padZeros 64 8 message.length) 0#u8 ++
@@ -193,9 +226,9 @@ theorem sha1_compress_padded_spec (hb : Sha1Blocks) (P : List U8) (state : Std.A
     step with split_tail_spec (N := 64#usize) (L := 8#usize) message (by decide) (by scalar_tac)
       (by decide) as ⟨bl, re, hs1, hs2, hs3, hs4⟩
     exact compress_tail_spec low.x86_64.sha1_mux.sha1_compress_blocks
-      (Absorbed sha1.compress sha1.H0) (P.length + message.length + 9 + 64) Usize.max
-      (fun p s b hR hl _ _ => by
-        apply WP.spec_mono (hb.sha1 s b hl)
+      (Absorbed sha1.compress sha1.H0) (P.length + message.length + 9 + 64) (2 ^ 63 - 1)
+      (fun p s b hR hl _ hs => by
+        apply WP.spec_mono (sha1_compress_blocks_spec hb s b hl (by omega))
         intro h' hh
         exact absorbed_append hR hl hh)
       P message bl re length state hR (by decide) (by scalar_tac) (by decide) ⟨hs1, hs2, hs3, hs4⟩
@@ -203,14 +236,14 @@ theorem sha1_compress_padded_spec (hb : Sha1Blocks) (P : List U8) (state : Std.A
           have h8 : (8#usize).val = 8 := by simp
           have := padZeros_lt (64#usize).val (8#usize).val message.length (by omega)
           omega)
-      (by scalar_tac) message.property
-  obtain ⟨p, hp⟩ := hb.sha1_path
+      (by decide) (by omega)
+  obtain ⟨p, hp⟩ := hb.path
   unfold low.x86_64.sha1_mux.sha1_compress_padded
   rw [hp]
   cases p with
   | Shaext t =>
     simp only [bind_ok]
-    apply WP.spec_mono (hb.sha1_shaext t state message length)
+    apply WP.spec_mono (hb.padded t state message length)
     intro h' hh
     have hm := pad_mod (N := 64) (L := 8) message.length (by decide)
     have := absorbed_append hR (b := message.val ++ [128#u8] ++

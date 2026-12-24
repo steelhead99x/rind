@@ -7,8 +7,6 @@ import VerifiedGarbage.Proof.Weierstrass.X86_64.P256Literals
 import VerifiedGarbage.Proof.Weierstrass.X86_64.P256Templates
 import VerifiedGarbage.Proof.P256.X86_64.JointLayout
 import VerifiedGarbage.Proof.Framework.LitShare
-import VerifiedGarbage.Proof.Ecdsa.Verify.X86_64.LitAdx
-import VerifiedGarbage.Proof.Ecdsa.X86_64.LitAdx
 import VerifiedGarbage.Proof.Ecdsa.X86_64.Verified
 import VerifiedGarbage.Proof.Ecdsa.X86_64.VerifiedAdx
 meta import VerifiedGarbage.Proof.Ecdsa.Verify.X86_64.JointTiming
@@ -18,8 +16,6 @@ meta import VerifiedGarbage.Proof.Weierstrass.X86_64.P256Literals
 meta import VerifiedGarbage.Proof.Weierstrass.X86_64.P256Templates
 meta import VerifiedGarbage.Proof.P256.X86_64.JointLayout
 meta import VerifiedGarbage.Proof.Framework.LitShare
-meta import VerifiedGarbage.Proof.Ecdsa.Verify.X86_64.LitAdx
-meta import VerifiedGarbage.Proof.Ecdsa.X86_64.LitAdx
 meta import VerifiedGarbage.Proof.Ecdsa.X86_64.Verified
 meta import VerifiedGarbage.Proof.Ecdsa.X86_64.VerifiedAdx
 import VerifiedGarbage.Proof.Framework.Lit

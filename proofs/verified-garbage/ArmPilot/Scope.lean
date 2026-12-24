@@ -11,7 +11,7 @@ def covered : Instr → Bool
   | .adc .. | .adcs .. | .sbc .. | .sbcs ..
   | .ldr .. | .str .. | .ldrSp .. | .strSp ..
   | .csel .. | .cselc .. | .csneg .. | .ccmp .. | .tst ..
-  | .mul .. | .madd .. | .umulh .. | .clz .. | .movk .. | .movz .. | .movn .. | .rev .. | .rev32 ..
+  | .mul .. | .madd .. | .umulh .. | .umull .. | .clz .. | .movk .. | .movz .. | .movn .. | .rev .. | .rev32 ..
   | .logic .. | .logicRor .. | .bicRor .. | .ror .. | .extr ..
   | .ldrb .. | .strb .. | .ldrq .. | .strq .. | .umov ..
   | .vop (.add ..) | .vop (.sub ..) | .vop (.mul ..) | .vop (.mla ..) | .vop (.mls ..)
@@ -27,7 +27,7 @@ def covered : Instr → Bool
   | .vop (.movi0 ..) | .vop (.dup ..) | .vop (.ins ..) | .vop (.dupS ..) | .vop (.dupE ..) | .vop (.insE ..)
   | .vop (.cmeq ..) | .vop (.cmp ..) | .vop (.umin ..) | .vop (.addv ..) | .vop (.uaddlv ..)
   | .vop (.shift ..) | .vop (.rev ..) | .vop (.perm ..) | .vop (.tbl ..) | .vop (.tblN ..)
-  | .vop (.umlalH ..) | .vop (.sqdmulh ..) | .vop (.mulH ..) | .vop (.mulHE ..)
+  | .vop (.umull ..) | .vop (.umlal ..) | .vop (.umlalH ..) | .vop (.sqdmulh ..) | .vop (.mulH ..) | .vop (.mulHE ..)
   | .vop (.pmull ..) | .vop (.pmull8 ..) | .vop (.aesmc ..) | .vop (.aesimc ..) => true
   | _ => false
 

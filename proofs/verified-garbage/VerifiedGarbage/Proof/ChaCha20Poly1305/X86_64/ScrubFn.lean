@@ -1,19 +1,14 @@
 module
 
 public import VerifiedGarbage.Proof.ChaCha20Poly1305.X86_64.Shared
-public import VerifiedGarbage.Proof.ChaCha20Poly1305.X86_64.OpenTo
-public import VerifiedGarbage.Proof.ChaCha20Poly1305.X86_64.Gather.Instance
 public import VerifiedGarbage.Proof.Framework.Registration
 public import VerifiedGarbage.Proof.Framework.X86_64.Scrub
 import VerifiedGarbage.Proof.ChaCha20Poly1305.Scratch
-import VerifiedGarbage.Proof.ChaCha20Poly1305.OpenToScratch
 public import VerifiedGarbage.Impl.ChaCha20Poly1305.X86_64.Fn
 public import VerifiedGarbage.Proof.Framework.X86_64.MxCall
-import VerifiedGarbage.Proof.Framework.X86_64.ScrubFill
 import VerifiedGarbage.Proof.Framework.Lit
 import VerifiedGarbage.Proof.Framework.X86_64.Lit
 import VerifiedGarbage.Proof.ChaCha20.X86_64.Lit
-import VerifiedGarbage.Proof.ChaCha20.X86_64.Ssse3.Lit
 import VerifiedGarbage.Proof.ChaCha20.X86_64.Avx512.LitSplit
 import VerifiedGarbage.Proof.Poly1305.X86_64.Lit
 import VerifiedGarbage.Proof.Poly1305.X86_64.Avx2.Lit
@@ -88,59 +83,6 @@ def openPlain (v : XorImpl) : Unscrubbed Spec.ChaCha20Poly1305.openZeroApi X86_6
   code := openCode v.callee v.poly
   verified := Shared.open_verified v
   spSafe := Shared.open_sp v
-
-theorem openToOut (stack : Nat) :
-    PostOut (Spec.ChaCha20Poly1305.openToContract abi stack) (Spec.ChaCha20Poly1305.openToSig.retBits 64) :=
-  postOut_of_local_pre ScrubAbi.plain (openToPost_out _)
-
-def openToPlain (v : XorImpl) : Unscrubbed Spec.ChaCha20Poly1305.openToApi X86_64.target where
-  suffix := v.suffix
-  code := Impl.ChaCha20Poly1305.X86_64.OpenTo.openToCode v.callee v.poly
-  verified := OpenTo.openTo_verified v
-  spSafe := OpenTo.openTo_sp v
-
-/-- `seal_gather`'s postcondition reads the memory on return only within
-`dst` and `tag`. -/
-theorem sealGatherPost_out (pb : Nat) : ∀ vs m m₁ m₂ r,
-    vs.length = (Spec.ChaCha20Poly1305.sealGatherSig.words pb).length →
-    (∀ b ∈ Sig.bufs Spec.ChaCha20Poly1305.sealGatherSig.params vs, ∀ a, b.1.Contains a 1 → m₁ a = m₂ a) →
-    Curry.apply (Spec.ChaCha20Poly1305.sealGatherSig.words pb) (Spec.ChaCha20Poly1305.sealGatherPost pb) vs m m₁ r →
-      Curry.apply (Spec.ChaCha20Poly1305.sealGatherSig.words pb) (Spec.ChaCha20Poly1305.sealGatherPost pb)
-        vs m m₂ r := by
-  intro vs m m₁ m₂ r hlen hb h
-  obtain ⟨_, vs, rfl⟩ := List.exists_cons_of_length_eq_add_one (n := 8) hlen
-  replace hlen := Nat.succ.inj hlen
-  iterate 5
-    obtain ⟨_, vs, rfl⟩ := List.exists_cons_of_length_eq_add_one hlen
-    replace hlen := Nat.succ.inj hlen
-  obtain ⟨dst, vs, rfl⟩ := List.exists_cons_of_length_eq_add_one hlen
-  replace hlen := Nat.succ.inj hlen
-  obtain ⟨_, vs, rfl⟩ := List.exists_cons_of_length_eq_add_one hlen
-  replace hlen := Nat.succ.inj hlen
-  obtain ⟨tag, vs, rfl⟩ := List.exists_cons_of_length_eq_add_one hlen
-  replace hlen := Nat.succ.inj hlen
-  obtain rfl := List.eq_nil_of_length_eq_zero hlen
-  simp only [Spec.ChaCha20Poly1305.sealGatherSig, Sig.bufs, List.mem_cons, List.not_mem_nil, or_false,
-    forall_eq_or_imp, forall_eq, Elem.size, Nat.mul_one] at hb
-  change Curry.apply [ArgWord.addr, ArgWord.addr, ArgWord.addr, ArgWord.int pb, ArgWord.addr,
-    ArgWord.int pb, ArgWord.addr, ArgWord.int pb, ArgWord.addr] (Spec.ChaCha20Poly1305.sealGatherPost pb) _ m m₁ r at h
-  change Curry.apply [ArgWord.addr, ArgWord.addr, ArgWord.addr, ArgWord.int pb, ArgWord.addr,
-    ArgWord.int pb, ArgWord.addr, ArgWord.int pb, ArgWord.addr] (Spec.ChaCha20Poly1305.sealGatherPost pb) _ m m₂ r
-  dsimp only [Curry.apply, Spec.ChaCha20Poly1305.sealGatherPost, ArgWord.ofRaw] at h ⊢
-  intro h₁ h₂
-  rw [bytesAt_congr_len (p := dst) (agree_of hb.2.2.2.1), bytesAt_congr (p := tag) (agree_of hb.2.2.2.2)]
-  exact h h₁ h₂
-
-theorem gatherOut (stack : Nat) :
-    PostOut (Spec.ChaCha20Poly1305.sealGatherContract abi stack)
-      (Spec.ChaCha20Poly1305.sealGatherSig.retBits 64) :=
-  postOut_of_local ScrubAbi.plain (sealGatherPost_out _)
-
-def gatherPlain (v : XorImpl) : Unscrubbed Spec.ChaCha20Poly1305.sealGatherApi X86_64.target where
-  suffix := v.suffix
-  code := Gather.gatherCode v
-  verified := Gather.gather_verified v
-  spSafe := Gather.gather_spSafe v
 
 end
 
@@ -435,37 +377,6 @@ theorem openTo_stub (fold pass wide : Nat) (vl : Bool) (b : Impl.Poly1305.X86_64
   · exact openTo_stubAvx512 vl
   · exact openTo_stubIfma vl
 
-/-- `Spec.ChaCha20Poly1305.openToApi`'s function as emitted over `v`
-(`Impl.ChaCha20Poly1305.X86_64.Fn.openTo`) meets its contract in constant time
-and returns without secret residue. -/
-theorem openTo_scrubbed (v : XorImpl) :
-    VerifiedScrubbed target (Fn.openTo (cpLevel v) v.callee v.poly)
-      (Spec.ChaCha20Poly1305.openToApi.contract X86_64.abi 1800) 32 :=
-  verifiedScrubbedAllFillM (openToPlain v) (cpLevel v) (openToOut _)
-    (openTo_fill v.callee.name v.callee.code _ _ _ v.callee.vl v.poly (side_cp v) v.fold_poly)
-    (poly_le v) (Nat.le_refl _)
-    (ha := openTo_stub _ _ _ v.callee.vl v.poly v.fold_poly)
-
-theorem openTo_spSafeFn (v : XorImpl) :
-    (Fn.openTo (cpLevel v) v.callee v.poly).all (fun i => !VG.X86_64.isa.writesSp i) = true :=
-  scrubKs_spSafe (OpenTo.openTo_sp v)
-
-/-! ## `seal_gather` -/
-
-/-- The name of `seal`'s code without its cleanup, which `seal_gather` over
-`v` calls. -/
-def sealName (v : XorImpl) : String := (Gather.Whole.sealFn v).name
-
-/-- The name of `seal_split`'s code over `v`, which `seal_gather` calls. -/
-def splitName (v : XorImpl) : String := (Gather.sealSplitFn v).name
-
-theorem gatherCode_eq (v : XorImpl) :
-    Gather.gatherCode v = Fn.gatherCode (sealName v) (splitName v) v.callee v.poly := by
-  unfold Gather.gatherCode
-  simp only [sealName, splitName, Gather.Whole.sealFn, Gather.sealSplitFn, Gather.width]
-  generalize v.poly = b
-  cases b <;> rfl
-
 theorem gather_fillScalar {k : Nat} (name : String) (code : Prog isa) (n₁ n₂ : String) (vl : Bool)
     (hc : calleeSide code k 16 = true) :
     Fill k (fun _ => 16) (Fn.gatherCode "" "" ⟨"", .block [], 0, 0, 4, vl⟩ .scalar)
@@ -545,34 +456,5 @@ theorem gather_stub (fold pass wide : Nat) (vl : Bool) (b : Impl.Poly1305.X86_64
   · exact gather_stubAvx2 vl
   · exact gather_stubAvx512 vl
   · exact gather_stubIfma vl
-
-/-- `Spec.ChaCha20Poly1305.sealGatherApi`'s function as emitted over `v`
-(`Impl.ChaCha20Poly1305.X86_64.Fn.sealGather`) meets its contract in
-constant time and returns without secret residue. -/
-theorem gather_scrubbed (v : XorImpl) :
-    VerifiedScrubbed target (Fn.sealGather (cpLevel v) (sealName v) (splitName v) v.callee v.poly)
-      (Spec.ChaCha20Poly1305.sealGatherApi.contract X86_64.abi 1880) 0 := by
-  have hf : Fill (cpLevel v).level (fun _ => 16)
-      (Fn.gatherCode "" "" ⟨"", .block [], v.callee.fold, v.callee.pass, v.callee.wide, v.callee.vl⟩ v.poly)
-      (gatherPlain v).code := by
-    show Fill _ _ _ (Gather.gatherCode v)
-    rw [gatherCode_eq]
-    exact gather_fill v.callee.name v.callee.code (sealName v) (splitName v) _ _ _ v.callee.vl v.poly
-      (side_cp v) v.fold_poly
-  have e : Fn.sealGather (cpLevel v) (sealName v) (splitName v) v.callee v.poly =
-      scrubAll (cpLevel v) 0 1880 (gatherPlain v).code := by
-    unfold Fn.sealGather
-    rw [← gatherCode_eq]
-    rfl
-  rw [e]
-  exact verifiedScrubbedAllFillM (gatherPlain v) (cpLevel v) (gatherOut _) hf
-    (poly_le v) (Nat.le_refl _) (ha := gather_stub _ _ _ v.callee.vl v.poly v.fold_poly)
-
-theorem gather_spSafeFn (v : XorImpl) :
-    (Fn.sealGather (cpLevel v) (sealName v) (splitName v) v.callee v.poly).all
-      (fun i => !VG.X86_64.isa.writesSp i) = true := by
-  unfold Fn.sealGather
-  rw [← gatherCode_eq]
-  exact scrubKs_spSafe (Gather.gather_spSafe v)
 
 end VG.Proof.ChaCha20Poly1305.X86_64.ScrubFn

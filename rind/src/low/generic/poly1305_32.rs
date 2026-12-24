@@ -23,7 +23,7 @@
 //! a library call, `rind_mul16` (see build.rs) builds each limb product from
 //! 16-bit halves (`generic::mul16`): a 32-bit `mul` on the Cortex-M0, the same
 //! `mul` with bit 31 set on ARMv4T and ARMv5TE so the early-out takes its long
-//! path, and a shift-and-add on 32-bit RISC-V with no multiply instruction.
+//! path.
 //! Those cores keep HACL*'s until a board times this one faster there, so
 //! only `admin/ct-vartime` builds that path today. MIPS and 32-bit PowerPC
 //! are not in that list: this widening multiply is what they would run, and
@@ -486,8 +486,7 @@ fn mulhi(a: u32, b: u32) -> u32 {
 }
 
 /// The sum of the 64-bit products of `a`'s and `b`'s limbs, pairwise, each
-/// one [`mul`]. Written out, not a loop: with `rind_mul16_soft` LLVM keeps a
-/// loop over the limbs, paying a counter and a branch for each product.
+/// one [`mul`].
 #[cfg(any(not(rind_poly1305_split), test))]
 #[inline(always)]
 fn dot(a: [u32; 5], b: [u32; 5]) -> u64 {
@@ -520,17 +519,17 @@ fn mul(a: u32, b: u32) -> u64 {
 use super::mul16::mul16 as mul;
 
 /// `5 * x`. A core whose 32-bit `mul` takes the same time for every operand
-/// keeps that multiply. Where it ends early, or the target has no multiply
-/// instruction, two hidden adds stand in, and the two barriers are separate
-/// so the compiler cannot turn them back into `mul`.
+/// keeps that multiply. Where it ends early, two hidden adds stand in, and
+/// the two barriers are separate so the compiler cannot turn them back into
+/// `mul`.
 #[inline(always)]
 fn times5(x: u32) -> u32 {
-    #[cfg(any(rind_mul16_top, rind_mul16_soft))]
+    #[cfg(rind_mul16_top)]
     {
         let y = hide(x);
         y.wrapping_add(hide(x << 2))
     }
-    #[cfg(not(any(rind_mul16_top, rind_mul16_soft)))]
+    #[cfg(not(rind_mul16_top))]
     {
         x.wrapping_mul(5)
     }

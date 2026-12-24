@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import runpy
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -14,7 +15,6 @@ WRAPPER = Path("rind/src/low/x86_64/aes_gcm_avx.rs")
 FIAT = Path("proofs/Rind/Armv7/Nist/Fiat.lean")
 FIAT384 = Path("proofs/Rind/Armv7/Nist/P384/Fiat.lean")
 FIAT521 = Path("proofs/Rind/Armv7/Nist/P521/Fiat.lean")
-FIAT_P448 = Path("proofs/Rind/X86_64/Curve448Fiat.lean")
 FIAT_SRC = Path("rind/src/low/generic/fiat")
 
 
@@ -25,6 +25,9 @@ class QuoteTests(unittest.TestCase):
         cls.symbols = CHECK["proof_symbols"]()
         cls.ledger = runpy.run_path(str(ROOT / "admin/ledger"))
         cls.lean = cls.ledger["lean_files"]()
+        # `admin/ledger check` scans every file for trust overrides, and
+        # ledger-test covers the scan, so no render here repeats it.
+        cls.enterClassContext(patch.dict(cls.ledger["render"].__globals__, {"tcb_check": lambda files, allow: None}))
 
     def setUp(self):
         scratch = ROOT / ".tmp"
@@ -54,7 +57,6 @@ class QuoteTests(unittest.TestCase):
             FIAT,
             FIAT384,
             FIAT521,
-            FIAT_P448,
             Path("admin/import-fiat"),
             *(FIAT_SRC / f"{filename}.rs" for _, filename, _, _ in CHECK["FIAT_SOLINAS"].values()),
             *(FIAT_SRC / f"{curve}_32.rs" for curve in CHECK["FIAT_OPS"]),
@@ -81,16 +83,6 @@ class QuoteTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, error):
                     check()
                 (self.root / file).write_bytes((ROOT / file).read_bytes())
-        for before, after, error in (
-            ("eval out1 mod m = (eval arg1 + eval arg2) mod m", "eval out1 mod m = (eval arg1 - eval arg2) mod m", "quote differs"),
-            ("fiat_p448_add z x y", "fiat_p448_sub z x y", "Lean wrapper"),
-            ("carry_correct", "mul_correct", "missing citation"),
-        ):
-            with self.subTest(before=before):
-                self.replace(FIAT_P448, before, after)
-                with self.assertRaisesRegex(ValueError, error):
-                    check()
-                (self.root / FIAT_P448).write_bytes((ROOT / FIAT_P448).read_bytes())
 
     def test_fiat_import(self):
         importer = runpy.run_path(str(ROOT / "admin/import-fiat"))
@@ -164,6 +156,43 @@ class QuoteTests(unittest.TestCase):
         with patch.dict(check.__globals__, {"AWS": wrong}):
             with self.assertRaisesRegex(ValueError, "do-prove.saw's SAW verification setting"):
                 check()
+
+    def test_rattle_quotes(self):
+        check = CHECK["check_rattle"]
+        module = Path(f"proofs/Rind/{CHECK['RATTLE_MODULE']}.lean")
+        for before, after, error in (
+            ("runTernary .b64 v fun", "runTernary .b32 v fun", "quote differs"),
+            ("zipLanes3 64 (fun old a b => old +", "zipLanes3 64 (fun old a b => a +", "vpmadd52 applying Rattle's function"),
+            ("zipLanes 128 (fun state key", "zipLanes 64 (fun state key", "aes applying Rattle's function"),
+        ):
+            with self.subTest(before=before):
+                (self.root / module).write_bytes((ROOT / module).read_bytes())
+                with patch.dict(check.__globals__, {"ROOT": self.root}):
+                    check()
+                    self.replace(module, before, after)
+                    with self.assertRaisesRegex(ValueError, error):
+                        check()
+
+    def test_rattle_excerpts(self):
+        importer = runpy.run_path(str(ROOT / "admin/import-proof-quotes"))
+        main = importer["main"]
+        excerpts = self.root / "rattle"
+        shutil.copytree(CHECK["RATTLE"], excerpts)
+        module = self.root / "Rattle.lean"
+        module.write_bytes(importer["RATTLE_MODULE"].read_bytes())
+
+        def check():
+            argv = ["import-proof-quotes", "--check", "--output-dir", str(self.root), "rattle"]
+            with patch.dict(main.__globals__, {"RATTLE_MODULE": module}), patch("sys.argv", argv):
+                main()
+
+        check()
+        self.replace("Rattle.lean", "| .low => 0", "| .low => 1")
+        with self.assertRaisesRegex(ValueError, "Rattle.lean differs from the excerpts"):
+            check()
+        self.replace("rattle/VecShape.lean.txt", "| .low => 0", "| .low => 1")
+        with self.assertRaisesRegex(ValueError, "differs from SHA256SUMS"):
+            check()
 
     def test_ledger_detects_unlisted_escaped_axiom(self):
         ledger = self.ledger

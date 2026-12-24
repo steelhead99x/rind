@@ -60,6 +60,7 @@ PILOT = {
     "smlal": "decode_smlal_advsimd_vec_aarch64_instrs_vector_arithmetic_binary_disparate_mul_accum",
     "smlsl": "decode_smlsl_advsimd_vec_aarch64_instrs_vector_arithmetic_binary_disparate_mul_accum",
     "smull": "decode_smull_advsimd_vec_aarch64_instrs_vector_arithmetic_binary_disparate_mul_product",
+    "umull": "decode_umull_advsimd_vec_aarch64_instrs_vector_arithmetic_binary_disparate_mul_product",
     "umlal": "decode_umlal_advsimd_vec_aarch64_instrs_vector_arithmetic_binary_disparate_mul_accum",
     "sqdm": "decode_sqdmulh_advsimd_vec_aarch64_instrs_vector_arithmetic_binary_uniform_mul_int_doubling_simd",
     "sqrdm": "decode_sqrdmulh_advsimd_vec_aarch64_instrs_vector_arithmetic_binary_uniform_mul_int_doubling_simd",
@@ -115,6 +116,7 @@ PILOT = {
     "ornR": "decode_orn_log_shift_aarch64_instrs_integer_logical_shiftedreg",
     "bicR": "decode_bic_log_shift_aarch64_instrs_integer_logical_shiftedreg",
     "madd": "decode_madd_aarch64_instrs_integer_arithmetic_mul_uniform_add_sub",
+    "umaddl": "decode_umaddl_aarch64_instrs_integer_arithmetic_mul_widening_32_64",
     "umulh": "decode_umulh_aarch64_instrs_integer_arithmetic_mul_widening_64_128hi",
     "csel": "decode_csel_aarch64_instrs_integer_conditional_select",
     "csneg": "decode_csneg_aarch64_instrs_integer_conditional_select",
@@ -133,6 +135,7 @@ PILOT = {
     "ldrb": "decode_ldrb_imm_aarch64_instrs_memory_single_general_immediate_unsigned",
     "strb": "decode_strb_imm_aarch64_instrs_memory_single_general_immediate_unsigned",
     "ldrbPre": "decode_ldrb_imm_aarch64_instrs_memory_single_general_immediate_signed_pre_idx",
+    "ldrbPost": "decode_ldrb_imm_aarch64_instrs_memory_single_general_immediate_signed_post_idx",
     "strbPost": "decode_strb_imm_aarch64_instrs_memory_single_general_immediate_signed_post_idx",
     "ldrV": "decode_ldr_imm_fpsimd_aarch64_instrs_memory_single_simdfp_immediate_unsigned",
     "strV": "decode_str_imm_fpsimd_aarch64_instrs_memory_single_simdfp_immediate_unsigned",
@@ -168,6 +171,8 @@ PILOT = {
     "bcond": "decode_b_cond_aarch64_instrs_branch_conditional_cond",
     "cbnz": "decode_cbnz_aarch64_instrs_branch_conditional_compare",
     "cbz": "decode_cbz_aarch64_instrs_branch_conditional_compare",
+    "tbz": "decode_tbz_aarch64_instrs_branch_conditional_test",
+    "tbnz": "decode_tbnz_aarch64_instrs_branch_conditional_test",
     "ldr": "decode_ldr_imm_gen_aarch64_instrs_memory_single_general_immediate_unsigned",
     "str": "decode_str_imm_gen_aarch64_instrs_memory_single_general_immediate_unsigned",
     "ldrPost": "decode_ldr_imm_gen_aarch64_instrs_memory_single_general_immediate_signed_post_idx",
@@ -1090,7 +1095,7 @@ def vector_body(key, decode, run, defs):
   let result := lanes (fun e =>
     let shifted := operand.extractLsb' (e * esize) esize {direction} shift
     (operand2.extractLsb' (e * esize) esize &&& ~~~mask) ||| shifted""")
-    if key in ("smull", "smlal", "smlsl", "umlal", "pmull"):
+    if key in ("smull", "umull", "smlal", "smlsl", "umlal", "pmull"):
         require(run, "(Vpart_read n part datasize)", "(Vpart_read m part datasize)",
                 "(Elem_read operand1 e esize)", "(Elem_read operand2 e esize)", "(Elem_set result e (2 *i esize)")
         decode = decode.replace("(← (HaveBit128PMULLExt ()))", "true")
@@ -1116,7 +1121,7 @@ def vector_body(key, decode, run, defs):
             body += """    let product := if is_unsigned then BitVec.ofNat (2*esize) (x.toNat * y.toNat)
       else BitVec.ofInt (2*esize) (x.toInt * y.toInt)
 """
-            body += "    product" if key == "smull" else """    let a := operand3.extractLsb' (e * (2*esize)) (2*esize)
+            body += "    product" if key in ("smull", "umull") else """    let a := operand3.extractLsb' (e * (2*esize)) (2*esize)
     if sub_op then a - product else a + product"""
         return decode, packed(body, "(2 *i datasize)")
     indexed = key.endswith("E")
@@ -1393,7 +1398,7 @@ def replicateLoads (p : BitVec 64) (n copies t : Nat) : Nat → SailM Unit
             decode = re.sub(r"  let imm ← .*undefined.*\n", "", decode)
         if key in ("movi", "addv", "uaddlv", "aesmc", "aesimc", "cmeq", "hi", "hs", "dup", "dupS", "dupE", "ins", "insE",
                    "mulE", "mlaE", "mlsE", "pmull", "rev32V", "rev64V", "shl", "sli", "sri", "ushr", "sshr",
-                   "umin", "smlal", "smlsl", "smull", "umlal", "sqdm", "sqrdm", "sqdmE", "sqrdmE", "tbl", "tbx",
+                   "umin", "smlal", "smlsl", "smull", "umull", "umlal", "sqdm", "sqrdm", "sqdmE", "sqrdmE", "tbl", "tbx",
                    "trn1", "trn2", "zip1", "zip2", "uzp1", "uzp2"):
             decode, run = vector_body(key, decode, run, defs)
         if key in ("adr", "adrp"):
@@ -1440,6 +1445,18 @@ def replicateLoads (p : BitVec 64) (n copies t : Nat) : Nat → SailM Unit
             run = re.sub(r"  let result : Nat :=\n    if \(sub_op : Bool\)\n    then .*\n    else ",
                          "  if sub_op then reject else pure ()\n  let result := ", run)
             run = run.replace("(integer_subrange result (destsize -i 1) 0)", "(BitVec.ofNat destsize result)")
+        if key == "umaddl":
+            # o0=0 and U=1. Both 32-bit operands and the 64-bit addend are unsigned.
+            total = re.compile(r"  let result ← \(\( do \(undefined_int \(\)\) \) : SailM Int \)\n  let result ← \(\( do\n"
+                               r"    if \(sub_op : Bool\)\n    then\n.*?    else\n      \(do\n        "
+                               r"\(pure \(\(← \(asl_Int operand3 is_unsigned\)\) \+i \(\(← \(asl_Int operand1 is_unsigned\)\) "
+                               r"\*i \(← \(asl_Int operand2 is_unsigned\)\)\)\)\)\) \) : SailM Int \)\n  let result := result\n"
+                               r"  \(X_set d 64 \(integer_subrange result 63 0\)\)", re.S)
+            run, count = total.subn("  if sub_op || !is_unsigned then reject else pure ()\n"
+                                    "  let result := operand3.toNat + operand1.toNat * operand2.toNat\n"
+                                    "  (X_set d 64 (BitVec.ofNat 64 result))", run)
+            if count != 1:
+                raise ValueError("changed UMADDL product")
         if key == "umulh":
             decode = decode.replace("  let a :=", "  let _a :=")
             product = "  let result ← do (pure ((← (asl_Int operand1 is_unsigned)) *i (← (asl_Int operand2 is_unsigned))))"
@@ -1521,8 +1538,11 @@ def replicateLoads (p : BitVec 64) (n copies t : Nat) : Nat → SailM Unit
                 run = run.replace(f"({arg} : Bool)", f"(_{arg} : Bool)")
         if key in ("cbz", "cbnz"):
             run = run.replace("(IsZero operand1)", "(operand1 == 0)")
-        if key in ("ldrReg", "strReg", "ldrbReg", "ldr", "str", "ldrPost", "strPre", "ldrb", "strb", "ldrbPre", "strbPost",
-                   "ldrPre", "strPost"):
+        if key in ("tbz", "tbnz"):
+            run = re.sub(r"  assert .*\n", "  if bit_pos < datasize then pure () else reject\n", run)
+            run = run.replace("(BitVec.join1 [(BitVec.access operand bit_pos)])", "(operand.extractLsb' bit_pos 1)")
+        if key in ("ldrReg", "strReg", "ldrbReg", "ldr", "str", "ldrPost", "strPre", "ldrb", "strb", "ldrbPre", "ldrbPost",
+                   "strbPost", "ldrPre", "strPost"):
             # Reject both constrained-unpredictable writeback overlaps.
             # The masks fix opc to 00 or 01 (no sign extension or prefetch).
             for op in ("LOAD", "STORE"):

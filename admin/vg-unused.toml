@@ -1,0 +1,694 @@
+# What `admin/import-vg-models` leaves out of VG's Lean sources at `admin/import-vg`'s
+# REV: whatever no proof rind keeps depends on. An entry that names nothing there fails
+# the import, and one a kept proof needs fails its build. Names omit `VerifiedGarbage.`.
+#
+# To find more, walk what the compiled proofs of `VgOwned/`, `Rind/` and VG's other
+# clients here mention. Tactics, syntax, instance priorities and `rfl` simp lemmas leave
+# no trace there, so keep the modules that declare those until a build shows otherwise.
+#
+# `modules`      by family. Their clients import what they passed on instead.
+# `declarations` in modules that stay, each with enough of its namespace to be unique.
+# `commands`     without a name, by how they start: every command that starts so goes.
+# `opens`        the names and namespaces above that a module's `open` commands list.
+
+[modules]
+"Impl.Aes" = """
+AArch64.AeseBlocks AArch64.Alloc AArch64.Blocks AArch64.Ctr32 AArch64.ExpandKey AArch64.Linear
+AArch64.Neon.Blocks AArch64.Neon.Ctr32 AArch64.Neon.Sbox AArch64.OneBlock AArch64.Sbox AArch64.Vperm
+Circuit Vperm X86_64.Alloc X86_64.Blocks X86_64.Ctr32 X86_64.ExpandKey X86_64.Fn X86_64.Linear
+X86_64.Sbox X86_64.Sse"""
+"Impl.AesCbc" = "X86_64.Encrypt"
+"Impl.AesGcm" = """
+X86_64.BoundedGather X86_64.BoundedSeal X86_64.DirectGather X86_64.FastSeal X86_64.OpenSplit
+X86_64.OpenTo X86_64.OpenToSplit X86_64.SealFin X86_64.SealGather X86_64.SealSplit X86_64.StreamClr
+X86_64.StreamTo"""
+"Impl.AesSiv" = "X86_64"
+"Impl.Bignum" = "X86_64.AdxLazy8 X86_64.BaseSquare X86_64.MontFnLazy"
+"Impl.CallLink" = "AArch64"
+"Impl.ChaCha20" = "X86_64.Ssse3"
+"Impl.CmacAes" = "Stream.X86_64 X86_64 X86_64.AesNi X86_64.Callee"
+"Impl.EcKey" = "Compressed.AArch64 Compressed.AArch64.Chain Compressed.AArch64.Decompress"
+"Impl.Ecdh" = "AArch64.WithMul P256.AArch64 P384.X86_64 P384.X86_64.Ifma"
+"Impl.Ecdsa" = "P384.X86_64.Ifma Verify.P256.X86_64"
+"Impl.Ed25519" = """
+AArch64.Word BaseMultiples X86_64.PointAccumulate X86_64.PointAccumulateLoop X86_64.PointBatch
+X86_64.PointLoop X86_64.PointSelect"""
+"Impl.Gcm" = "X86_64.Prepare16 X86_64.PrepareAvx"
+"Impl.Rsa" = """
+AArch64.CarrySelect AArch64.CheckCrtKey AArch64.CheckKey AArch64.CheckKeyCore AArch64.Crt
+AArch64.InvBatch AArch64.Keys AArch64.PrivPre AArch64.RecoverDet AArch64.WindowSelectVector
+X86_64.CheckCrtKey X86_64.CheckKey X86_64.CheckKeyCore X86_64.Keys X86_64.PrivChecked X86_64.PrivPre
+X86_64.RecoverDet X86_64.WordReduce"""
+"Impl.Sha256" = "X86_64 X86_64.Avx2 X86_64.ShaNi X86_64.Stream"
+"Impl.Sha3" = "AArch64.Instances X86_64.Fn"
+"Impl.Sha512" = "X86_64.Rolled X86_64.ShaNi"
+"Impl.Weierstrass" = "AArch64.WindowJ X86_64.JointDouble X86_64.LazyP521 X86_64.WindowJ"
+"Proof.Aes" = """
+AArch64.Aese.Blocks AArch64.Encrypt AArch64.ExpandKey AArch64.Neon.Blocks AArch64.Neon.Crypt8
+AArch64.Neon.Ctr32 AArch64.Neon.Layers AArch64.OneBlock AArch64.Vperm Contract InvSboxSpec Memory
+Rounds Sbox0 SboxSpec Vperm X86_64.Blocks X86_64.ExpandKey X86_64.Frame X86_64.Sbox X86_64.Scrub
+X86_64.Sse.Engine X86_64.VaesBlocks.Dec"""
+"Proof.AesCbc" = "Mem Rounds X86_64.DecGroup X86_64.Group"
+"Proof.AesCcm" = "X86_64.Callee X86_64.Env"
+"Proof.AesGcm" = """
+AArch64.BasePw AArch64.DirectGather.FragmentCT AArch64.DirectGather.GeneralSetup
+AArch64.DirectGather.GenericLoopCT AArch64.DirectGather.Guard AArch64.DirectGather.MediumCT
+AArch64.DirectGather.Select AArch64.Fast.Entry AArch64.Fast.OpenTo AArch64.Fast.SealPw AArch64.Frame
+AArch64.Gather.Loop AArch64.Gather.LoopCT AArch64.Init AArch64.StreamFinish CtxFrame RoundsTo
+ScratchGather ScratchOpenTo ScratchPrepared16To ScratchPreparedTo ScratchSplit
+X86_64.ContiguousMasks X86_64.DirectGather.Bulk X86_64.DirectGather.Descriptor
+X86_64.DirectGather.Entry X86_64.DirectGather.First X86_64.DirectGather.Fragment
+X86_64.DirectGather.General X86_64.DirectGather.Iteration X86_64.DirectGather.LoopState
+X86_64.DirectGather.LoopTiming X86_64.DirectGather.Piece X86_64.DirectGather.PieceCT
+X86_64.DirectGather.Post X86_64.DirectGather.Quick X86_64.DirectGather.Return
+X86_64.DirectGather.Semantics X86_64.DirectGather.Setup X86_64.DirectGather.StepGeometry
+X86_64.DirectGather.TextDone X86_64.DirectGather.Verified X86_64.Gather.Callee
+X86_64.Gather.Contract X86_64.Gather.CopyCT X86_64.Gather.DirectFinish X86_64.Gather.Fn
+X86_64.Gather.FrontFast X86_64.Gather.Mid X86_64.Gather.TailPre X86_64.Init X86_64.InitCT
+X86_64.OneBlocks.Alias X86_64.OpenSplit.Fn X86_64.OpenTo.CT X86_64.OpenTo.Fn X86_64.OpenTo.Verified
+X86_64.OpenToSplit.CT X86_64.OpenToSplit.Fn X86_64.OpenToSplit.Verified X86_64.Prepared.Flagged
+X86_64.Prepared.Gather X86_64.Prepared.StreamTo X86_64.Prepared16.BlocksVerified
+X86_64.Prepared16.Verified X86_64.Short.BoundedDescriptor X86_64.Short.BoundedGuard
+X86_64.Short.BoundedInput X86_64.Short.BoundedReady X86_64.Split.Contract X86_64.Split.PreG
+X86_64.Split.PrefixNCT X86_64.Split.Run X86_64.Split.Verified X86_64.StreamClrVerified
+X86_64.StreamCryptCT X86_64.StreamFinishCT X86_64.StreamText X86_64.StreamTextSCT
+X86_64.StreamTo.Contract X86_64.StreamTo.Verified X86_64.StreamVerifyCT"""
+"Proof.AesOcb" = "X86_64.Callee"
+"Proof.AesSiv" = """
+CtrPart Scratch X86_64.Call X86_64.Contract X86_64.Ctr X86_64.EncCT X86_64.Env X86_64.FinishShort
+X86_64.Init X86_64.Seal X86_64.Verified"""
+"Proof.Bignum" = "AArch64.ProductEightCtRows X86_64.PubVerified X86_64.R2wSub"
+"Proof.ChaCha20" = """
+AArch64.Mixed5.Lit AArch64.Neon4.Lit AArch64.Neon4.Xor AArch64.Rows6.Lit X86_64.Avx512.XorSplit
+X86_64.Ssse3.Lit X86_64.Ssse3.Quad X86_64.Ssse3.Xor"""
+"Proof.ChaCha20Poly1305" = """
+AArch64.Gather.CT AArch64.Instances GatherOut OpenToScratch X86_64.Gather.CT X86_64.Gather.Copy
+X86_64.Gather.Instance X86_64.OpenTo X86_64.Split.Correct X86_64.Split.FnCT"""
+"Proof.Cmac" = "Stream"
+"Proof.CmacAes" = """
+Stream.X86_64.Call Stream.X86_64.Common X86_64.AesNi X86_64.Finalize X86_64.FinalizeCorrect
+X86_64.Subkeys X86_64.UpdateCorrect X86_64.Variant"""
+"Proof.Divstep" = "Word WordDef"
+"Proof.EcKey" = "AArch64.Lit X86_64.Lit X86_64.P384.LitAdx"
+"Proof.Ecdh" = """
+AArch64.Lit X86_64.Lit X86_64.P384.Contract X86_64.P384.LitIfma X86_64.P384.Verified"""
+"Proof.Ecdsa" = """
+AArch64.Contract AArch64.Lit AArch64.Padd Contract Sign Verify.X86_64.Lit Verify.X86_64.LitAdx
+Verify.X86_64.LitErase Verify.X86_64.P384.JointErased Verify.X86_64.P384.JointLit X86_64.Lit
+X86_64.LitAdx X86_64.P384.Lit X86_64.P384.LitAdx X86_64.P384.LitAvx2 X86_64.P384.LitErase
+X86_64.P384.LitEraseAdx X86_64.P384.LitIfma X86_64.RspMxcsr"""
+"Proof.Ed25519" = """
+AArch64.Mem AArch64.SqrRows Contract Point64Contract ScalarMul X86_64.CombLit X86_64.CombNeg
+X86_64.PointSelect X86_64.ScalarBaseAdx"""
+"Proof.Fe48" = "X86_64.Wide"
+"Proof.Framework" = """
+AArch64.Linear AArch64.MemEffect AArch64.ResidueBound AArch64.ScrubAllW AArch64.StackScratchWipe
+AArch64.Steps AArch64.StraightQ Bitslice.Atoms Bitslice.Diag Bitslice.Sym Bitslice.Table FastNames
+FastOps LitHidden Prologue TaintCT X86_64.DepthFill X86_64.InlineCalls X86_64.Linear X86_64.LinearX
+X86_64.ScrubFill X86_64.ScrubSel X86_64.ScrubUp X86_64.ScrubUpFn X86_64.StackScratchWipe
+X86_64.StraightX"""
+"Proof.Gcm" = """
+AArch64.Stitch.DirectGeneral Contract OutOfPlaceContract Prepared16Contract PreparedContract
+X86_64.Cached.DecTo X86_64.Prepare16 X86_64.PrepareAvx.Ok X86_64.PrepareAvx.Step
+X86_64.StitchR.OnePass X86_64.StitchToDec.Lit X86_64.StitchToDec.Loop"""
+"Proof.MdStream" = "Prefix"
+"Proof.MlKem" = """
+AArch64.Decaps AArch64.DecapsA AArch64.Kem16.Decaps AArch64.Kem16P.DecapsFinal AArch64.KgA
+AArch64.KgH.Correct AArch64.KgH.Final AArch64.KgH.Pair AArch64.MemTaint AArch64.Sample Compress1024
+X86_64.YNttLay"""
+"Proof.MlKem1024" = "AArch64.CompressEncode AArch64.DecodeDecompress X86_64.Top"
+"Proof.P256" = "EcdhJac.DbluCertificate EcdhJac.ZadduCertificate"
+"Proof.Poly1305" = "BlocksScratch Contract Radix26"
+"Proof.Rsa" = """
+Contract KeyMath X86_64.CTBase X86_64.CvCT X86_64.CvCTCode X86_64.CvCTMain X86_64.CvCheck
+X86_64.CvCode X86_64.CvFail X86_64.CvHead X86_64.CvLoad X86_64.CvMain X86_64.CvStore X86_64.InvLaw
+X86_64.Loops X86_64.Pieces X86_64.PrivCtx X86_64.PrivFrame"""
+"Proof.Sha1" = "AArch64.Shared Contract PostOut"
+"Proof.Sha256" = """
+AArch64.Shared Contract Digest PostOut Scratch X86_64.Contract X86_64.Lit X86_64.ShaNi.Compress
+X86_64.ShaNi.Spec X86_64.Stream.Md"""
+"Proof.Sha3" = "AArch64.Entry AArch64.Stream.Pad AArch64.Stream.Squeeze Contract Instances PostOut"
+"Proof.Sha512" = """
+AArch64.OneShot AArch64.Shared AArch64.Stream.Digest Digest PostOut Scratch X86_64.Avx2.Lit
+X86_64.Lit X86_64.Rolled.Lit X86_64.ShaNi.Compress X86_64.ShaNi.Lit X86_64.Stream.Digest"""
+"Proof.Siv" = "Spec"
+"Proof.Variants" = "AesCtr32.AArch64.Neon AesGcm.X86_64.AesNiPclmulAvx AesGcm.X86_64.VaesVpclmul"
+"Proof.Weierstrass" = """
+AArch64.Forward.ArithmeticJacHead AArch64.JacWindowEntry AArch64.JacWindowSum
+AArch64.JointFixedDigit AArch64.JointFixedDigitTiming AArch64.NafArithmeticTiming AArch64.NafDigit
+AArch64.NafEntry AArch64.NafEntryTiming AArch64.PubNaf.Cache AArch64.PubNaf.Digit
+AArch64.PubNaf.DigitTiming AArch64.PubNaf.State AArch64.PubNaf.TableCoZ AArch64.PubNaf.Wide
+AArch64.PubNaf.WideInit AArch64.PubNaf.WidePrep AArch64.PubNaf.WideTiming
+AArch64.PubNaf.WindowTiming AArch64.WinJStep AArch64.Window CheckPointContract InverseContract
+MontContract MulBaseContract MulContract OddComb2 PointContract PointOpsContract WindowJ
+X86_64.LazyP521 X86_64.WinEntry X86_64.WinJLoop X86_64.WinJac X86_64.WinJacIter X86_64.WinJacStep
+X86_64.WinLoop"""
+"Proof.X25519" = "X86_64.Adx.Verified X86_64.Base.Adx X86_64.Base.Lit"
+Spec = "Ccm Mcdt Ocb Siv TripleDes"
+"Spec.ChaCha20Poly1305" = "OutOfPlace"
+"Spec.Cmac" = "Contract"
+"Spec.EcKey" = "Compressed Compressed.Contract Validate"
+"Spec.Ecdh" = "P384"
+"Spec.Ecdsa" = "Rfc6979"
+"Spec.Gcm" = "Bitsliced OutOfPlace"
+"Spec.MlKem" = "Contract1024"
+"Spec.Siv" = "Contract"
+TCB = "AuditBase AuditRecords Axioms"
+
+[declarations]
+"Impl.Aes.AArch64.Callee" = """
+Ctr32.scalar Ctr32.scalarTo ExpandKey.scalar Blocks.encScalar Blocks.decScalar Blocks.encAese
+Blocks.decAese"""
+"Impl.Aes.X86_64.Callee" = """
+Ctr32.scalar Ctr32.scalarTo ExpandKey.scalar Blocks.encScalar Blocks.decScalar"""
+"Impl.AesGcm.X86_64.Contiguous" = "maskAES preparedMasks"
+"Impl.AesGcm.X86_64.Fn" = """
+sealCode openToW openToCodeP openToP sealGatherCode sealGatherW sealGatherCodeP sealGatherP"""
+"Impl.Bignum.X86_64.MontFn" = "mulBase"
+"Impl.ChaCha20.X86_64.Callee" = "Callee.ssse3"
+"Impl.EcKey.P256.AArch64" = "compressP256 decompressP256"
+"Impl.EcKey.P384.AArch64" = "compressP384 decompressP384"
+"Impl.Ecdh.P384.AArch64" = "AArch64.exchangeP384 Fn.exchangeP384"
+"Impl.Ecdh.X86_64" = "mulQJ4 exchangeJ4"
+"Impl.Ed25519.X86_64.PointMul" = "pointMultiplyInit"
+"Impl.Ed25519.X86_64.PointPowers" = "powerBatch powersBody pointPowers"
+"Impl.Gcm.X86_64.PrepareFn" = "prepare16 prepareAvx"
+"Impl.Rsa.AArch64.Fn" = "privatePrecompute crtValues recoverPrimesDet checkKey"
+"Impl.Rsa.X86_64.Fn" = """
+mmBase publicPrecompute privatePrecompute privatePrecomputeAdx crtValues recoverPrimesDet checkKey"""
+"Impl.Sha512.X86_64.Stream" = "Callee.scalar Callee.shani"
+"Impl.Weierstrass.AArch64.PubNaf" = "tableStep table"
+"Proof.Aes.AArch64.Aese.Ctr32" = """
+savedSlots savedSlots_eq slots_idx slots_mem slots_fits slots_restorable slots_end saveRegs_eq
+restoreRegs_eq save_ok restore_ok saved_frame"""
+"Proof.Aes.AArch64.Aese.ExpandKey" = "expandKey_verified"
+"Proof.Aes.AArch64.CodeLit" = """
+inTabs sboxTabs sboxN row_inTabs aesSbox_eq_sboxN sboxTabs.lit sboxN.lit sbox.lit sbox.lit_eq
+OneBlock.tabWords.lit AArch64.expandKey.lit ctr32N.lit ctr32ToN.lit encryptBlocksN.lit
+decryptBlocksN.lit encryptBlocks.lit decryptBlocks.lit"""
+"Proof.Aes.AArch64.Variant" = "scalar"
+"Proof.Aes.Bitsliced" = "bsByte getLsbD_bsByte xorBits_map BsRel.byte BsRel.map outOkW_of"
+"Proof.Aes.X86_64.BlocksVariant" = """
+pre_of preS_of preF_of post_of Ecb.encrypt_correct Ecb.decrypt_correct AesNi.encryptBlocks_correct
+AesNi.encryptBlocksF_correct AesNi.decryptBlocks_correct AesNi.encryptBlocks_ctP
+AesNi.encryptBlocks_ct AesNi.decryptBlocks_ct encryptBlocks_implies AesNi.encryptBlocks_verified
+AesNi.encryptBlocks_written decryptBlocks_implies AesNi.decryptBlocks_verified
+AesNi.decryptBlocks_written aesDec16_blkOk VaesBlocks.encrypt_correct VaesBlocks.decrypt_correct
+VaesBlocks.encryptBlocks_correct VaesBlocks.encryptBlocksF_correct VaesBlocks.decryptBlocks_correct
+VaesBlocks.encryptBlocks_ctP VaesBlocks.encryptBlocks_ct VaesBlocks.decryptBlocks_ct
+VaesBlocks.encryptBlocks_verified VaesBlocks.encryptBlocks_written VaesBlocks.decryptBlocks_verified
+VaesBlocks.decryptBlocks_written BlocksFree BlocksImpl scalar aesni vaes"""
+"Proof.Aes.X86_64.CodeLit" = """
+X86_64.ctr32.lit X86_64.ctr32To.lit X86_64.encryptBlocks.lit X86_64.decryptBlocks.lit"""
+"Proof.Aes.X86_64.Ctr32" = """
+CB ctrBlock_ok ctrBlocks_ok CX XP xorBlock_ok xor_loop ctrNext_ok LI LI.src ctrBatch_ok loop_ok
+ctr32_of_processed CPre.post correct ctr32_correct ctr32To_correct ctr32S_correct ctr32_ctP ctr32_ct
+ctr32S_ct ctr32To_ct"""
+"Proof.Aes.X86_64.Lit" = "X86_64.expandKey.lit"
+"Proof.Aes.X86_64.Variant" = "scalar_nosp expandKey_nosp scalarTo_nosp scalarTo scalar"
+"Proof.AesCbc.X86_64.Block" = "xorInto_ok copy_ok"
+"Proof.AesCbc.X86_64.Body" = "EncA encA_wp encBody_ok DecA decA_wp decBody_ok"
+"Proof.AesCbc.X86_64.CT" = "body_ct encBody_ct decBody_ct"
+"Proof.AesCbc.X86_64.Call" = "CallPre.blk_pre blk_call blk_rel"
+"Proof.AesCbc.X86_64.Decrypt" = """
+CPre CPre.of encChain key_in key_unchanged Encrypt.Inv Inv.of_xframe rounds_ok first_ok final_ok
+body_ok loop_ok loops_ok Encrypt.setup_ok Encrypt.finish_ok Encrypt.correct_wp Encrypt.keeps
+Encrypt.correct Encrypt.ct implies0 Encrypt.implies verified0 Encrypt.verified written_of
+Encrypt.written Decrypt.implies Decrypt.verified Decrypt.written"""
+"Proof.AesCbc.X86_64.VaesDecrypt" = """
+group16_ok body16_ok wide_ok correct_wp correct implies verified written"""
+"Proof.AesCbc.X86_64.Verified" = """
+encrypt_mx decrypt_mx encrypt_spSafe decrypt_spSafe encrypt_correct decrypt_correct encrypt_verified
+decrypt_verified"""
+"Proof.AesGcm.AArch64.Callee" = "scalar"
+"Proof.AesGcm.AArch64.DirectGather.FragmentLoop" = "pt"
+"Proof.AesGcm.AArch64.DirectGather.GeneralBodyCT" = """
+generalSetup_rel AadOut aadCode_ok finalCode_rel tailCode_rel setupFrame frontIn aadFromOriginal
+textSetupRun frontGather_rel suffix_rel descBeforeText finishRun generalBody_rel"""
+"Proof.AesGcm.AArch64.DirectGather.GeneralFrame" = """
+sharedGatherContract GeneralEntry generalEntry_run generalFramed_wp generalFramed_rel"""
+"Proof.AesGcm.AArch64.DirectGather.GenericLoop" = """
+textApart StreamAt.cipher StreamAt.data StreamAt.extend keepsHash frag len pos plain PieceAt
+pieceBound PieceAt.inputs PieceAt.sourceBytes PieceAt.advance PieceAt.head_exact PieceAt.tail
+PieceAt.batch_exact decode_ok count_ok body_exact hashCount pieces_exact pieces_ok"""
+"Proof.AesGcm.AArch64.DirectGather.GenericStream" = """
+TextArgs.gl TextArgs.total TextArgs.pt PiecesPre TextAt TextAt.start"""
+"Proof.AesGcm.AArch64.DirectGather.LeafCT" = """
+BoundedLay LocalMem.arg descriptors_lt layoutRecordContract boundedRecordContract
+descriptorBytes_agree"""
+"Proof.AesGcm.AArch64.Fast.CT" = "sealWithEX_ct sealWithE_ct sealWith_ct seal_ct"
+"Proof.AesGcm.AArch64.Fast.OpenVerified" = "openCode_framed"
+"Proof.AesGcm.AArch64.Fast.Seal" = "sealWithE_wp sealWith_wp seal_wp"
+"Proof.AesGcm.AArch64.Gather.Fn" = """
+gl pt gatherPreFor gatherPre gatherPost gatherAArch64 gMem Lay lay Lay.shared hA argIn inArg hlen
+frame_gMem gFrame Ready Ready.callGpr Ready.stackArg0 Ready.call"""
+"Proof.AesGcm.AArch64.Gather.Verified" = "gatherPre_of_spec gatherSat_pre"
+"Proof.AesGcm.AArch64.GhashImpls" = """
+streamInit_scrubbed streamAad_scrubbed streamEncrypt_scrubbed streamDecrypt_scrubbed
+streamFinish_scrubbed streamVerify_scrubbed init_scrubbed openToWithPowers_scrubbed
+openWithPowersBase_scrubbed openToWithPowersBase_scrubbed generalScrub wrapGeneral
+generalGather_shared generalGather_verified streamInitFrameSat_pre784 streamInitFrameSat_pre2576
+streamAadDSSat_pre784 streamAadDSSat_pre2576 initDSSat_pre1040 initDSSat_pre2576
+streamEncryptDSSat_pre800 streamEncryptDSSat_pre2592 streamDecryptDSSat_pre800
+streamDecryptDSSat_pre2592 streamFinishDSSat_pre800 streamFinishDSSat_pre2592
+streamVerifyDSSat_pre800 streamVerifyDSSat_pre2592 streamInitDS_scrubbed streamAadDS_scrubbed
+initDS_scrubbed streamEncryptDS_scrubbed streamDecryptDS_scrubbed streamFinishDS_scrubbed
+streamVerifyDS_scrubbed"""
+"Proof.AesGcm.AArch64.OpenToOne" = "openTo_verified openToFrameSat_pre openTo_framed"
+"Proof.AesGcm.AArch64.PreparedPw" = """
+openPreparedBase_scrubbed openToRest openToO openToM openToPreM openToPreM_imp openTo_hM
+openToPost_local openToPost_out openTo_hpost openTo_hpostOut openTo_hleak openTo_hpre openToPSat_pre
+openToPrepared_scrubbed openToPreparedBase_scrubbed"""
+"Proof.AesGcm.AArch64.Scrub" = "openToWithPowersOk"
+"Proof.AesGcm.AArch64.SealCT" = "streamFinish_ct streamVerify_ct"
+"Proof.AesGcm.AArch64.Stitch.Instances" = "openToPwCode_framedW"
+"Proof.AesGcm.AArch64.Stitch.OpenPw" = """
+openToPwSN openToPwSW openToPwSW_N openToPwSAArch64 gwCallToS_of pwTbl_forT openToPwS_correctN
+openToPwS_ctN openToPwS_correct openToPwS_ct openToPwS_verifiedW openToPwS_framedW"""
+"Proof.AesGcm.AArch64.StreamVerify" = "verEntry_ok tag16_inv ver_run streamVerify_wp"
+"Proof.AesGcm.AArch64.Verified" = """
+init1_ok initWith_ct init_ct init_correct streamFinish_correct streamVerify_correct init_verifiedW
+streamFinish_verifiedW streamVerify_verifiedW"""
+"Proof.AesGcm.Flag" = """
+sealGatherRoundsContract openToRoundsContract sealGather_keyed openTo_keyed
+openToFlaggedRoundsContract openToFlaggedScratchContract openToFlaggedRoundsPost_local
+openToFlaggedRoundsPostOut_local openToFlaggedLeak_local"""
+"Proof.AesGcm.Rounds" = """
+sealGatherRoundsPost sealGatherRoundsContract sealGatherPrecomputedRoundsContract
+sealGatherPreparedRoundsContract sealGatherPrepared16RoundsContract sealGatherPost_imp
+sealGather_keyed sealGatherPrecomputed_keyed sealGatherPrepared16_keyed sealGatherPrepared_keyed"""
+"Proof.AesGcm.X86_64.Callee" = "scalar"
+"Proof.AesGcm.X86_64.DirectGather.Call" = "mid2_call_wp call_rel callPart_rel call_ok"
+"Proof.AesGcm.X86_64.DirectGather.Whole" = "wholeArgs whole_args Tested whole_test whole_ok"
+"Proof.AesGcm.X86_64.Flag" = """
+sealGather_satF sealGather_satpow sealGather_satpow16 sealGather_satbase sealGather_of_base
+sealGather_onFlag toSatF openTo_satF2776 openTo_satbase2776 openTo_of_base2776 openTo_onFlagF2776"""
+"Proof.AesGcm.X86_64.Frame" = """
+streamText_run streamEncryptM_wp streamDecryptM_wp streamEncrypt_wp streamDecrypt_wp init_correct
+streamEncrypt_correct streamDecrypt_correct init_verified initF_correct initF_verified
+streamEncrypt_verified streamDecrypt_verified streamFinish_verified streamVerify_verified
+streamFinish_verified96 streamVerify_verified96 streamFinish_verified26 streamVerify_verified34
+init_framed initF_framed streamEncrypt_framed streamDecrypt_framed streamFinish_framed
+streamVerify_framed streamFinish_framed96 streamVerify_framed96 streamFinish_framed26
+streamVerify_framed34"""
+"Proof.AesGcm.X86_64.Gather.Verified" = """
+frontLen_check frontArgs_check frontSlice_check fastEntry_check fastLen2_check fastCopy_check
+copy1_check fastArgs2_check ldSrc_ok fastArgs1_ok frontCore_eq2 frontTest_eq2 frontTest_rel
+frontFast_eq2 ShortFn splitTest_mx splitTest_spAll splitTest_xdepth sealGather_mx sealGather_spAll
+sealGather_xdepth sealGather_correct sealGather_ct withFront_mx withFront_spAll withFront_xdepth
+withFront_correct withFront_ct gatherPre_of gatherPreP_of gatherPost_of gatherPub_of gatherPostP_of
+gatherPubP_of gatherSat_pre gatherSatP_pre gather_implies gatherP_implies sealGather_core
+sealGatherP_core gatherFrameSat_pre sealGather_framed gatherFrameSatP_pre"""
+"Proof.AesGcm.X86_64.Instances" = """
+toSpecPrepared_pre toSpecPrepared_post toSpecPrepared_pub ToFn.ofPrepared splitSpecR_pre
+splitSpecR_post splitSpecR_pub SplitFn.ofPrepared toSpecPrepared16_pre toSpecPrepared16_post
+toSpecPrepared16_pub ToFn.ofPrepared16 splitSpecR16_pre splitSpecR16_post splitSpecR16_pub
+SplitFn.ofPrepared16 openSelPrepared16_framed sealSplitPrepared16ScratchContract
+sealSplitPrepared16Pre_local splitPrepared16_implies splitFrameSatPrepared16_pre
+streamToPrepared16_implies streamEncryptToPrepared16_core streamToFrameSatPrepared16_pre
+gatherPrePrepared16_of gatherPostPrepared16_of gatherPubPrepared16_of gatherSatPrepared16_pre
+gatherPrepared16_implies sealGatherPrepared16_core gatherFrameSatPrepared16_pre blkTo encFn encFnP
+initFn aadFn finFn toFn StreamTo.BlkToFn.ofPreparedBlocks blkToR encFnR toFnR blkToR16 openFn
+openFnR powFinD powFinZ GcmVariant.stitchToDecR GcmVariant.stitchToDecR16 blkToDecR openSplitFnR
+openSplitFnB openToCode openToCode_verified openToCode_spAll openToCode_keyed openToCodeR
+openToStackR openToStackR16 openFnW blkToDecF openSplitFnF openCodeF_xdepth openCodeF_mx openFnF
+openToCodeF openToCodeF_verified openToCodeF_spAll openToStackF openToCodeR_onFlag
+openToCodeR_onFlag_spAll blkToF streamEncryptCodeF_verified streamEncryptCodeF_xdepth
+streamEncryptCodeF_mx encFnF toFnF splitFrameSatF splitFrameSatF_pre blkToDecF16 openSplitFnF16
+blkToF16 openCodeF16_verified openCodeF16_xdepth openCodeF16_mx openFnF16 openToCodeF16
+openToCodeF16_verified openToCodeF16_spAll openToStackF16 openToCodeR16_onFlag
+openToCodeR16_onFlag_spAll streamEncryptCodeF16_verified streamEncryptCodeF16_xdepth
+streamEncryptCodeF16_mx streamEncryptCodeF16C streamEncryptCodeF16S streamEncryptCodeF16S_verified
+streamEncryptCodeF16S_spAll streamEncryptCodeF16S_xdepth streamEncryptCodeF16S_mx encFnF16 toFnF16"""
+"Proof.AesGcm.X86_64.Leaves" = """
+openToPreparedOut openToWPlain sealGatherPreparedOut openR16Plain streamEncryptW_of
+streamDecryptW_of streamEncryptR_of streamDecryptR_of openR16_of streamEncryptR16_of
+streamDecryptR16_of streamEncryptW_scrubbed streamDecryptW_scrubbed streamEncryptR_scrubbed
+streamDecryptR_scrubbed openR16_scrubbed streamEncryptR16_scrubbed streamDecryptR16_scrubbed
+openSplit_fill openSplit_stub openToSplit_fill openSplitFnB_side openToW_scrubbed toDec_stub
+toDecF_side_of blkToDecF_side openSplitFnF_side blkToDecF16_side openSplitFnF16_side openToStackF_eq
+openToStackF16_eq openToP_fill openToP_stub openToR_scrubbed openToR16_scrubbed initFn_side
+aadFn_side finFn_side encFn_side blkTo_side_of blkTo_side streamTo_fill streamTo_stub toFn_side
+stubSplitFin stubSplitMid splitMid_fill gather_fill gather_stub streamEncryptClr_fill
+streamEncClr_stub streamEncryptCodeF16S_side blkToP_legacy_side_of blkToP_side_of blkToR_side
+blkToF_side blkToR16_side blkToF16_side stubSplitPre toFnF_side toFnF16_side gatherP_fill
+gatherP16_fill gatherP_stub gatherP16_stub openToW_spSafeFn openToR_spSafeFn openR16_spSafeFn
+openToR16_spSafeFn baseCore readyCore baseStub readyStub rawStub flagStub fillBase fillReady
+sp_general baseStub_ok readyStub_ok of_side baseSafe preparedSafe raw_ok flag_ok publicContract
+base_scrub prepared_scrub boundedCore boundedStub fillBounded boundedStub_ok boundedFlag_ok
+bounded_sp boundedSafe bounded_scrub Layout.withBounded_wp Layout.withBounded_rel bounded_rounds
+PlainOk ReadyOk generalProof DirectGather.plainProof readyProof plain_safe base_verified base_spSafe
+ready_safe prepared_verified prepared_spSafe selected_verified selected_spSafe boundedSelected
+bounded_selected_verified bounded_selected_spSafe spMasks masks"""
+"Proof.AesGcm.X86_64.OpenSplit.Prefix" = "restS_ok restD_ok callD_ok prefixD_ok"
+"Proof.AesGcm.X86_64.Prepared.Short" = "sealCode"
+"Proof.AesGcm.X86_64.Prepared.Verified" = """
+streamEncryptPrepared_verified streamDecryptPrepared_verified streamEncryptPrepared_framed
+streamDecryptPrepared_framed"""
+"Proof.AesGcm.X86_64.Scrub" = """
+initOut gcmOf initF_scrubbed init_scrubbed init_spSafeFn ghOf streamInitF_scrubbed
+streamInit_scrubbed streamInitF_spSafeFn streamInit_spSafeFn streamAadF_scrubbed streamAad_scrubbed
+streamAadF_spSafeFn streamAad_spSafeFn pairOf streamFinishFF_scrubbed streamFinishF_scrubbed
+streamFinish_scrubbed streamFinishFF_spSafeFn streamFinishF_spSafeFn streamFinish_spSafeFn
+streamVerifyFF_scrubbed streamVerifyF_scrubbed streamVerify_scrubbed streamVerifyFF_spSafeFn
+streamVerifyF_spSafeFn streamVerify_spSafeFn"""
+"Proof.AesGcm.X86_64.Split.Body" = "fixTlen_ok inner_ok body_ok"
+"Proof.AesGcm.X86_64.Split.CT" = """
+finRel_calls fixTlen_oneS preTest_check preArgs_check copyArgs_check rest_check fixTlen_check g₁_wp
+g₂_wp g₃_wp rest_runs callPart_rel tail_rel prefix_ct body_ct bodyRel_body oneS_afterG prefixRel
+MidRel oneS_ofMid splitRun_rel_of_pre splitRun_rel_of_midB splitRun_rel_of_mid splitRun_rel
+splitTag_rel sealSplitM_rel sealSplitM_ct"""
+"Proof.AesGcm.X86_64.Split.PrefixOk" = """
+pre1_ok pre2_ok pre3_ok pre4_ok rest_ok tail_ok call_ok prefix_ok"""
+"Proof.AesGcm.X86_64.StreamTo.BlkCall" = """
+SP'.ofM entry_ok blocksLoad_ok blocksCount_ok len_ok blocksArgs_ok headLen_ok headOver_ok
+headPtrs_ok headArgs_ok headDone_ok"""
+"Proof.AesGcm.X86_64.StreamTo.CT" = """
+Done restHead_ok restPtrs_ok restArgs_ok done_of rest_ok hl_wp ho_wp hp_wp ha_wp hd_wp head_ok
+blocks_ok b0_wp b3_wp b4_wp b5_wp r1_wp r2_wp r4_wp Pub.of entry_check hlen_check hover_check
+hptrs_check hargs_check hdone_check bload_check bcount_check len_check bargs_check rhead_check
+ptrs_check rargs_check entry_rel head_rel blocks_rel rest_rel encrypt_ct"""
+"Proof.AesGcm.X86_64.VerifiedP" = """
+streamEncryptM_correct streamDecryptM_correct streamEncryptP_verified streamDecryptP_verified
+streamEncryptP_framed streamDecryptP_framed"""
+"Proof.Bignum.AArch64.ProductEightCT" = "raw_ct multiply_ct"
+"Proof.Bignum.X86_64.CrtCTMain" = "r2B_ct nSetup_ct"
+"Proof.Bignum.X86_64.CrtFront" = "nPart_ok front_ok"
+"Proof.Bignum.X86_64.MontFnBase" = """
+macR_ok rowStep_ok row_ok row_rowOk core_ok core_coreOk head_ok redcRow_ok redcStep_ok redc_ok
+stash_ok sqRaw_ok unstash_ok square_ok tail_ok mulBase_ok mmFnBase mmFnBase_eq mmFnBase_ct
+Mont.fnBase"""
+"Proof.Bignum.X86_64.R2Impl" = "R2Impl.words"
+"Proof.Bignum.X86_64.R2wCT" = "steps_ct fast_ct choice_ct"
+"Proof.Bignum.X86_64.R2wFast" = "stepIter_ok steps_ok fast_ok choice_ok"
+"Proof.Bignum.X86_64.R2wStep" = "step_ok"
+"Proof.ChaCha20.X86_64.ApplyResidue" = "ssse3ApplyKs ssse3Apply_ok ssse3Apply"
+"Proof.ChaCha20.X86_64.Variant" = "ssse3_nosp ssse3_ok ssse3_ct ssse3"
+"Proof.ChaCha20Poly1305.AArch64.Scrub" = "openToOk gatherOk openTo sealFnWhole sealGather"
+"Proof.ChaCha20Poly1305.AArch64.Verified" = """
+openToW_implies openTo_verifiedN openTo_verifiedW openTo_verified openToFrameSat_pre openTo_framed"""
+"Proof.ChaCha20Poly1305.X86_64.Gather.LoopCT" = """
+gl_succ pt_succ gl_mono GatherPre GatherPre.of_eq GInv NInv GInv.init gl_le len_le desc_of next_wp
+copyPre_of rest_wp body_wp gatherLoop_wp gather_wp gl_agree body_rel gatherLoop_rel gather_rel"""
+"Proof.ChaCha20Poly1305.X86_64.ScrubFn" = """
+openToOut openToPlain sealGatherPost_out gatherOut gatherPlain openTo_scrubbed openTo_spSafeFn
+sealName splitName gatherCode_eq gather_scrubbed gather_spSafeFn"""
+"Proof.ChaCha20Poly1305.X86_64.Shared" = """
+gatherPre_of_spec gatherPost_of gatherPub_of gatherSat_pre gather_implies"""
+"Proof.EcKey.AArch64.Main" = "publicKey_ok"
+"Proof.EcKey.AArch64.Scrub" = "compressOk decompressOk"
+"Proof.EcKey.X86_64.P384.VerifiedAdx" = """
+publicKeyP384AdxErased publicKeyP384AdxErased.lit pk_inlineOk_adx pk_x86_adx pk_ct_adx
+pk_verified_adx publicKeyAdx_codeSp publicKeyAdx_scrubbed publicKeyAdx_spSafe"""
+"Proof.EcKey.X86_64.Scrub.Out" = "compressOut decompressOut validateOut"
+"Proof.EcKey.X86_64.Verified" = """
+publicKeyP256Erased publicKeyP256Erased.lit pk_inlineOk pk_x86 pk_ct pk_verified publicKey_codeSp
+publicKey_scrubbed publicKey_spSafe"""
+"Proof.Ecdh.AArch64.Main" = "exchangeWithWindow_ok exchange_ok"
+"Proof.Ecdh.AArch64.Window" = "winAddOk winMulWith_ok winMul_ok winPowWith_ok winPow_ok"
+"Proof.Ecdh.AArch64.WithMul" = "exchangeWith_eq' exchangeWithX_ok' exchangeWith_ok'"
+"Proof.Ecdh.X86_64.Main" = "exchange_ok"
+"Proof.Ecdh.X86_64.MulJ4" = "winMulJ_ok mulPowJ4_ok mulQJ4_ok"
+"Proof.Ecdh.X86_64.MulOk" = "mulQ_ok"
+"Proof.Ecdh.X86_64.P384.VerifiedIfma" = """
+pre_of_x post_of_x mulQP384Vec_eq mulQP384Vec_ok VecCode ecdh_ct_ifma ecdh_ct_avx2 vecCode_ifma
+vecCode_avx2 implies16 ecdh_patch16 ecdh_verified_vec exchangeIfma_codeSp exchangeIfma_scrubbed
+exchangeIfma_spSafe exchangeAvx2_codeSp exchangeAvx2_scrubbed exchangeAvx2_spSafe"""
+"Proof.Ecdh.X86_64.Verified" = """
+ecdh_x86 exchangeP256Erased exchangeP256Erased.lit ecdh_ct ecdh_verified exchange_codeSp
+exchange_scrubbed exchange_spSafe"""
+"Proof.Ecdh.X86_64.WinJac" = "recodeJ_lt"
+"Proof.Ecdh.X86_64.WinJacA" = "mulQJA_ok"
+"Proof.Ecdh.X86_64.Window" = "winXQ winMul_ok mulPow_ok"
+"Proof.Ecdsa.AArch64.BoothContract" = "booth_sign_a64"
+"Proof.Ecdsa.AArch64.BoothTiming" = "booth_sign_ct"
+"Proof.Ecdsa.AArch64.CombLays" = "combAddOk"
+"Proof.Ecdsa.AArch64.Main" = "combCorrect stage₂ stage₄ signWith_ok signWith_keep sign_ok"
+"Proof.Ecdsa.AArch64.P384.Verified" = "sign_a64"
+"Proof.Ecdsa.AArch64.Verified" = "pre_of"
+"Proof.Ecdsa.Rfc6979.Bytes" = "rlenR bits2octets_short rlenQ"
+"Proof.Ecdsa.Verify.AArch64.JacPrefix" = "bits_combReady verifyPrefix_ok verify_public_ctWithWindow"
+"Proof.Ecdsa.Verify.AArch64.Main" = "verifyWithWindow_ok verify_ok"
+"Proof.Ecdsa.Verify.AArch64.Points" = """
+sum_ok preparePadd_ok preparePadd_comb_ok combFar saveFar pointsWithWindow_ok points_ok"""
+"Proof.Ecdsa.Verify.X86_64.Final" = "mulV_ok pointsL_ok points_ok"
+"Proof.Ecdsa.Verify.X86_64.Main" = "verify_ok"
+"Proof.Ecdsa.Verify.X86_64.P384.JointCT" = "jointVerify_p384_public_ct jointVerify_ct"
+"Proof.Ecdsa.Verify.X86_64.P384.JointChecks" = """
+jointPrefixErased jointPrefixErased.lit joint_before_ct"""
+"Proof.Ecdsa.Verify.X86_64.P384.JointVerified" = """
+jointVerify_x86 jointVerify_verified verifyHash_verified verifyHash_codeSp verifyHash_scrubbed
+verifyHash_spSafe"""
+"Proof.Ecdsa.X86_64.Main" = "stage₄ sign_okP sign_okI sign_ok"
+"Proof.Ecdsa.X86_64.P384.Verified" = "sign_inlineOk sign_x86 sign_ct sign_call_x86"
+"Proof.Ecdsa.X86_64.P384.VerifiedAdx" = """
+sign_inlineOk_adx sign_x86_adx sign_ct_adx sign_call_x86_adx"""
+"Proof.Ecdsa.X86_64.P384.VerifiedAvx2" = """
+sign_inlineOk_avx2 sign_x86_avx2 sign_ct_avx2 sign_call_x86_avx2"""
+"Proof.Ecdsa.X86_64.P384.VerifiedIfma" = """
+mulBaseIfma_gMul sign_inlineOk_ifma sign_inlineAll_ifma sign_x86_ifma sign_ct_ifma
+sign_call_x86_ifma"""
+"Proof.Ecdsa.X86_64.Verified" = """
+sign_x86_of sign_inlineOk sign_x86 signP256Erased signP256Erased.lit sign_ct sign_call_x86"""
+"Proof.Ecdsa.X86_64.VerifiedAdx" = """
+sign_inlineOk_adx sign_x86_adx signP256AdxErased signP256AdxErased.lit sign_ct_adx sign_call_x86_adx"""
+"Proof.Ed25519.AArch64.RowAcc" = "rowFirst_ok rowAcc1_ok rowAcc2_ok rowAcc3_ok reduceLo_ok"
+"Proof.Ed25519.AArch64.Step" = "mulStep_ok const64_ok"
+"Proof.Ed25519.WindowConstants" = """
+multiples_check multiples_length baseMultiple_rep negTable_eq negBaseCached_ok"""
+"Proof.Ed25519.X86_64.CombLoop" = """
+combNeg_ok combAdd_ok combStep_ok combStartCoord_ok combStartSel_ok combMultiplyWith_ok
+combMultiply_ok"""
+"Proof.Ed25519.X86_64.PointMulCTLit" = """
+prepareBatchLit.lit prepareBatchAdxLit.lit accumulate16Lit.lit accumulate16AdxLit.lit
+pointMultiplyInit16.lit pointMultiplyInit16Adx.lit"""
+"Proof.Ed25519.X86_64.ScalarBasePrecomputedVerified" = """
+combOk scalarBasePrecomputedEngine_ok scalarBasePrecomputedEngine_ct scalarBase_precomputed_ct
+scalarBase_precomputed_okI scalarBase_precomputed_ok scalarBase_precomputed_ctC"""
+"Proof.Fe48.X86_64.P384Comb" = """
+geo wok sok stok cr_iff entry_ok point_ok ent_ok two_ok ri_l ri_of init_ok two27 comb_ok"""
+"Proof.Framework.AArch64.CallLink" = """
+viaReg_wp viaVec_wp viaReg_keeps_link viaVec_keeps_link linkCall_keeps linkSafe_keeps WP.keepLink
+WP.gprsLink WP.preservedLink"""
+"Proof.Framework.AArch64.ResidueCT" = "rtaintCT noResidue_of_check noResidue_of_verified"
+"Proof.Framework.AArch64.ResidueFrame" = """
+agree_of T AgreeD Agree AgreeD.rest step_sound eraseT agree_write_erase callT agree_call stepF
+stepFK stepFK_eq pushF popF meetF leF stepF_sound meetF_left meetF_right leF_sound callF_sound
+pushF_sound popF_sound rtaintF"""
+"Proof.Framework.AArch64.ResidueScrub" = "doneF agree_init"
+"Proof.Framework.AArch64.ResidueWin" = """
+offOf srcPub storeP storesP offOf_val srcPub_val storeP_sound storesP_sound stores_addrs ptrStep
+ptrStep_sound T AgreeG writeAll_congr stepG stepG_sound Fn setR wr wrF wrS wrW wrP ld ld2 same sameF
+st st2 stSp wv ldv ldv2 stq2 wl lsrK addK subK movzK logicK insK vopFn vopFnK vopFnK_eq stepGFn
+stepGFnK stepGFnK_eq stO stK_eq stSpK_eq bitsK_eq wgetK_eq setR_eq stepG_parts wr_eq wrF_eq sameF_eq
+wrP_eq wrW_eq same_eq same_eq₀ wv_eq st_eq st2_eq stq2_eq stSp_eq stepGFn_eq stepGK stepGK_eq forceG
+forceG_eq forceO forceO_eq pushG popG callG pushG_sound popG_sound callG_sound meetG leG
+agreeD_meet_left agreeD_meet_right AgreeG.forget meetG_left meetG_right leG_sound rtaintG doneG
+done_regs noResidue_scrubSel noResidue_of_doneG"""
+"Proof.Framework.AArch64.SideFill" = "written_scrubOf0"
+"Proof.Framework.AArch64.StackArgScratch" = "Verified.stackArgScratchWipedPre"
+"Proof.Framework.AArch64.StackScratchConsts" = "Verified.stackScratchWipedC"
+"Proof.Framework.X86_64.StackScratchConsts" = "Verified.stackScratchWipedC"
+"Proof.Framework.X86_64.TableFill" = "verifiedScrubbedAllUpFill"
+"Proof.Gcm.AArch64.Stitch.DirectBody" = """
+genLay inputsAgree PublicBuffers buffers_of frameTail GeneralAadReady generalPiecesPre
+generalFinSlot generalTail_ok generalBody_ok"""
+"Proof.Gcm.Powers8" = """
+openToWithPowersSig openToWithPowersPre openToWithPowersPost openToWithPowersLeak
+openToWithPowersContract openToWithPowersApi"""
+"Proof.Gcm.PrecomputedContract" = """
+sealGatherPrecomputedPre sealGatherPrecomputedContract openToPrecomputedContract"""
+"Proof.Gcm.PreparedPowers" = """
+sealGatherPrepared16Pre sealGatherPrepared16Contract openToPrepared16Contract sealGatherPowersPre
+sealGatherPowersContract openToPowersContract"""
+"Proof.Gcm.SealGather" = """
+gathered_cons gatheredLen_cons gathered_succ gatheredLen_succ length_gathered"""
+"Proof.Gcm.X86_64.Cached.OnePass" = "eInvZ nr_nState switchZ_ok encN_ok"
+"Proof.Gcm.X86_64.PrepareCT" = "prepare16_ct prepare16Avx_ct flagged16_ct flaggedAvx_ct"
+"Proof.Gcm.X86_64.PrepareScrub" = "p16_scrubbed p16_spSafeFn avx_scrubbed avx_spSafeFn"
+"Proof.Hmac.Scratch" = "sha224_local"
+"Proof.Mcdt.X86_64" = "pre_of verified enterOut enter_scrubbed enter_mode"
+"Proof.MlKem.AArch64.CallWipe" = """
+encapsP1024_correct encapsP1024_verified encapsHP1024_verified keyGen1024_wipe encaps1024_wipe
+decaps1024_wipe decapsP768_sat160 decapsP768_sat192 keyGenP1024_sat160 keyGenP1024_sat192
+encapsP1024_sat160 encapsP1024_sat192 decapsP1024_sat160 decapsP1024_sat192 keyGenP768_scrubbed
+decapsP768_scrubbed keyGenP1024_scrubbed encapsHP1024_scrubbed encapsP1024_scrubbed
+decapsP1024_scrubbed"""
+"Proof.MlKem.AArch64.FixedHash.Prf" = """
+encapsS1024_base encapsH1024Base encapsH1024Contract encapsH1024_entry encapsH1024_post
+encapsH1024_pub encapsH1024_baseSat"""
+"Proof.MlKem.AArch64.HashProof" = "squeezesWith_ok hashFromWith_ok hashWith_ok"
+"Proof.MlKem.AArch64.Hybrid.Top" = "compressEncode1024_call decodeDecompress1024_call calls1024"
+"Proof.MlKem.AArch64.KeccakCall" = "pad_callWith squeeze_callWith"
+"Proof.MlKem.AArch64.KemCommon" = "rhoK allOk BInvW allOk_succ"
+"Proof.MlKem.AArch64.Scrub" = """
+keyGen1024Ok encaps1024Ok decaps1024Ok keyGen1024Ok_tables encaps1024Ok_tables decaps1024Ok_tables
+keyGen_of keyGen_wiped keyGen_scrubbed keyGen_public decaps_of decaps_wiped decaps_scrubbed
+decaps_public keyGen1024_of keyGen1024_wiped keyGen1024_scrubbed keyGen1024_public encaps1024_of
+encaps1024_wiped encaps1024_scrubbed encaps1024_public encapsH1024_of encapsH1024_wiped
+encapsH1024_scrubbed encapsH1024_public decaps1024_of decaps1024_wiped decaps1024_scrubbed
+decaps1024_public"""
+"Proof.MlKem.Scrubbed" = """
+keyGen1024BodyContract encaps1024BodyContract decaps1024BodyContract keyGen1024Post
+keyGen1024Contract keyGen1024Api keyGen1024_spec keyGen1024_public encaps1024Post encaps1024Contract
+encaps1024Api encaps1024_spec encaps1024_public decaps1024Post decaps1024Contract decaps1024Api
+decaps1024_spec decaps1024_public keyGen1024_wiped encaps1024_wiped decaps1024_wiped"""
+"Proof.MlKem.X86_64.CallWipe" = """
+written writtenEnc keyGen1024_written encapsH1024_written encaps1024_written decaps1024_written
+keyGen1024_xd encapsH1024_xd encaps1024_xd decaps1024_xd keyGen1024_tail encapsH1024_tail
+encaps1024_tail decaps1024_tail keyGen1024W_scrubbed encapsH1024W_scrubbed encaps1024W_scrubbed
+decaps1024W_scrubbed keyGen1024W_spSafe encapsH1024W_spSafe encaps1024W_spSafe decaps1024W_spSafe
+keyGen1024Out encaps1024Out decaps1024Out"""
+"Proof.MlKem.X86_64.Instances" = """
+keyGen1024_spSafe encapsH1024_spSafe encaps1024_spSafe decaps1024_spSafe"""
+"Proof.MlKem.X86_64.KemScrub" = """
+keyGen1024_wiped keyGen1024_scrubbed keyGen1024_public keyGen1024_spSafe encapsH1024_wiped
+encapsH1024_scrubbed encapsH1024_public encapsH1024_spSafe encaps1024_wiped encaps1024_scrubbed
+encaps1024_public encaps1024_spSafe decaps1024_wiped decaps1024_scrubbed decaps1024_public
+decaps1024_spSafe"""
+"Proof.Pbkdf2.Md.AArch64.Hashes.Sha256" = "update_scrubbed finalize_scrubbed digest256_scrubbed"
+"Proof.Pbkdf2.Md.AArch64.Hashes.Sha512" = """
+Sha1.update_scrubbed Sha1.finalize_scrubbed digest_scrubbed finalize224_scrubbed digest224_scrubbed
+Sha224.variant Sha512.update_scrubbed Sha512.finalize_scrubbed digest512_scrubbed
+finalize384_scrubbed digest384_scrubbed finalize512_256_scrubbed digest512_256_scrubbed
+finalize512_224_scrubbed digest512_224_scrubbed"""
+"Proof.Pbkdf2.Md.X86_64.Hashes.Sha512" = """
+updFn finFn stream fin384Fn dig384Fn stream384 fin512_256Fn dig512_256Fn stream512_256 fin512_224Fn
+dig512_224Fn stream512_224 updFnS finFnS fin384FnS dig384FnS fin512_256FnS dig512_256FnS
+fin512_224FnS dig512_224FnS"""
+"Proof.Pbkdf2.Md.X86_64.ScrubStream" = "FinImpl FinImpl.plain FinImpl.scrubbed FinImpl.spSafeFn"
+"Proof.Pbkdf2.Md.X86_64.Variant" = """
+Compress StreamFnS StreamFnS.scrubbed StreamFnS.spSafeFn StreamFns StreamFns2"""
+"Proof.Poly1305.AArch64.Radix64.Finalize" = "finalize_verified"
+"Proof.Poly1305.X86_64.Finalize" = "finalize_verified"
+"Proof.Poly1305.X86_64.Frame" = "finalize_framed"
+"Proof.Poly1305.X86_64.Scrub" = "initOut finalizeOut init_scrubbed finalize_scrubbed"
+"Proof.Rsa.X86_64.CallMont" = "CallMont.base CallMont.lazyBase CallMont.lazyAdx"
+"Proof.Sha256.AArch64.Stream.Digest" = "shape224"
+"Proof.Sha256.AArch64.Variant" = "finalize224_verified"
+"Proof.Sha256.X86_64.Compress" = """
+Vars var_succ var_succ_zero round_ne₁ round_ne₂ round_ne₃ round_ok schedule_ok var_mem work_ne
+pubRegs_ne RInv rounds_ok ea_at preN_of pre_of Saved saved_bound Common LInv load_eq update_eq vars0
+load_ok update_ok saved_frame body_ok saveMem save_ok saveMem_saved saveMem_frame common_zero
+restore_ok correct compress_verified112 compressS_widen compressS_sat560 compressS_sat0
+compress_verified"""
+"Proof.Sha256.X86_64.Stream.Common" = """
+_root_.VG.Impl.Sha256.X86_64.Stream.Callee.Ok
+_root_.VG.Impl.Sha256.X86_64.Stream.Callee.Ok.of_verified scalar_ok scalar_verified112
+shani_verified0 shani_ok"""
+"Proof.Sha3.AArch64.ViaD8At" = "scrubAllOk_withFns"
+"Proof.Sha3.X86_64.Instances" = """
+update_verified' update_verified xofPad_verified' xofPad_verified xofFinalize_verified
+xofSqueeze_verified' xofSqueezeS_verified xofSqueeze_verified finBody_correct finBody_verified'
+finBody_verified finalize_verified finalize_sha3_224 finalize_sha3_256 finalize_sha3_384
+finalize_sha3_512 finalize_shake128 squeeze_shake128 finalize_shake256 squeeze_shake256"""
+"Proof.Sha3.X86_64.Scrub" = """
+finalizeOut xofFinalizeOut xofSqueezeOut absorbOut absorb_verified absorb_sha3_224 absorb_sha3_256
+absorb_sha3_384 absorb_sha3_512 absorb_shake128 finalizeShake128_scrubbed finalizeShake128_spSafe
+squeezeShake128_scrubbed squeezeShake128_spSafe finalizeShake256_scrubbed finalizeShake256_spSafe
+squeezeShake256_scrubbed squeezeShake256_spSafe absorbSha3_224_scrubbed absorbSha3_224_spSafe
+absorbSha3_256_scrubbed absorbSha3_256_spSafe absorbSha3_384_scrubbed absorbSha3_384_spSafe
+absorbSha3_512_scrubbed absorbSha3_512_spSafe absorbShake128_scrubbed absorbShake128_spSafe
+finalizeSha3_224_scrubbed finalizeSha3_224_spSafe finalizeSha3_256_scrubbed finalizeSha3_256_spSafe
+finalizeSha3_384_scrubbed finalizeSha3_384_spSafe finalizeSha3_512_scrubbed finalizeSha3_512_spSafe"""
+"Proof.Sha512.X86_64.Compress" = "compress_verified"
+"Proof.Sha512.X86_64.OneShot" = "code384 code512_256 code512_224 code384S code512_256S code512_224S"
+"Proof.Sha512.X86_64.Shared" = """
+update finalize finalizeDigestSat finalizeDigestScratchImplies48 finalizeDigestScratchImplies32
+finalizeDigestScratchImplies28 finalizeDigestScratchImplies finalizeDigestScratch
+finalizeDigestStack digest384 digest512_256 digest512_224 updateS finalizeS finalizeDigestSatS
+finalizeDigestScratchImpliesS finalizeDigestStackS digest384S digest512_256S digest512_224S"""
+"Proof.Sha512.X86_64.Stream.Md" = """
+exec_kSlot0 kSlot_ea exec_kSlot round_ok enter_ok leave_ok toLoop_ok step_ok schedule0_ok first_ok
+iter_ok loop_ok body_ok correct compress_verified192 X86_64.Rolled.compress_verified scalar_ok
+shani_ok scalar_verified192 shani_verified0"""
+"Proof.Sha512.X86_64.Variant" = "scalar shani"
+"Proof.Variants.AesCtr32.X86_64" = "scalar variants"
+"Proof.Variants.AesGcm.AArch64" = "neon scalar variants"
+"Proof.Variants.ChaCha20Xor.X86_64" = "ssse3 variants xorVariants"
+"Proof.Variants.MdHash.AArch64" = "sha224 sha224Sha2 sha224Variants variants hashes"
+"Proof.Weierstrass.PointFacts" = "dec_eq"
+"Proof.Weierstrass.X86_64.JointDoubler" = "jacDouble_doubler"
+"Proof.Weierstrass.X86_64.WinJNorm" = """
+seqRange_ok prodSl_eq prodSl_one prodSl_other prodSl_inj prodSl_ne_DE slotCopy_ok mulTb_ok mulTx_ok
+PreInv tz_same prod0_ok prod_ok prodSl_ne prodSl_slots BackStart back_step back_ok backOne_ok
+ones_ok InvSpecW.same InvSpecW.mo normTbl_ok"""
+"Proof.Weierstrass.X86_64.WinJacA" = "JInvA jstepA_ok winJacA_ok"
+"Proof.X25519.X86_64.Base.Verified" = """
+engine_ok x25519Base_correct x25519Base_ct engine_public x25519Base_ok x25519Base_verified"""
+"Proof.X25519.X86_64.Exchange" = "exchange_adx"
+"Proof.X25519.X86_64.Scrub" = """
+exchangeAdx_scrubbed baseAdx_codeSp baseAdx_scrubbed baseAdx_spSafe base_codeSp base_scrubbed
+base_spSafe"""
+"Spec.Gcm.Contiguous" = "sealContiguousBitslicedContract sealContiguousBitslicedApi"
+"Spec.Gcm.Prepared" = """
+sealGatherPreparedPre openToPreparedLeak sealGatherPreparedContract sealGatherPreparedApi
+openToPreparedContract openToPreparedApi"""
+
+[commands]
+"Proof.Ed25519.AArch64.RowAcc" = [
+  "/-- Run a",
+]
+"Proof.Ed25519.X86_64.PublicKey.Base" = [
+  "instance {fld",
+  "instance [X25519.X86_64.DivstepInv] : EdBase scalarBase_adx",
+]
+"Proof.Framework.AArch64.ResidueCT" = [
+  "kernel_fn",
+]
+"Proof.Framework.AArch64.ResidueFrame" = [
+  "kernel_fn",
+]
+"Proof.Framework.AArch64.ResidueWin" = [
+  "/-- A taint",
+  "kernel_fn",
+]
+"Proof.MlKem.AArch64.KemCommon" = [
+  "instance",
+]
+"Proof.Poly1305.AArch64.Blocks" = [
+  "export VG.Proof.Poly1305.Radix26",
+]
+
+[opens]
+"Proof.Aes.X86_64.BlocksVariant" = "post_of pre_of"
+"Proof.Aes.X86_64.Ctr32" = "VG.Impl.Aes.X86_64.Sse VG.Proof.Aes.Memory VG.X86_64.StraightX"
+"Proof.AesCbc.X86_64.Body" = "BlocksImpl"
+"Proof.AesCbc.X86_64.CT" = "BlocksImpl"
+"Proof.AesCbc.X86_64.Decrypt" = "VG.Impl.AesCbc.X86_64.Encrypt VG.Proof.CmacAes.X86_64"
+"Proof.AesCbc.X86_64.Verified" = "BlocksImpl"
+"Proof.AesGcm.AArch64.DirectGather.FragmentLoop" = """
+gathered gatheredLen gl_mono gl_succ pt_succ sb sl slice_mem"""
+"Proof.AesGcm.AArch64.DirectGather.GenericLoop" = "gl_mono gl_succ pt_succ sb sl"
+"Proof.AesGcm.AArch64.DirectGather.GenericStream" = "gathered gatheredLen sb sl"
+"Proof.AesGcm.AArch64.Gather.Fn" = "gathered gatheredLen"
+"Proof.AesGcm.X86_64.DirectGather.Whole" = "VG.Impl.AesGcm.X86_64.DirectGather"
+"Proof.AesGcm.X86_64.Fast.TailCT" = "body_ct body_ok fixTlen_check fixTlen_ok fixTlen_oneS"
+"Proof.AesGcm.X86_64.Gather.Verified" = "VG.Impl.AesGcm.X86_64.SealGather VG.Proof.AesSiv.X86_64"
+"Proof.AesGcm.X86_64.Leaves" = "directBase directPrepared directSeal directSeal48 general"
+"Proof.AesGcm.X86_64.StreamTo.BlkCall" = "VG.Impl.AesGcm.X86_64.StreamTo"
+"Proof.AesGcm.X86_64.StreamTo.CT" = "VG.Impl.AesGcm.X86_64.StreamTo"
+"Proof.Bignum.X86_64.Ifma.CTMain" = "nPart_ok nSetup_ct"
+"Proof.Bignum.X86_64.MontFnBase" = "VG.Impl.Bignum.X86_64.BaseSquare"
+"Proof.ChaCha20Poly1305.X86_64.Gather.LoopCT" = "gathered gatheredLen"
+"Proof.Ecdsa.X86_64.P384.VerifiedIfma" = "comb_ok"
+"Proof.Ed25519.AArch64.RowAcc" = "VG.Impl.Ed25519.AArch64"
+"Proof.Ed25519.AArch64.Step" = "VG.Impl.Ed25519.AArch64"
+"Proof.Ed25519.WindowConstants" = "VG.Impl.Ed25519"
+"Proof.Fe48.X86_64.P384Comb" = "VG.Proof.Fe48.X86_64.Wide"
+"Proof.Framework.AArch64.CallLink" = "VG.Impl.CallLink.AArch64"
+"Proof.Framework.AArch64.ResidueWin" = "VG.AArch64.MemEffect"
+"Proof.Gcm.X86_64.Cached.OnePass" = """
+NPost NPre blk_nState cb_nState ciph_nState ctb_nState hk_nState nMem nMem_frame nR nState
+nState_gpr nState_mem nState_r8 nState_rd nState_wr nb_nState sch_nState y₀_nState"""
+"Proof.Gcm.X86_64.PrepareCT" = "VG.Impl.Gcm.X86_64.Prepare16"
+"Proof.MlKem.AArch64.CallWipe" = """
+encapsH1024Base encapsH1024Contract encapsH1024_baseSat encapsH1024_entry encapsH1024_post
+encapsH1024_pub"""
+"Proof.MlKem.AArch64.Hybrid.Top" = "compressEncode1024_call decodeDecompress1024_call"
+"Proof.Sha256.X86_64.Compress" = "VG.Impl.Sha256.X86_64"
+"Proof.Sha256.X86_64.Stream.Common" = """
+VG.Impl.Sha256.X86_64 VG.Impl.Sha256.X86_64.Stream compress_verified ea_at"""
+"Proof.Sha3.X86_64.Instances" = "VG.Proof.Sha3.Instances"
+"Proof.Sha512.X86_64.Stream.Md" = "VG.Impl.Sha512.X86_64.Rolled"
+"Proof.Weierstrass.AArch64.InvStep" = "WSt wstep"

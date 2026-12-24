@@ -1,13 +1,10 @@
 module
 
 public import VerifiedGarbage.Proof.AesGcm.Rounds
-import VerifiedGarbage.Proof.AesGcm.X86_64.Short.BoundedInput
-public import VerifiedGarbage.Impl.AesGcm.X86_64.BoundedSeal
+import VerifiedGarbage.Proof.AesGcm.X86_64.Short.BoundedSpans
 public import VerifiedGarbage.Impl.StackScratch.X86_64
 import VerifiedGarbage.Proof.AesGcm.X86_64.Prepared.Verified
 import VerifiedGarbage.Proof.AesGcm.X86_64.Short.SealFin
-public import VerifiedGarbage.Impl.AesGcm.X86_64.SealFin
-public import VerifiedGarbage.Impl.AesGcm.X86_64.FastSeal
 public import VerifiedGarbage.Impl.AesGcm.X86_64.FastOpen
 public import VerifiedGarbage.Proof.AesGcm.X86_64.OneBlocks.Call
 public import VerifiedGarbage.Proof.AesGcm.X86_64.Short.Tab
@@ -1616,12 +1613,6 @@ namespace VG.Proof.AesGcm.X86_64
 open VG VG.X86_64 VG.Impl.AesGcm.X86_64
 
 namespace GcmImpl
-
-/-- `vg_aes_gcm_seal`'s code calling `c`, with the short path if `v` has it,
-or else ending without calls if `v` does. -/
-def sealCode (v : GcmImpl) (c : Callees) : Prog isa :=
-  if v.short then Impl.AesGcm.X86_64.Short.«seal» c
-  else if v.fin then Impl.AesGcm.X86_64.SealFin.«seal» c else «seal» c
 
 /-- `vg_aes_gcm_open`'s code calling `c`, with the short path if `v` has it. -/
 def openCode (v : GcmImpl) (c : Callees) : Prog isa :=

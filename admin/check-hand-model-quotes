@@ -15,7 +15,7 @@ check_quote Aarch64/ChaCha20Poly1305Binding items rind/src/low/aarch64/chacha20p
     'fn open_aws_lc(' '#[repr(C, align(16))]' 'impl Data {'
 check_quote Aarch64/Sha256ScalarBinding items rind/src/low/aarch64/sha256.rs 'unsafe fn compress_nohw('
 if [[ ${#modules[@]} -eq 0 ]]; then
-    items rind/src/high/agreement.rs 'pub struct Algorithm ' 'pub static X25519:' 'pub static X448:' \
+    items rind/src/high/agreement.rs 'pub struct Algorithm ' 'pub static X25519:' \
         'pub static ECDH_P256:' 'pub static ECDH_P384:' 'pub static ECDH_P521:' 'pub struct PrivateKey {' \
         'impl PrivateKey {' 'struct Keyed<' 'struct Ops<' 'impl<K: Agree> Keyed<K> {' >"$out/agreement.rs"
     items rind/src/low/generic/zeroise.rs 'pub(crate) struct ZeroableRef<' 'impl<T> ZeroableRef<T> {' >"$out/zeroise.rs"
@@ -96,9 +96,7 @@ vpaes_items() {
         'unsafe fn decrypt_asm(' 'unsafe fn ctr32_asm(' 'unsafe fn cbc_asm<'
 }
 check_quote X86_64/VpaesBinding vpaes_items
-check_quote X86_64/AesNohwCbcModel items rind/src/low/generic/aes_nohw.rs \
-    '    pub(crate) fn cbc_encrypt_blocks(' '    pub(crate) fn cbc_decrypt_blocks('
-check_quote X86_64/VgHmac items rind/src/low/x86_64/hmac_vg.rs 'type State =' 'type Init =' 'pub(crate) fn sha384(' 'pub(crate) fn sha512(' 'fn run(' 'fn hash_value('
+check_quote X86_64/VgHmac items rind/src/low/x86_64/hmac_vg.rs 'type State =' 'fn init384(' 'fn init512('
 vg_aes_ctr_items() {
     items rind/src/low/x86_64/aes.rs '    pub(crate) fn vg_schedule(' '    pub(crate) fn as_aes_key('
     items rind/src/low/x86_64/aes_ctr.rs 'fn vg_ctr128('
@@ -110,7 +108,7 @@ vg_rsa_items() {
 }
 check_quote X86_64/VgRsa vg_rsa_items
 check_quote Aarch64/VgRsa items rind/src/low/aarch64/rsa_vg.rs 'const MAX_WORDS:' '    pub(crate) fn precompute('
-check_quote Aarch64/VgMlKem items rind/src/low/aarch64/mlkem768_vg.rs 'struct Scratch(' '    pub(crate) fn check_ek(' '    pub(crate) fn encaps(' '    fn encaps_with('
+check_quote Aarch64/VgMlKem items rind/src/low/aarch64/mlkem768_vg.rs 'struct Scratch(' '    pub(crate) fn check_ek(' '    pub(crate) fn encaps('
 check_quote Aarch64/VgP256 items rind/src/low/aarch64/p256_vg.rs '    pub(crate) fn public_key(' '    pub(crate) fn ecdh(' '    pub(crate) fn verify('
 check_quote Aarch64/VgP384 items rind/src/low/aarch64/p384_vg.rs '    pub(crate) fn public_key(' '    pub(crate) fn ecdsa_verify('
 check_quote X86_64/VgMlKem items rind/src/low/x86_64/mlkem768_vg.rs 'struct Scratch(' '    pub(crate) fn check_ek(' '    pub(crate) fn encaps(' '    fn new(' '    fn as_mut_ptr(' '    fn best(' '    fn all(' 'fn check_ek(' 'fn encaps(' '    pub(crate) fn keygen(' '    pub(crate) fn decaps('
@@ -124,9 +122,6 @@ vg_aes_gcm_items() {
         '    pub(crate) fn open(' 'unsafe fn prepare(' 'unsafe fn seal_call(' 'unsafe fn open_call('
 }
 check_quote X86_64/VgAesGcmModel vg_aes_gcm_items
-check_quote X86_64/AesNohwModel items rind/src/low/generic/aes_nohw.rs \
-    '    const fn splat(' '    pub(super) fn compact_block(input: &[u8; 16]) -> [Word; 1]' \
-    '    pub(super) fn uncompact_block(out: &mut [u8; 16], input: &[Word; 1])'
 aes_gcm_items() {
     items rind/src/low/x86_64/ghash.rs 'macro_rules! mul {' 'macro_rules! reduce {' \
         '    fn add(self, bytes: &[u8], mut current: __m128i)' '    pub(super) fn add_tail(' \
@@ -159,37 +154,14 @@ xwing_items() {
     items rind/src/high/kem.rs 'impl Algorithm for XWing {'
 }
 check_quote X86_64/XWingModel xwing_items
-# The KEM API, ML-KEM's parameter sets, and the key methods that call a
-# `Params` method, which `KemModel.lean` models.
+# ML-KEM's concrete parameter sets, which `KemModel.lean` models. The generic
+# API and key methods above them are translated.
 kem_items() {
-    items rind/src/high/kem.rs 'pub trait Algorithm:' 'pub trait MlKem:' 'impl<P: Params> Algorithm for P {' \
-        'pub struct DecapsulationKey<A: Algorithm> {' 'struct SeedSlot<A: Algorithm> {' \
-        'impl<A: Algorithm> DecapsulationKey<A> {' 'impl<A: MlKem> DecapsulationKey<A> {' \
-        'pub struct Seed<A: Algorithm>(' 'impl<A: Algorithm> AsRef<[u8]> for Seed<A> {' \
-        'pub struct DecapsulationKeyBytes<A: MlKem>(' 'impl<A: MlKem> AsRef<[u8]> for DecapsulationKeyBytes<A> {' \
-        'pub struct EncapsulationKey<A: Algorithm> {' 'impl<A: Algorithm> EncapsulationKey<A> {' \
-        'impl<A: Algorithm> AsRef<[u8]> for EncapsulationKey<A> {' 'pub struct Message(' 'impl Message {' \
-        'pub struct Ciphertext<A: Algorithm>(' 'impl<A: Algorithm> Ciphertext<A> {' \
-        'impl<A: Algorithm> AsRef<[u8]> for Ciphertext<A> {' 'pub struct SharedSecret<A: Algorithm>(' \
-        'impl<A: Algorithm> AsRef<[u8]> for SharedSecret<A> {'
-    items rind/src/mid/mlkem.rs 'pub trait Params:' 'macro_rules! algorithms {' 'impl Params for MlKem512 {' \
+    items rind/src/high/kem.rs 'impl<P: Params> MlKem for P {}' 'impl<P: Params> Algorithm for P {'
+    items rind/src/mid/mlkem.rs 'macro_rules! algorithms {' 'impl Params for MlKem512 {' \
         'impl Params for MlKem768 {' 'impl Params for MlKem1024 {' \
-        'pub trait FixedArray<T>:' 'impl<T, const L: usize> FixedArray<T> for [T; L]' \
-        'pub trait Vector: FixedArray<Poly> {' 'impl Vector for [Poly; 2] {' 'impl Vector for [Poly; 3] {' \
-        'impl Vector for [Poly; 4] {' \
-        '    pub(crate) fn generate() -> Result<(Self, [u8; 64]), Error> {' \
-        '    pub(crate) fn from_seed(seed: &[u8; 64]) -> Self {' \
-        '    pub(crate) fn decaps(&self, c: &Ciphertext<P>) -> SharedSecret {' \
-        '    pub(crate) fn decaps_with(&self, ek: &EncapKey<P>, c: &Ciphertext<P>) -> SharedSecret {' \
-        '    pub(crate) fn as_bytes(&self) -> P::DecapKeyBytes {' \
-        '    pub(crate) fn parse(dk: &P::DecapKeyBytes) -> Result<Self, Error> {' \
-        '    pub(crate) fn keygen_internal(seed: &[u8; 64]) -> Self {' \
-        '    pub(crate) fn from_bytes(input: &P::EncapKeyBytes) -> Result<Self, Error> {' \
-        '    pub(crate) fn encaps(&self) -> Result<(SharedSecret, Ciphertext<P>), Error> {' \
-        '    pub(crate) fn as_bytes(&self) -> &P::EncapKeyBytes {' \
-        '    pub(crate) fn encaps_internal(&self, m: Message) -> (SharedSecret, Ciphertext<P>) {' \
-        'impl<P: Params> Ciphertext<P> {' 'impl<P: Params> AsRef<[u8]> for Ciphertext<P> {' \
-        'impl AsRef<[u8; 32]> for SharedSecret {'
+        'impl<T, const L: usize> FixedArray<T> for [T; L]' \
+        'impl Vector for [Poly; 2] {' 'impl Vector for [Poly; 3] {' 'impl Vector for [Poly; 4] {'
 }
 check_quote X86_64/KemModel kem_items
 hpke_dispatch_items() {
@@ -205,13 +177,15 @@ hpke_dispatch_items() {
 check_quote X86_64/Setup/FunsExternal hpke_dispatch_items
 hpke_constructor_items() {
     items rind/src/high/hpke.rs 'struct Ops {' 'impl Kem {' 'macro_rules! dhkem {' 'macro_rules! pqkem {' \
-        'pub static DHKEM_X25519_' 'pub static DHKEM_X448_' 'pub static DHKEM_P256_' 'pub static DHKEM_P384_' 'pub static DHKEM_P521_' \
+        'pub static DHKEM_X25519_' 'pub static DHKEM_P256_' 'pub static DHKEM_P384_' 'pub static DHKEM_P521_' \
         'pub static ML_KEM_512:' 'pub static ML_KEM_768:' 'pub static ML_KEM_1024:' 'pub static MLKEM768_X25519:'
 }
 check_quote X86_64/Constructors/FunsExternal hpke_constructor_items
 check_quote X86_64/ChaCha20/TypesExternal items rind/src/low/x86_64/chacha20.rs 'struct VgState('
+check_quote X86_64/ChaCha20/FunsExternal items rind/src/low/x86_64/chacha20.rs '    fn uninit('
 check_quote Aarch64/Aes/TypesExternal items rind/src/low/aarch64/aes_gcm_vg.rs 'pub(crate) struct LazyVgKey {'
 check_quote Aarch64/ChaCha20/TypesExternal items rind/src/low/aarch64/chacha20.rs 'struct VgState('
+check_quote Aarch64/ChaCha20/FunsExternal items rind/src/low/aarch64/chacha20.rs '    fn uninit('
 aarch64_mlkem_assembly_external_items() {
     items rind/src/low/aarch64/mlkem.rs 'pub(crate) fn mlkem_rej_uniform_vartime('
     items <(sed -n '/^\/\/\/ Both Apple/,$p' rind/src/low/mod.rs) \
@@ -229,17 +203,6 @@ mldsa_params_items() {
 check_quote X86_64/MlDsaApi mldsa_params_items
 check_quote X86_64/MlDsaPkcs8 items rind/src/high/signature/ml_dsa.rs \
     'impl ParameterSet for MlDsa44 {' 'impl ParameterSet for MlDsa65 {' 'impl ParameterSet for MlDsa87 {'
-# The lane model assumes the assembly implements its formulas. Bind the
-# source alongside the dispatch to flag arithmetic edits for model review.
-curve448_items() {
-    local src=rind/src/low/x86_64/curve448_ifma
-    sha256sum "$src.s" | sed 's|^|// |'
-    items "$src.rs" 'static MASK52:' 'static TD_FACTOR:' 'static P_LIMBS:' \
-        'enum Multiplication' 'unsafe extern "sysv64" fn curve448_mul(' 'fn multiply(' \
-        'pub(crate) fn ed448_base_mul_compress(' 'pub(crate) fn ed448_base_mul_keypair(' \
-        'pub(crate) fn ed448_verify_vartime('
-}
-check_quote X86_64/Curve448Ifma curve448_items
 # SLH-DSA's `Params` trait and impls, which `Rind/X86_64/SlhDsaApi.lean`'s
 # `Consts` and `IsBytes` describe, since Aeneas cannot translate the impls.
 slhdsa_params_items() {
@@ -256,41 +219,25 @@ aarch64_vpaes_items() {
     items rind/src/low/aarch64/ghash_neon_armv8.rs '#[repr(C, align(16))]' 'unsafe fn init_asm(' 'unsafe fn ghash_asm('
 }
 check_quote Aarch64/VpaesBinding aarch64_vpaes_items
-aarch64_aes_gcm_items() {
-    items rind/src/low/aarch64/ghash.rs 'macro_rules! mul {' 'macro_rules! reduce {' \
-        "pub(crate) struct Aggregate<'a> {" "impl<'a> Aggregate<'a> {" \
-        'fn reverse(' 'fn vmull_p64_fix(' 'fn vmull_high_p64_fix(' 'fn zero(' 'fn from_u128(' 'fn to_u128(' \
-        'const GF128_POLY_HI:' 'const GF128_POLY_CARRY_MASK:'
-    items rind/src/low/aarch64/aes_gcm.rs 'fn short<' 'static KEEP:' 'fn encrypt<' 'fn load(' 'fn store(' 'fn stitched<'
-}
-check_quote Aarch64/AesGcmModel aarch64_aes_gcm_items
+check_quote Aarch64/GhashPmullBinding items rind/src/low/aarch64/ghash_pmull.rs \
+    'pub(super) unsafe fn init_asm(' 'pub(super) unsafe fn ghash_asm('
+check_quote Aarch64/AesGcmShortBinding items rind/src/low/aarch64/aes_gcm_short.rs \
+    '        pub(super) unsafe fn $name('
+check_quote Aarch64/AesGcm192Binding items rind/src/low/aarch64/aes_gcm.rs '        unsafe fn $name('
+check_quote Aarch64/Sha1Binding items rind/src/low/aarch64/sha1.rs 'unsafe fn compress_hw(' 'unsafe fn compress_nohw('
 check_quote Aarch64/VgAesGcm items rind/src/low/aarch64/aes_gcm_vg.rs '#[derive(Clone)]' \
     '    fn new(key: &AesKey192' 'fn words_of(' \
     '    pub(crate) fn get(' '    fn init(' 'const ROUNDS:' '    pub(crate) fn seal(' '    pub(crate) fn open('
-aarch64_aes_calls() {
-    items rind/src/low/aarch64/aes.rs 'macro_rules! aes_block_kernel {' \
-        'aes_block_kernel!(aes128_block_asm,' 'aes_block_kernel!(aes192_block_asm,' 'aes_block_kernel!(aes256_block_asm,' \
-        'aes_block_kernel!(aes128_block_dec_asm,' 'aes_block_kernel!(aes192_block_dec_asm,' 'aes_block_kernel!(aes256_block_dec_asm,'
-    items rind/src/low/aarch64/aes.rs \
-        'unsafe fn aes128_expand(' 'unsafe extern "C" fn aes128_expand_asm(' \
-        'unsafe fn aes192_expand(' 'unsafe extern "C" fn aes192_expand_asm(' \
-        'unsafe fn aes256_expand(' 'unsafe extern "C" fn aes256_expand_asm('
-    items rind/src/low/aarch64/aes.rs 'macro_rules! aes_invert_kernel {' \
-        'aes_invert_kernel!(aes128_invert_asm,' 'aes_invert_kernel!(aes192_invert_asm,' 'aes_invert_kernel!(aes256_invert_asm,'
-    # The first invocation's item runs on through the other two and the
-    # `Ctr8` impl that dispatches to them, the next line to close at column 0.
-    items rind/src/low/aarch64/aes_ctr.rs 'macro_rules! aes_ctr8_kernel {' 'aes_ctr8_kernel!(aes128_ctr8_asm,'
-    # rustfmt gives each of the three invocations the same first line.
-    # Quote both macros and all their invocations as one contiguous section.
-    sed -n '/^macro_rules! aes_cbc_encrypt_kernel {/,/^#\[cfg(test)\]$/{ /^#\[cfg(test)\]$/!p; }' rind/src/low/aarch64/aes_cbc.rs
+aarch64_aes_gcm_calls() {
+    items rind/src/low/aarch64/aes_gcm.rs 'fn in_low_half('
     items rind/src/low/aarch64/aes_gcm_vg.rs '    pub(crate) fn new(token: HaveCryptoExt)'
 }
-check_quote Aarch64/Aes/FunsExternal aarch64_aes_calls
+check_quote Aarch64/Aes/FunsExternal aarch64_aes_gcm_calls
 check_quote Aarch64/Rsa/FunsExternal items rind/src/low/generic/zeroise.rs 'pub(crate) fn zeroise<'
 check_quote Aarch64/Kdf/VgExternal items rind/src/low/generic/zeroise.rs 'pub(crate) fn zeroise<'
 check_quote Aarch64/AesGcmAead items rind/src/low/aarch64/aes_gcm_vg.rs 'impl Clone for LazyVgKey {'
 funs_external_items() {
-    items rind/src/low/x86_64/sha3_keccak8_f1600.rs 'fn set_row('
+    items rind/src/low/x86_64/cpu.rs 'impl HaveFp16ForVgHmac {'
     items rind/src/low/generic/zeroise.rs 'pub(crate) fn zeroise<'
     items rind/src/low/x86_64/ecp_nistz256.rs 'pub(crate) fn p256_point_add_affine('
 }
@@ -305,37 +252,28 @@ check_quote Armv7/Rsa/FunsExternal items rind/src/low/arm/mont.rs 'unsafe fn mul
 check_quote X86_64/Rsa/FunsExternal items rind/src/low/x86_64/rsaz.rs 'fn storage_crosses_page('
 check_quote X86_64/Rsa/AssemblyExternal items rind/src/low/x86_64/mont.rs 'fn mul4x(' 'fn sqr8x(' 'fn nohw('
 mlkem_assembly_external_items() {
-    items rind/src/low/x86_64/mlkem_sample_poly_ntt_8x.rs 'fn load(' 'fn store(' 'fn store_low('
+    items rind/src/low/x86_64/mlkem_sample_poly_ntt_8x.rs 'fn load(' 'fn store_low('
     items rind/src/low/mod.rs 'pub(crate) fn mlkem_keygen_interleaves(' 'pub(crate) fn mlkem_sample_8x_keccak('
 }
 check_quote X86_64/MlKem/AssemblyExternal mlkem_assembly_external_items
 check_quote X86_64/MlKemRoutines items rind/src/low/x86_64/mlkem_compress.rs \
     'pub(crate) fn mlkem_compress_d4(' 'pub(crate) fn mlkem_compress_d5(' 'pub(crate) fn mlkem_compress_d10(' \
     'pub(crate) fn mlkem_compress_d11('
-check_quote X86_64/CopyRowBinding items rind/src/low/x86_64/bignum_copy_row_from_table_avx2.rs \
-    'pub(crate) fn copy_row('
-check_quote Aarch64/PointSelectBinding items rind/src/low/aarch64/bignum_point_select.rs \
-    'pub(crate) fn bignum_aff_point_select_p521('
 aead_dispatch_items() {
     items rind/src/aead.rs 'pub struct Algorithm ' 'impl Algorithm {' \
         'pub static AES_128_GCM:' 'pub static AES_192_GCM:' 'pub static AES_256_GCM:' 'pub static CHACHA20_POLY1305:' 'impl Key {' \
         'struct Expanded<' 'type Seal<' 'type Open<' 'struct Ops<' 'impl<C: Cipher> Expanded<C> {' \
-        'pub struct Nonce(' 'impl Nonce {' 'pub struct Tag(' 'impl AsRef<[u8]> for Tag {' \
+        'pub struct Nonce(' '    pub fn assume_unique_for_key(' 'pub struct Tag(' 'impl AsRef<[u8]> for Tag {' \
         'pub struct RandomizedNonceKey(' 'impl RandomizedNonceKey {' 'pub struct RandomNonce(' \
         'impl AsRef<[u8]> for RandomNonce {' 'impl From<[u8; 24]> for RandomNonce {' \
         'pub struct Sealer<' 'enum SealerState<' "impl<'a> Sealer<"
-    # The AES arm keeps the key beside the translated `State`.
+    # Each arm keeps the key beside the translated `State`.
     items rind/src/mid/gcm_sealer.rs 'pub(crate) struct GcmSealer<' "impl<'a> GcmSealer<"
+    items rind/src/mid/chacha20poly1305.rs 'pub(crate) struct ChaCha20Poly1305Sealer<' \
+        "impl<'a> ChaCha20Poly1305Sealer<"
     items rind/src/low/generic/zeroise.rs 'pub(crate) struct ZeroableBorrow<' "impl<'a, T> ZeroableBorrow<"
 }
 check_quote X86_64/AeadDispatch aead_dispatch_items
-chacha_sealer_items() {
-    items rind/src/mid/chacha20poly1305.rs 'const MAX_LEN:' 'pub(crate) struct ChaCha20Poly1305Sealer<' \
-        "impl<'a> ChaCha20Poly1305Sealer<" 'fn chacha20(' 'fn padding('
-    items rind/src/low/x86_64/chacha20.rs '    pub(crate) fn cipher('
-    items rind/src/low/aarch64/chacha20.rs '    pub(crate) fn cipher('
-}
-check_quote ChaChaSealerModel chacha_sealer_items
 gcm_items() {
     items rind/src/aead/gcm.rs 'pub enum TagLength {' 'impl TagLength {' "pub struct Iv<'a>(&'a [u8]);" \
         'pub struct Key {' 'impl Key {' 'pub struct Tag {' 'impl AsRef<[u8]> for Tag {'

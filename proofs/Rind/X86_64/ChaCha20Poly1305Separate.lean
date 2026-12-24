@@ -246,7 +246,6 @@ theorem padBytes_spec (len : Usize) :
 
 
 theorem generic_cipher_spec (runs : StreamRuns)
-    (hu : ∃ s, low.x86_64.chacha20.VgState.uninit = ok s)
     (va : Option low.x86_64.cpu.HaveAvx512Vl) (vb : Option low.x86_64.cpu.HaveAvx2)
     (vs : Option low.x86_64.cpu.HaveSsse3)
     (ha : low.x86_64.cpu.HaveAvx512Vl.check = ok va)
@@ -359,12 +358,12 @@ theorem generic_cipher_spec (runs : StreamRuns)
       exact hss
   have hlcnt : chacha1.counter_nonce.val[0]!.val + (inout.length + 63) / 64 ≤ 2 ^ 32 := by
     rw [hval1]; exact one_block_covers _ hl
-  obtain ⟨st, hcipher, hp⟩ := wp_spec_eq_ok _ _ (cipher_all_spec runs hu chacha1 hlin inout hlcnt)
+  obtain ⟨st, hcipher, hp⟩ := wp_spec_eq_ok _ _ (cipher_all_spec runs chacha1 hlin inout hlcnt)
   obtain ⟨ch2, ct⟩ := st
   have hct : bvs ct.val =
       chacha20.encrypt (wordBytes chacha1.key.val) chacha1.counter_nonce.val[0]!.bv
         (wordBytes (chacha1.counter_nonce.val.drop 1)) (bvs inout.val) := by
-    simpa [WP.uncurry'_pair, uncurry_apply_pair] using hp
+    simpa [WP.uncurry'_pair, uncurry_apply_pair] using hp.1
   have hct' : bvs ct.val =
       chacha20.encrypt (bvs key.val) 1 (bvs nonce.val) (bvs inout.val) := by
     rw [hct, hkey1, hbv1, hnonce1]
@@ -423,38 +422,21 @@ theorem generic_cipher_spec (runs : StreamRuns)
     refine (WP.spec_ok _).2 ⟨hct', hctlen, ?_⟩
     rw [htag, hpk]
 
-/-- Entry and CPU dispatch conditions for sealing `len` bytes in separate passes. -/
-def RunsSeparateSeal (len : Nat) : Prop :=
-  (∃ e, low.entry.Entry.new_secret = ok e) ∧
-  (∃ s, low.x86_64.chacha20.VgState.uninit = ok s) ∧
-  ∃ (va : Option low.x86_64.cpu.HaveAvx512Vl) (vb : Option low.x86_64.cpu.HaveAvx2)
-    (vs : Option low.x86_64.cpu.HaveSsse3),
-    low.x86_64.cpu.HaveAvx512Vl.check = ok va ∧
-    low.x86_64.cpu.HaveAvx2.check = ok vb ∧
-    low.x86_64.cpu.HaveSsse3.check = ok vs ∧
-    (¬ (va.isSome ∨ vb.isSome) → vs.isSome → LinuxBuild) ∧
-    low.x86_64.cpu.HaveSse41.check = ok none ∧
-    (∀ l : Usize, l.val = len →
-      low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305.check_seal l = ok none)
+/-- The dispatch seals `len` bytes in separate passes: the checks pick neither
+one pass. -/
+def SealsSeparately (len : Nat) : Prop :=
+  low.x86_64.cpu.HaveSse41.check = ok none ∧
+  ∀ l : Usize, l.val = len →
+    low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305.check_seal l = ok none
 
-/-- As `RunsSeparateSeal`, for an open, which also reads `assert_held` to
+/-- As `SealsSeparately`, for an open, which also reads `assert_held` to
 compare tags. -/
-def RunsSeparateOpen (len : Nat) : Prop :=
-  (∃ e, low.entry.Entry.new_secret = ok e) ∧
-  low.entry.Entry.assert_held = ok () ∧
-  (∃ s, low.x86_64.chacha20.VgState.uninit = ok s) ∧
-  ∃ (va : Option low.x86_64.cpu.HaveAvx512Vl) (vb : Option low.x86_64.cpu.HaveAvx2)
-    (vs : Option low.x86_64.cpu.HaveSsse3),
-    low.x86_64.cpu.HaveAvx512Vl.check = ok va ∧
-    low.x86_64.cpu.HaveAvx2.check = ok vb ∧
-    low.x86_64.cpu.HaveSsse3.check = ok vs ∧
-    (¬ (va.isSome ∨ vb.isSome) → vs.isSome → LinuxBuild) ∧
-    low.x86_64.cpu.HaveSse41.check = ok none ∧
-    (∀ l : Usize, l.val = len →
-      low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305.check_open l = ok none)
+def OpensSeparately (len : Nat) : Prop :=
+  low.entry.Entry.assert_held = ok () ∧ low.x86_64.cpu.HaveSse41.check = ok none ∧
+  ∀ l : Usize, l.val = len →
+    low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305.check_open l = ok none
 
 theorem separate_seal_spec (runs : StreamRuns)
-    (hu : ∃ s, low.x86_64.chacha20.VgState.uninit = ok s)
     (va : Option low.x86_64.cpu.HaveAvx512Vl) (vb : Option low.x86_64.cpu.HaveAvx2)
     (vs : Option low.x86_64.cpu.HaveSsse3)
     (ha : low.x86_64.cpu.HaveAvx512Vl.check = ok va)
@@ -468,7 +450,7 @@ theorem separate_seal_spec (runs : StreamRuns)
       (bvs r.2.val, bvs r.1.val) =
         chacha20poly1305.seal (bvs key.val) (bvs nonce.val) (bvs aad.val) (bvs inout.val) ⦄ := by
   unfold low.generic.chacha20poly1305.seal
-  apply WP.spec_mono (generic_cipher_spec runs hu va vb vs ha hb hs hlinux key nonce aad inout true hl)
+  apply WP.spec_mono (generic_cipher_spec runs va vb vs ha hb hs hlinux key nonce aad inout true hl)
   rintro ⟨tag, ct⟩ ⟨hbytes, hlenr, htag⟩
   refine ⟨hlenr, ?_⟩
   have htag' : bvs tag.val =
@@ -479,7 +461,6 @@ theorem separate_seal_spec (runs : StreamRuns)
 
 theorem separate_open_spec (runs : StreamRuns)
     (hheld : low.entry.Entry.assert_held = ok ())
-    (hu : ∃ s, low.x86_64.chacha20.VgState.uninit = ok s)
     (va : Option low.x86_64.cpu.HaveAvx512Vl) (vb : Option low.x86_64.cpu.HaveAvx2)
     (vs : Option low.x86_64.cpu.HaveSsse3)
     (ha : low.x86_64.cpu.HaveAvx512Vl.check = ok va)
@@ -494,7 +475,7 @@ theorem separate_open_spec (runs : StreamRuns)
       r.2.length = inout.length ∧ r.1 = o.2 ∧ (o.2 → bvs r.2.val = o.1) ⦄ := by
   unfold low.generic.chacha20poly1305.open
   apply WP.spec_bind
-    (generic_cipher_spec runs hu va vb vs ha hb hs hlinux key nonce aad inout false hl)
+    (generic_cipher_spec runs va vb vs ha hb hs hlinux key nonce aad inout false hl)
   rintro ⟨actual, pt⟩ ⟨hpt, hlenr, htag⟩
   simp only [lift, bind_ok]
   apply WP.spec_bind (ct_equal_spec hheld (Array.to_slice actual) (Array.to_slice tag))
@@ -517,23 +498,25 @@ theorem separate_open_spec (runs : StreamRuns)
   refine ⟨hlenr, ?_, fun _ => by rw [hpt]⟩
   rw [hb', htag']
 
-theorem seals_separate_of_runs (runs : StreamRuns) (len : Nat) (h : RunsSeparateSeal len) :
+theorem seals_separate_of_runs (runs : StreamRuns) (h : RunsCipher) (len : Nat) (hs : SealsSeparately len) :
     ∀ aad, Seals aad len := by
-  rcases h with ⟨he, ⟨su, hu⟩, ⟨va, vb, vs, ha, hb, hs, hlinux, hsse, hchk⟩⟩
-  refine fun aad => ⟨he, fun key nonce inout hlen hl => ?_⟩
+  obtain ⟨he, va, vb, vs, ha, hb, h3, hlinux⟩ := h
+  obtain ⟨hsse, hchk⟩ := hs
+  refine fun aad => ⟨he, fun _ key nonce inout hlen hl => ?_⟩
   unfold low.x86_64.chacha20poly1305.seal
   have hlenv : (Slice.len inout).val = len := by simp [hlen]
   simp only [hchk (Slice.len inout) hlenv, hsse, bind_ok]
-  exact separate_seal_spec runs ⟨su, hu⟩ va vb vs ha hb hs hlinux key nonce aad inout (hlen.symm ▸ hl)
+  exact separate_seal_spec runs va vb vs ha hb h3 hlinux key nonce aad inout (hlen.symm ▸ hl)
 
-theorem opens_separate_of_runs (runs : StreamRuns) (len : Nat) (h : RunsSeparateOpen len) :
+theorem opens_separate_of_runs (runs : StreamRuns) (h : RunsCipher) (len : Nat) (hs : OpensSeparately len) :
     ∀ aad, Opens aad len := by
-  rcases h with ⟨he, hheld, ⟨su, hu⟩, ⟨va, vb, vs, ha, hb, hs, hlinux, hsse, hchk⟩⟩
-  refine fun aad => ⟨he, fun key nonce inout tag hlen hl => ?_⟩
+  obtain ⟨he, va, vb, vs, ha, hb, h3, hlinux⟩ := h
+  obtain ⟨hheld, hsse, hchk⟩ := hs
+  refine fun aad => ⟨he, fun _ key nonce inout tag hlen hl => ?_⟩
   unfold low.x86_64.chacha20poly1305.open
   have hlenv : (Slice.len inout).val = len := by simp [hlen]
   simp only [hchk (Slice.len inout) hlenv, hsse, bind_ok]
-  exact separate_open_spec runs hheld ⟨su, hu⟩ va vb vs ha hb hs hlinux key nonce aad inout tag
+  exact separate_open_spec runs hheld va vb vs ha hb h3 hlinux key nonce aad inout tag
     (hlen.symm ▸ hl)
 
 end rind.x86_64

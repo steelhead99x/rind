@@ -1,6 +1,5 @@
 module
 
-public import VerifiedGarbage.Proof.Framework.X86_64.ScrubSel
 public import VerifiedGarbage.Impl.Poly1305.X86_64.Fn
 import VerifiedGarbage.Proof.Framework.Lit
 public import VerifiedGarbage.Proof.Framework.X86_64.ScrubProved
@@ -15,7 +14,6 @@ public import VerifiedGarbage.Proof.Poly1305.X86_64.Frame
 public import VerifiedGarbage.Proof.Framework.X86_64.StackScratch
 public import VerifiedGarbage.Proof.Framework.X86_64.Registration
 import VerifiedGarbage.Proof.Poly1305.Scratch
-import VerifiedGarbage.Proof.Poly1305.BlocksScratch
 import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Poly1305.X86_64.Lit
 meta import VerifiedGarbage.Spec.Poly1305.Contract
@@ -28,7 +26,6 @@ meta import VerifiedGarbage.Proof.Poly1305.X86_64.Frame
 meta import VerifiedGarbage.Proof.Framework.X86_64.StackScratch
 meta import VerifiedGarbage.Proof.Framework.X86_64.Registration
 meta import VerifiedGarbage.Proof.Poly1305.Scratch
-meta import VerifiedGarbage.Proof.Poly1305.BlocksScratch
 meta import VerifiedGarbage.Proof.Framework.Offset
 meta import VerifiedGarbage.Proof.Poly1305.X86_64.Lit
 
@@ -55,16 +52,6 @@ theorem agreeBuf {m₁ m₂ : Mem} {p : Addr} {n : Nat} (hn : n < 2 ^ 64)
     ∀ i < n, m₂ (p + BitVec.ofNat 64 i) = m₁ (p + BitVec.ofNat 64 i) := fun i hi =>
   (h _ (Offset.contains_base _ (by omega_using [hi]) (by omega_using [hn, hi]))).symm
 
-theorem initOut (stack : Nat) : PostOut (initContract X86_64.abi stack) (initSig.retBits 64) :=
-  postOut_of_local (leak := none) ScrubAbi.plain fun vs m m₁ m₂ r hlen hb h => by
-    obtain ⟨st, vs, rfl⟩ := List.exists_cons_of_length_eq_add_one (n := 1) hlen
-    obtain ⟨k, vs, rfl⟩ := List.exists_cons_of_length_eq_add_one (Nat.succ.inj hlen)
-    obtain rfl := List.eq_nil_of_length_eq_zero (Nat.succ.inj (Nat.succ.inj hlen))
-    simp only [initSig, Sig.bufs, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
-      forall_eq] at hb
-    exact repr_congr (fun i hi => agreeBuf (n := 16 * Elem.size .u64) (by decide) hb.1 i
-      (by simp only [Elem.size]; omega_using [hi])) h
-
 theorem updateOut (stack : Nat) : PostOut (updateContract X86_64.abi stack) (updateSig.retBits 64) :=
   postOut_of_local (leak := none) ScrubAbi.plain fun vs m m₁ m₂ r hlen hb h => by
     obtain ⟨st, vs, rfl⟩ := List.exists_cons_of_length_eq_add_one (n := 3) hlen
@@ -80,24 +67,6 @@ theorem updateOut (stack : Nat) : PostOut (updateContract X86_64.abi stack) (upd
     intro key msg hbf hc
     exact buffered_congr (fun i hi => agreeBuf (n := 16 * Elem.size .u64) (by decide) hb.1 i
       (by simp only [Elem.size]; omega_using [hi])) (h key msg hbf hc)
-
-theorem finalizeOut (stack : Nat) : PostOut (finalizeContract X86_64.abi stack) (finalizeSig.retBits 64) :=
-  postOut_of_local (leak := none) ScrubAbi.plain fun vs m m₁ m₂ r hlen hb h => by
-    obtain ⟨st, vs, rfl⟩ := List.exists_cons_of_length_eq_add_one (n := 2) hlen
-    replace hlen := Nat.succ.inj hlen
-    obtain ⟨ct, vs, rfl⟩ := List.exists_cons_of_length_eq_add_one hlen
-    replace hlen := Nat.succ.inj hlen
-    obtain ⟨ot, vs, rfl⟩ := List.exists_cons_of_length_eq_add_one hlen
-    obtain rfl := List.eq_nil_of_length_eq_zero (Nat.succ.inj hlen)
-    simp only [finalizeSig, Sig.bufs, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
-      forall_eq] at hb
-    intro key msg hbf hc
-    show bytesAt m₂ ot 16 = _
-    rw [bytesAt_congr' fun i hi => agreeBuf (n := 16 * Elem.size .u8) (by decide) hb.2 i
-      (by simp only [Elem.size]; omega_using [hi])]
-    exact h key msg hbf hc
-
-/-! ## The registrations -/
 
 /-- `vg_poly1305_finalize`'s code. -/
 abbrev finalizeCode : Prog isa :=
@@ -118,32 +87,11 @@ def updatePlain (v : BlocksImpl) : Unscrubbed Spec.Poly1305.updateApi X86_64.tar
 theorem init_codeSp : (Impl.Poly1305.X86_64.init).all (fun i => !VG.X86_64.isa.writesSp i) = true := by
   sp_safe
 
-/-- `Spec.Poly1305.initApi`'s function as emitted (`Impl.Poly1305.X86_64.Fn.init`) meets its contract in
-constant time and returns without secret residue. -/
-theorem init_scrubbed :
-    VerifiedScrubbed target Impl.Poly1305.X86_64.Fn.init (Spec.Poly1305.initApi.contract X86_64.abi 0) 0 :=
-  verifiedScrubbedSel (api := Spec.Poly1305.initApi)
-    { code := Impl.Poly1305.X86_64.init
-      verified := init_verified
-      spSafe := init_codeSp }
-    .sse [] (initOut _) (RScrub.pubOk_nil _) (by taint_decide)
-
 theorem init_spSafe : Impl.Poly1305.X86_64.Fn.init.all (fun i => !VG.X86_64.isa.writesSp i) = true :=
   scrubKs_spSafe init_codeSp
 
 theorem finalize_codeSp : (Impl.StackScratch.X86_64.withStackScratch 136 .rcx Impl.Poly1305.X86_64.finalize).all (fun i => !VG.X86_64.isa.writesSp i) = true := by
   sp_safe
-
-/-- `Spec.Poly1305.finalizeApi`'s function as emitted (`Impl.Poly1305.X86_64.Fn.finalize`) meets its contract in
-constant time and returns without secret residue. -/
-theorem finalize_scrubbed :
-    VerifiedScrubbed target Impl.Poly1305.X86_64.Fn.finalize (Spec.Poly1305.finalizeApi.contract X86_64.abi 136) 0 :=
-  verifiedScrubbedSel (api := Spec.Poly1305.finalizeApi)
-    { code := finalizeCode
-      stack := 136
-      verified := finalize_framed
-      spSafe := finalize_codeSp }
-    .sse [] (finalizeOut _) (RScrub.pubOk_nil _) (by taint_decide)
 
 theorem finalize_spSafe : Impl.Poly1305.X86_64.Fn.finalize.all (fun i => !VG.X86_64.isa.writesSp i) = true :=
   scrubKs_spSafe finalize_codeSp

@@ -112,6 +112,11 @@ def x86_64 : IO UInt32 := do
       | IO.eprintln s!"rind-asm: the block in {path} does not encode without relocations"; return 1
     IO.println s!"block {path}"
     printText bs
+  for (path, offset, prog) in Rind.X86_64.provenParts do
+    let some (bs, []) := Rind.X86_64.layout prog offset
+      | IO.eprintln s!"rind-asm: the part at {path}+{offset} does not encode without relocations"; return 1
+    IO.println s!"part {path} {offset} {bs.length}"
+    printText bs
   return 0
 
 /-- Original functions for the marked inline blocks, including the RET

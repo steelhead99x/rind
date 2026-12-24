@@ -54,13 +54,13 @@ theorem load_ok (s : Machine) (p : Addr) (t : Nat) (ht : t < 13) (hp : s.x 1 = p
   rw [addr] at eff
   exact one eff rfl rfl
 
-def inputWords (m : Mem) (p : Addr) := words ((elements p 1 64).map m)
+def inputWords (m : Mem) (p : Addr) := rind.spec.words ((elements p 1 64).map m)
 
 theorem word_eq (m : Mem) (p : Addr) (i : Nat) (hi : i < 16) :
     msgSchedule (inputWords m p) i =
       be32 (m (offset p i)) (m (offset p i + 1)) (m (offset p i + 2)) (m (offset p i + 3)) := by
   rw [msgSchedule_lt _ hi]
-  unfold inputWords words elements offset
+  unfold inputWords rind.spec.words elements offset
   simp (disch := omega) only [List.getElem!_eq_getElem?_getD, List.getElem?_map,
     List.length_map, List.length_range, List.getElem?_range, Option.map_some,
     Option.getD_some, Nat.one_mul, BitVec.ofNat_add, BitVec.add_assoc]

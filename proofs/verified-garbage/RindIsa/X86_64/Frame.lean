@@ -489,7 +489,7 @@ private theorem instruction (h : Outside p s) (hl : lo.toNat ≤ s.lo.toNat) (i 
         (s.vg.mem.readW (s.vg.ea m) 64 ||| (put p s.vg).gpr r) = some (put p g) from hy]; rfl⟩
     · intro t ht
       simp [VG.X86_64.State.store64, ha] at ht
-  case vmovdquLoadD32 | vg | vpxordX | vpxordY | vshufi64x2 | vmovdqu8Store | pad | vmovqR | mulxD32 =>
+  case vmovdquLoadD32 | vg | ps | vpxordX | vpxordY | vshufi64x2 | vmovdqu8Store | pad | vmovqR | mulxD32 =>
     simp only [exec, view]
     exact liftVG h (vgStep h.clear _)
   case sub8Mem =>
@@ -539,7 +539,7 @@ private theorem instruction (h : Outside p s) (hl : lo.toNat ≤ s.lo.toNat) (i 
 private theorem addresses (p : Patch) (lo : Addr) (s : State) (i : Instr) :
     addrs i (runAt p lo s) = addrs i s := by
   cases i <;> try rfl
-  case vg i | pad _ i =>
+  case vg i | ps i | pad _ i =>
     cases i <;> first | rfl | (rename_i r; cases r <;> rfl)
   all_goals simp only [addrs, view, addr]
 

@@ -7,7 +7,7 @@
 //! Kani's default. `sh/kani.sh` keeps unwinding assertions enabled.
 
 use super::asn1::{self, Type, oid};
-use super::{agreement, ecdsa, ed448, ed25519, hpke, kem, pkcs8, sec1, spki};
+use super::{agreement, ecdsa, ed25519, hpke, kem, pkcs8, sec1, spki};
 use crate::error::Error;
 use crate::low::Entry;
 
@@ -42,8 +42,7 @@ fn pkcs8_never_panics() {
     }
 }
 
-/// The PKCS#8 documents of RFC 8410's keys, Ed25519's, Ed448's, X25519's,
-/// and X448's, down to the `OCTET STRING` around the private key, as their
+/// The PKCS#8 documents of RFC 8410's keys, Ed25519's and X25519's, down to the `OCTET STRING` around the private key, as their
 /// loaders read them, over every input up to 40 bytes: the shortest it takes
 /// is 16. The loaders then check the key's length, which refuses every key
 /// in range, as the shortest whole one, Ed25519's, takes 48 bytes. The
@@ -54,11 +53,10 @@ fn pkcs8_never_panics() {
 #[kani::unwind(41)]
 fn rfc8410_pkcs8_never_panics() {
     let der: [u8; 40] = kani::any();
-    let algorithm = match kani::any::<u8>() {
-        0 => &oid::id_ed25519,
-        1 => &oid::id_ed448,
-        2 => &oid::id_X25519,
-        _ => &oid::id_X448,
+    let algorithm = if kani::any() {
+        &oid::id_ed25519
+    } else {
+        &oid::id_X25519
     };
     if let Ok(key) = pkcs8::Key::decode(kani::slice::any_slice_of_array(&der), &[algorithm], None) {
         let _ = asn1::OctetString::from_bytes(key.private_key());
@@ -120,18 +118,13 @@ fn ecdsa_point_copy_never_panics() {
     }
 }
 
-/// An X25519 or X448 peer's public key, which takes any value of its length,
-/// whole, over every input up to 64 bytes, past X448's 56.
+/// An X25519 peer's public key, which takes any value of its length, whole,
+/// over every input up to 40 bytes, past X25519's 32.
 #[kani::proof]
-#[kani::unwind(65)]
+#[kani::unwind(41)]
 fn montgomery_public_key_never_panics() {
-    let bytes: [u8; 64] = kani::any();
-    let algorithm = if kani::any() {
-        &agreement::X25519
-    } else {
-        &agreement::X448
-    };
-    let _ = agreement::PublicKey::new(algorithm, kani::slice::any_slice_of_array(&bytes));
+    let bytes: [u8; 40] = kani::any();
+    let _ = agreement::PublicKey::new(&agreement::X25519, kani::slice::any_slice_of_array(&bytes));
 }
 
 /// An X25519 public key's `SubjectPublicKeyInfo`, whole, over every input up
@@ -144,18 +137,16 @@ fn x25519_spki_never_panics() {
         agreement::PublicKey::from_spki(&agreement::X25519, kani::slice::any_slice_of_array(&der));
 }
 
-/// An HPKE recipient's DHKEM(X25519) or DHKEM(X448) public key, whole, over
-/// every input up to 64 bytes, past X448's 56.
+/// An HPKE recipient's DHKEM(X25519) public key, whole, over every input up
+/// to 40 bytes, past X25519's 32.
 #[kani::proof]
-#[kani::unwind(65)]
+#[kani::unwind(41)]
 fn hpke_montgomery_public_key_never_panics() {
-    let bytes: [u8; 64] = kani::any();
-    let kem = if kani::any() {
-        &hpke::DHKEM_X25519_HKDF_SHA256
-    } else {
-        &hpke::DHKEM_X448_HKDF_SHA512
-    };
-    let _ = hpke::PublicKey::new(kem, kani::slice::any_slice_of_array(&bytes));
+    let bytes: [u8; 40] = kani::any();
+    let _ = hpke::PublicKey::new(
+        &hpke::DHKEM_X25519_HKDF_SHA256,
+        kani::slice::any_slice_of_array(&bytes),
+    );
 }
 
 /// An HPKE recipient's DHKEM(P-256) public key of 65 bytes whose first byte
@@ -196,23 +187,22 @@ fn kem_ciphertext_never_panics() {
     );
 }
 
-/// Ed25519's and Ed448's small-order refusals, which their `PublicKey::new`
-/// runs before decoding the point, whole, over every encoding up to 64
-/// bytes, past Ed448's 57. Point decoding, which follows, is curve
+/// Ed25519's small-order refusal, which its `PublicKey::new` runs before
+/// decoding the point, whole, over every encoding up to 40 bytes, past
+/// Ed25519's 32. Point decoding, which follows, is curve
 /// arithmetic.
 #[kani::proof]
-#[kani::unwind(65)]
+#[kani::unwind(41)]
 fn eddsa_small_order_never_panics() {
     let _entry = Entry::new_public();
-    let bytes: [u8; 64] = kani::any();
+    let bytes: [u8; 40] = kani::any();
     let bytes = kani::slice::any_slice_of_array(&bytes);
     let _ = ed25519::has_small_order(bytes);
-    let _ = ed448::has_small_order(bytes);
 }
 
-/// An Ed25519 or Ed448 public key's `SubjectPublicKeyInfo`, as their
+/// An Ed25519 public key's `SubjectPublicKeyInfo`, as its
 /// `PublicKey::from_spki` reads it, then the small-order refusal the key
-/// goes to, over every input up to 48 bytes: the shortest Ed25519 one it
+/// goes to, over every input up to 48 bytes: the shortest it
 /// takes, with its 32-byte key, is 44. `PublicKey::from_spki` follows this
 /// decode with the point's decompression, past what a model checker can
 /// explore, so this calls `spki::decode` and the small-order refusal that
@@ -224,11 +214,7 @@ fn eddsa_spki_never_panics() {
     let _entry = Entry::new_public();
     let der: [u8; 48] = kani::any();
     let der = kani::slice::any_slice_of_array(&der);
-    if kani::any() {
-        if let Ok(key) = spki::decode(der, &[&oid::id_ed25519], None) {
-            let _ = ed25519::has_small_order(key);
-        }
-    } else if let Ok(key) = spki::decode(der, &[&oid::id_ed448], None) {
-        let _ = ed448::has_small_order(key);
+    if let Ok(key) = spki::decode(der, &[&oid::id_ed25519], None) {
+        let _ = ed25519::has_small_order(key);
     }
 }

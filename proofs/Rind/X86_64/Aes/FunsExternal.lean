@@ -2,7 +2,7 @@ module
 public import Rind.X86_64.Funs
 public import Rind.X86_64.Aes.AssemblyExternal
 public import Rind.X86_64.AesGcmModel
-public import Rind.X86_64.AesNohwCbcModel
+public import Rind.X86_64.AesOps.Funs
 @[expose] public section
 open Aeneas Aeneas.Std Result
 set_option linter.dupNamespace false

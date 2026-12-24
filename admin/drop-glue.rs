@@ -39,8 +39,6 @@ glue!(drop_aes_ctr, SIZE_AES_CTR, rind::cipher::AesCtr);
 glue!(drop_chacha20, SIZE_CHACHA20, rind::cipher::ChaCha20);
 glue!(drop_ecdsa_key_pair, SIZE_ECDSA_KEY_PAIR, rind::ecdsa::KeyPair);
 glue!(drop_ecdsa_scalar, SIZE_ECDSA_SCALAR, rind::ecdsa::Scalar);
-glue!(drop_ed448_key_pair, SIZE_ED448_KEY_PAIR, rind::ed448::KeyPair);
-glue!(drop_ed448_seed, SIZE_ED448_SEED, rind::ed448::Seed);
 glue!(drop_pkcs8, SIZE_PKCS8, rind::encoding::Pkcs8);
 glue!(drop_sec1, SIZE_SEC1, rind::encoding::Sec1);
 glue!(drop_hkdf_prk, SIZE_HKDF_PRK, rind::hkdf::Prk);
@@ -115,7 +113,6 @@ variant!(drop_key_pair, variant_key_pair_ecdsa_p256, SIZE_VARIANT_KEY_PAIR_ECDSA
 variant!(drop_key_pair, variant_key_pair_ecdsa_p384, SIZE_VARIANT_KEY_PAIR_ECDSA_P384, rind::KeyPair::EcdsaP384, rind::ecdsa::KeyPair);
 variant!(drop_key_pair, variant_key_pair_ecdsa_p521, SIZE_VARIANT_KEY_PAIR_ECDSA_P521, rind::KeyPair::EcdsaP521, rind::ecdsa::KeyPair);
 variant!(drop_key_pair, variant_key_pair_ed25519, SIZE_VARIANT_KEY_PAIR_ED25519, rind::KeyPair::Ed25519, rind::ed25519::KeyPair);
-variant!(drop_key_pair, variant_key_pair_ed448, SIZE_VARIANT_KEY_PAIR_ED448, rind::KeyPair::Ed448, rind::ed448::KeyPair);
 variant!(drop_key_pair, variant_key_pair_rsa, SIZE_VARIANT_KEY_PAIR_RSA, rind::KeyPair::Rsa, rind::Boxed<rind::rsa::KeyPair>);
 variant!(drop_key_pair, variant_key_pair_ml_dsa_44, SIZE_VARIANT_KEY_PAIR_ML_DSA_44, rind::KeyPair::MlDsa44, rind::Boxed<rind::ml_dsa::KeyPair<rind::ml_dsa::MlDsa44>>);
 variant!(drop_key_pair, variant_key_pair_ml_dsa_65, SIZE_VARIANT_KEY_PAIR_ML_DSA_65, rind::KeyPair::MlDsa65, rind::Boxed<rind::ml_dsa::KeyPair<rind::ml_dsa::MlDsa65>>);

@@ -1,5 +1,5 @@
 module
-public import Rind.Aarch64.CompareAsm
+public import Rind.Aarch64.CompareSail
 public import Rind.Aarch64.CompareBinding
 @[expose] public section
 

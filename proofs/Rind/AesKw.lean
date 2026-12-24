@@ -16,8 +16,10 @@ XORing `t`, big-endian, into the new `A`. KW (algorithms 3 and 4) wraps under
 the default ICV1 `A6A6A6A6A6A6A6A6`, and KWP (algorithms 5 and 6, RFC 5649)
 under ICV2 `A65959A6` and the plaintext's length, padding it with zeros to a
 whole number of semiblocks and ciphering a single padded semiblock with AES
-itself. Nothing here is a target's: `Rind.X86_64.AesKw` proves rind's
-`key_wrap::AesKek` against it on both targets.
+itself. `Rind.CryptolAesKwEq` proves AES-256's equal to cryptol-specs'.
+Nothing here is a target's: `Rind.X86_64.AesKw` proves rind's
+`key_wrap::AesKek` against it, and `admin/prove` copies that proof to the
+other targets.
 -/
 
 namespace rind.vale

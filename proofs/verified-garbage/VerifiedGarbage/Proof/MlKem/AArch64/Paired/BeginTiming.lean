@@ -7,7 +7,6 @@ import VerifiedGarbage.Proof.MlKem.AArch64.Paired.Output
 import VerifiedGarbage.Proof.Framework.RelCTAssoc
 import VerifiedGarbage.Proof.Framework.AArch64.Syms
 import Std.Tactic.BVDecide.Normalize.Prop
-import VerifiedGarbage.TCB.Axioms
 meta import VerifiedGarbage.Proof.MlKem.AArch64.Paired.Begin
 meta import VerifiedGarbage.Proof.MlKem.AArch64.Rej8Constants
 meta import VerifiedGarbage.Proof.MlKem.AArch64.Noise.Cover
@@ -15,7 +14,6 @@ meta import VerifiedGarbage.Proof.MlKem.AArch64.Paired.Output
 meta import VerifiedGarbage.Proof.Framework.RelCTAssoc
 meta import VerifiedGarbage.Proof.Framework.AArch64.Syms
 meta import Std.Tactic.BVDecide.Normalize.Prop
-meta import VerifiedGarbage.TCB.Axioms
 import VerifiedGarbage.Proof.Framework.Offset
 meta import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.AArch64.VectorCaller

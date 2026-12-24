@@ -1183,7 +1183,7 @@ pub struct Ciphertext<P: Params>(P::CiphertextBytes);
 impl<P: Params> Ciphertext<P> {
     /// The ciphertext `bytes`, if they are the parameter set's length.
     pub(crate) fn from_slice(bytes: &[u8]) -> Option<Self> {
-        P::CiphertextBytes::from_slice(bytes).map(Self)
+        Some(Self(P::CiphertextBytes::from_slice(bytes)?))
     }
 }
 
@@ -2232,25 +2232,6 @@ mod tests {
             let sigma = core::array::from_fn(|i| seed[i % seed.len()]);
             ct_qemu::traced(|| DecapKey::<MlKem768>::kpke_keygen_interleaved(&rho, &sigma));
         }
-    }
-
-    // pyca/verified-garbage's ML-KEM-768 encapsulation, which runs with
-    // SHA3, to a key pair's public key, with its hash, and to a parsed one,
-    // without, for `admin/ct-qemu`.
-    #[cfg(rind_backend = "aarch64")]
-    #[test]
-    #[ignore = "admin/ct-qemu runs it under qemu"]
-    fn ct_qemu_mlkem768_vg() {
-        use crate::low::ct_qemu;
-
-        assert!(vg_encaps::<MlKem768>().is_some());
-        let seed = ct_qemu::seed().to_le_bytes();
-        let dk = DecapKey::<MlKem768>::keygen_internal(&[0x5a; 64]);
-        let m = || Message(core::array::from_fn(|i| seed[i % seed.len()]));
-        let ek = dk.encapsulation_key();
-        ct_qemu::traced(|| ek.encaps_internal(m()));
-        let ek = EncapKey::<MlKem768>::from_bytes(ek.as_bytes()).unwrap();
-        ct_qemu::traced(|| ek.encaps_internal(m()));
     }
 
     // Valgrind and BINSEC run no AVX-512, so neither reaches

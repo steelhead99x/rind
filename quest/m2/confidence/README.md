@@ -6,7 +6,7 @@ Every primitive, on every backend and CPU tier, has published test vectors, a di
 
 ## Plan
 
-Decided with the maintainer on 2026-11-07, in m3. Moved to m2 with the maintainer on 2026-11-09, after an audit of the whole tree: ✅ m2 (rejected: redefine m3 to hold assurance, move only the security check). This is active work, not deferred, and m3 is for waits and work deferred by priority.
+Decided with the maintainer on 2026-11-07, in m3. Moved to m2 with the maintainer on 2026-11-09, after an audit of the whole tree: ✅ m2 (rejected: redefine m3 to hold assurance, move only the security check). Rescoped 2026-12-22 (maintainer, `/quest-plan` verification-first backlog audit): non-verification assurance tooling moved to `m4` (`coverage-gate-blame.md` moved immediately; `oss-fuzz.md` stays here only while open draft PR #1422 holds its claim, then moves to `m4`).
 
 rind already has these:
 - differential fuzz targets against aws-lc-rs, run weekly;
@@ -33,7 +33,7 @@ Four children joined on 2026-11-18, with the maintainer (/quest-plan), after a s
 [A one-off timing test on real Zen 5 and Zen 5c silicon](/quest/m4/ct-timing-zen5.md) joined on 2026-12-05 (contributor, /quest-plan); the maintainer confirmed it on 2026-12-09: one run by hand plus an ad hoc `admin/timing dudect` harness, with no workflow job.
 
 Three proof-trust children joined on 2026-12-04 (maintainer, `/quest-plan`), ahead of the correctness blog post:
-- independent Lean kernel checking beside `admin/kernel-replay.lean` (landed in [kixel-ai/rind#1543](https://github.com/kixel-ai/rind/pull/1543)). Rind now runs [nanoda](/UPSTREAM.md#forks) weekly on Rind roots outside the VG audits and their importers.
+- independent Lean kernel checking beside `admin/kernel-replay.lean` (landed in [kixel-ai/rind#1543](https://github.com/kixel-ai/rind/pull/1543)). Rind now runs [kixel-ai/nanoda](https://github.com/kixel-ai/nanoda) weekly as an independent recheck (not a foundation) on Rind roots outside the VG audits and their importers.
 - replacing `opaque rfcx25519` with a concrete, spec-tested RFC 7748 definition (landed in [kixel-ai/rind#1544](https://github.com/kixel-ai/rind/pull/1544));
 - differentially testing `Rind/Core.lean`'s hand-written stdlib models against a checked-arithmetic `rustc` oracle and guarding where its definitions live through an elaborated `.olean` inventory (landed).
 

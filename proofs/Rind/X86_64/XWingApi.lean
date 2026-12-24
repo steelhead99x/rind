@@ -47,10 +47,12 @@ private theorem h8x : MlKemLayout.Probes8x (k .ML_KEM_768) := by
   encapsulation_key := mid.mlkem.DecapKey.encapsulation_key (params .ML_KEM_768)
   decaps := mid.mlkem.DecapKey.decaps (params .ML_KEM_768)
   from_bytes := mid.mlkem.EncapKey.from_bytes (params .ML_KEM_768)
-  as_bytes := mid.mlkem.EncapKey.as_bytes
+  as_bytes := mid.mlkem.EncapKey.as_bytes (params .ML_KEM_768)
   encaps_internal := mid.mlkem.EncapKey.encaps_internal (params .ML_KEM_768)
   ciphertext_from_slice := mid.mlkem.Ciphertext.from_slice (params .ML_KEM_768)
-  ciphertext_as_ref := mid.mlkem.Ciphertext.as_ref (params .ML_KEM_768)
+  ciphertext_as_ref := mid.mlkem.Ciphertext.Insts.CoreConvertAsRefSliceU8.as_ref (params .ML_KEM_768)
+  free_decoded := mid.mlkem.EncapKey.free_decoded (params .ML_KEM_768)
+  clone := mid.mlkem.EncapKey.Insts.CoreCloneClone.clone (params .ML_KEM_768)
 
 abbrev xwing := high.kem.xwing mlkem
 
@@ -201,6 +203,7 @@ theorem ciphertext_holds : XWing.CiphertextHolds mlkem (fun c C => arr c = C) :=
   have hc : s.length = (MlKemPke.ctU .ML_KEM_768).val := by rw [hs]; rfl
   simp only [mlkem, mid.mlkem.Ciphertext.from_slice, MlKemApi.params_ct .ML_KEM_768, mid.mlkem.FixedArray.array]
   rw [dite_eq_left hc]
+  run_try
   exact (WP.spec_ok _).2 ⟨_, rfl, toVec_congr _ _ _ _ _ (Std.Array.make_val _ _ _)⟩
 
 theorem decaps_holds (h : Runs) (h3 : RunsSha3) (hkc : VgKeyPairChecks .ML_KEM_768) :
@@ -234,13 +237,13 @@ theorem keygen (h : Runs) (h3 : RunsSha3) (hkc : VgKeyPairChecks .ML_KEM_768)
     (r : core.result.Result Unit getrandom.error.Error) (out : Slice U8) (hout : out.length = 32)
     (hfill : getrandom.fill (Std.Array.repeat 32#usize 0#u8).to_slice = ok (r, out)) :
     ((∀ u, r = .Ok u → KeygenHalts (slice (expanded (toVec 32 out.val hout)) 0 32)) →
-      high.kem.DecapsulationKey.generate xwing ⦃ res =>
+      high.kem.DecapsulationKey.generate xwing.inst ⦃ res =>
         match (generalizing := false) r with
         | .Ok _ => ∃ key seed, res = .Ok key ∧ seed.val = out.val ∧
             KeyAs mlkem DecapAs EkAs (cpuX25519Base o) key seed
         | .Err _ => res = .Err .RngFailed ⦄) ∧
     (∀ u, r = .Ok u → ¬ KeygenHalts (slice (expanded (toVec 32 out.val hout)) 0 32) →
-      high.kem.DecapsulationKey.generate xwing ⦃ _ => False ⦄div) := by
+      high.kem.DecapsulationKey.generate xwing.inst ⦃ _ => False ⦄div) := by
   constructor
   · intro hH
     exact XWing.generate_api mlkem DecapAs EkAs h h3 hc (public_holds h hvg)
@@ -257,12 +260,12 @@ theorem from_seed (h : Runs) (h3 : RunsSha3) (hkc : VgKeyPairChecks .ML_KEM_768)
     (hvg : VgEncapsChecks .ML_KEM_768) (hc : CurveIfma o)
     (input : Slice U8) :
     ((∀ hl : input.length = 32, KeygenHalts (slice (expanded (toVec 32 input.val hl)) 0 32)) →
-      high.kem.DecapsulationKey.from_seed xwing input ⦃ res =>
+      high.kem.DecapsulationKey.from_seed xwing.inst input ⦃ res =>
         if input.length = 32 then ∃ key seed, res = .Ok key ∧ seed.val = input.val ∧
           KeyAs mlkem DecapAs EkAs (cpuX25519Base o) key seed
         else res = .Err (.KeyRejected .WrongLength) ⦄) ∧
     (∀ hl : input.length = 32, ¬ KeygenHalts (slice (expanded (toVec 32 input.val hl)) 0 32) →
-      high.kem.DecapsulationKey.from_seed xwing input ⦃ _ => False ⦄div) := by
+      high.kem.DecapsulationKey.from_seed xwing.inst input ⦃ _ => False ⦄div) := by
   constructor
   · intro hH
     apply XWing.from_seed_api mlkem DecapAs EkAs h h3 hc (public_holds h hvg)
@@ -286,7 +289,7 @@ theorem parse_encapsulation_key (h : Runs) (h3 : RunsSha3) (hvg : VgEncapsChecks
     ((mid.mlkem.vg_encaps (base .ML_KEM_768) = ok none → ∀ hl : input.length = 1216,
         Encaps.KeyCheck .ML_KEM_768 (slice (toVec 1216 input.val hl) 0 1184) = true →
         ParseHalts (slice (toVec 1216 input.val hl) 0 1184)) →
-      high.kem.EncapsulationKey.new xwing input ⦃ r =>
+      high.kem.EncapsulationKey.new xwing.inst input ⦃ r =>
         if hl : input.length = 1216 then
           match r with
           | .Ok ek => Encaps.KeyCheck .ML_KEM_768 (slice (toVec 1216 input.val hl) 0 1184) = true ∧
@@ -296,7 +299,7 @@ theorem parse_encapsulation_key (h : Runs) (h3 : RunsSha3) (hvg : VgEncapsChecks
     (mid.mlkem.vg_encaps (base .ML_KEM_768) = ok none → ∀ hl : input.length = 1216,
       Encaps.KeyCheck .ML_KEM_768 (slice (toVec 1216 input.val hl) 0 1184) = true →
       ¬ ParseHalts (slice (toVec 1216 input.val hl) 0 1184) →
-      high.kem.EncapsulationKey.new xwing input ⦃ _ => False ⦄div) := by
+      high.kem.EncapsulationKey.new xwing.inst input ⦃ _ => False ⦄div) := by
   have he (hl : input.length = 1216) (b : Std.Array U8 1184#usize) (hb : b.val = input.val.take 1184) :
       arr b = slice (toVec 1216 input.val hl) 0 1184 := by
     apply vec_eq
@@ -328,22 +331,22 @@ theorem parse_encapsulation_key (h : Runs) (h3 : RunsSha3) (hvg : VgEncapsChecks
 the 64 bytes the random source drew. The modulus check takes place before
 the draw. -/
 theorem encapsulate (h : Runs) (h3 : RunsSha3) (hc : CurveIfmaLadder o) (hvg : VgEncapsChecks .ML_KEM_768)
-    (key : high.kem.EncapsulationKey xwing) (pk : 𝔹 1216) (hk : EncapsAs mlkem EkAs key.key pk)
+    (key : high.kem.Impl.EncapsulationKey xwing) (pk : 𝔹 1216) (hk : EncapsAs mlkem EkAs key.key pk)
     (rng : core.result.Result Unit getrandom.error.Error) (out : Slice U8) (hout : out.length = 64)
     (hfill : getrandom.fill (Std.Array.repeat 64#usize 0#u8).to_slice = ok (rng, out)) :
     (do
-      let bytes ← high.kem.EncapsulationKey.as_ref xwing key
-      let parsed ← high.kem.EncapsulationKey.new xwing bytes
+      let bytes ← high.kem.EncapsulationKey.Insts.CoreConvertAsRefSliceU8.as_ref xwing.inst key
+      let parsed ← high.kem.EncapsulationKey.new xwing.inst bytes
       match parsed with
       | .Err e => ok (core.result.Result.Err e)
-      | .Ok ek => high.kem.EncapsulationKey.encapsulate xwing ek) ⦃ res =>
+      | .Ok ek => high.kem.EncapsulationKey.encapsulate xwing.inst ek) ⦃ res =>
         if Encaps.KeyCheck .ML_KEM_768 (slice pk 0 1184) then
           match (generalizing := false) rng with
           | .Ok _ => ∃ ct ss, res = .Ok (ct, ss) ∧
               (arr (n := 32#usize) ss, arr ct.bytes) = encapsulateChecked (cpuX25519 o) (cpuX25519Base o) pk (toVec 64 out.val hout)
           | .Err _ => res = .Err .RngFailed
         else ∃ err, res = .Err err ⦄ := by
-  unfold high.kem.EncapsulationKey.as_ref
+  unfold high.kem.EncapsulationKey.Insts.CoreConvertAsRefSliceU8.as_ref
   step with XWing.xwing_encapsulation_key_bytes mlkem EkAs key.key pk hk as ⟨b, hb⟩
   have hl : b.length = 1216 := by
     have := congrArg List.length hb
@@ -368,19 +371,19 @@ theorem encapsulate (h : Runs) (h3 : RunsSha3) (hc : CurveIfmaLadder o) (hvg : V
 /-- Export the received ciphertext, parse its bytes, and decapsulate with
 the loaded key, including ML-KEM's implicit rejection. -/
 theorem decapsulate (h : Runs) (h3 : RunsSha3) (hkc : VgKeyPairChecks .ML_KEM_768) (hc : CurveIfmaLadder o)
-    (key : high.kem.DecapsulationKey xwing) (seed : Std.Array U8 32#usize)
-    (hk : KeyAs mlkem DecapAs EkAs (cpuX25519Base o) key seed) (input : high.kem.Ciphertext xwing) :
+    (key : high.kem.Impl.DecapsulationKey xwing) (seed : Std.Array U8 32#usize)
+    (hk : KeyAs mlkem DecapAs EkAs (cpuX25519Base o) key seed) (input : xwing.Ciphertext) :
     (do
-      let bytes ← high.kem.Ciphertext.as_ref xwing input
-      let parsed ← high.kem.Ciphertext.new xwing bytes
+      let bytes ← high.kem.Ciphertext.Insts.CoreConvertAsRefSliceU8.as_ref xwing.inst input
+      let parsed ← high.kem.Ciphertext.new xwing.inst bytes
       match parsed with
       | .Err e => ok (core.result.Result.Err e)
       | .Ok c =>
-        let ss ← high.kem.DecapsulationKey.decapsulate xwing key c
+        let ss ← high.kem.DecapsulationKey.decapsulate xwing.inst key c
         ok (core.result.Result.Ok ss)) ⦃ res =>
           ∃ ss, res = core.result.Result.Ok ss ∧
             arr (n := 32#usize) ss = rind.spec.xwing.decapsulate (cpuX25519 o) (cpuX25519Base o) (arr input.bytes) (arr seed) ⦄ := by
-  have href : high.kem.Ciphertext.as_ref xwing input = ok input.bytes.to_slice := rfl
+  have href : high.kem.Ciphertext.Insts.CoreConvertAsRefSliceU8.as_ref xwing.inst input = ok input.bytes.to_slice := rfl
   rw [href, bind_ok]
   step with XWing.ciphertext_new mlkem input.bytes.to_slice as ⟨parsed, hp⟩
   have hl : input.bytes.to_slice.length = 1120 := by simp [Slice.length, Std.Array.val_to_slice]
@@ -400,7 +403,7 @@ never panics. -/
 
 theorem from_seed_panic_free (h : Runs) (h3 : RunsSha3) (hkc : VgKeyPairChecks .ML_KEM_768)
     (hvg : VgEncapsChecks .ML_KEM_768) (hc : CurveIfma o) (input : Slice U8) :
-    PanicFree (high.kem.DecapsulationKey.from_seed xwing input) := by
+    PanicFree (high.kem.DecapsulationKey.from_seed xwing.inst input) := by
   obtain ⟨h1, h2⟩ := from_seed (o := o) h h3 hkc hvg hc input
   refine Classical.byContradiction fun hpf => hpf (.of_spec (h1 ?_))
   intro hl
@@ -408,7 +411,7 @@ theorem from_seed_panic_free (h : Runs) (h3 : RunsSha3) (hkc : VgKeyPairChecks .
   exact hpf (.of_dspec (h2 hl hH))
 
 theorem encapsulation_key_new_panic_free (h : Runs) (h3 : RunsSha3) (hvg : VgEncapsChecks .ML_KEM_768)
-    (input : Slice U8) : PanicFree (high.kem.EncapsulationKey.new xwing input) := by
+    (input : Slice U8) : PanicFree (high.kem.EncapsulationKey.new xwing.inst input) := by
   obtain ⟨h1, h2⟩ := parse_encapsulation_key h h3 hvg input
   refine Classical.byContradiction fun hpf => hpf (.of_spec (h1 ?_))
   intro hv hl hck
@@ -416,9 +419,9 @@ theorem encapsulation_key_new_panic_free (h : Runs) (h3 : RunsSha3) (hvg : VgEnc
   exact hpf (.of_dspec (h2 hv hl hck hH))
 
 theorem decapsulate_panic_free (h : Runs) (h3 : RunsSha3) (hkc : VgKeyPairChecks .ML_KEM_768)
-    (hc : CurveIfmaLadder o) (key : high.kem.DecapsulationKey xwing) (seed : Std.Array U8 32#usize)
-    (hk : KeyAs mlkem DecapAs EkAs (cpuX25519Base o) key seed) (c : high.kem.Ciphertext xwing) :
-    PanicFree (high.kem.DecapsulationKey.decapsulate xwing key c) := by
+    (hc : CurveIfmaLadder o) (key : high.kem.Impl.DecapsulationKey xwing) (seed : Std.Array U8 32#usize)
+    (hk : KeyAs mlkem DecapAs EkAs (cpuX25519Base o) key seed) (c : xwing.Ciphertext) :
+    PanicFree (high.kem.DecapsulationKey.decapsulate xwing.inst key c) := by
   refine PanicFree.of_spec (P := fun _ => True) ?_
   unfold high.kem.DecapsulationKey.decapsulate
   step with XWing.xwing_decapsulate mlkem h h3 hc DecapAs _ ciphertext_holds

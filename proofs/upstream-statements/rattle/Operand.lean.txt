@@ -1,0 +1,8 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+namespace X86.Insn
+
+/-- The low or high half of a value, or the end that a bit scan starts from. -/
+inductive Half | low | high
+
+end X86.Insn

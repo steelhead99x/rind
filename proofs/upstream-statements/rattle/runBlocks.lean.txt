@@ -1,0 +1,3 @@
+/-- Each 128-bit block is computed on its own. -/
+def Unmasked.runBlocks (v : Unmasked) (f : (left right : Bits 128) → Bits 128) : Sem Unit :=
+  v.operands.run Shape.faultSuppression fun _ _ left right => zipLanes 128 f left right

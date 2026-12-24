@@ -39,12 +39,16 @@ s2n-bignum's `keccak 24` on lanes, the spec its routines' theorems state,
 which `Rind/Keccak.lean` proves SymCrypt's KECCAK-f[1600].
 `Rind/<Arch>/KeccakDispatch.lean` proves what rind's dispatch to the one-,
 two-, four-, and eight-state routines computes, from those theorems and, on
-x86_64 with AVX-512, from `Rind/X86_64/Keccak8Avx512.lean`'s proof of rind's
-own eight-way Keccak-f, which `Shake8x` and ML-KEM's samplers run. That proof
-is over `Rind/X86_64/Simd.lean`'s models of the AVX-512 intrinsics the kernel
-calls and `Rind/X86_64/FunsExternal.lean`'s hand model of `set_row`, its one
-store through a pointer: each round of its 25 vectors is `keccakRound` on
-each state's lanes, by unfolding both, and its transposes transpose. Each
+x86_64 with AVX-512, from the proofs of rind's own eight-way Keccak-f, which
+`Shake8x` and ML-KEM's samplers run: three assembly blocks of
+`low::x86_64::sha3_keccak_lanes`, proven over RindIsa's x86_64 model
+(`RindIsa/X86_64/KeccakLanes.lean`). `interleave` and `deinterleave` transpose
+the states into rows, word `j` of row `k` being lane `k` of state `j`, and
+back (`Rind/X86_64/KeccakWordsProof.lean`, which evaluates each block as moves
+of 64-bit words), and `permute8` runs 24 rounds on the rows
+(`Rind/X86_64/KeccakLanesProof.lean`, whose round is checked over symbolic
+lanes by `decide +kernel`). `Rind/X86_64/KeccakRows.lean` states them on
+Rust's arrays. Each
 theorem assumes `RunsSha3`: rind's entry guard and CPU checks pass.
 
 The portable backend's Keccak-f, which its SHA-3, ML-KEM, and ML-DSA run, in

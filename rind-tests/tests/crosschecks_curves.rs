@@ -1,4 +1,4 @@
-//! Differential tests of ECDSA, ECDH, Ed25519, X25519, X448, and PKCS#8 key
+//! Differential tests of ECDSA, ECDH, Ed25519, X25519, and PKCS#8 key
 //! encodings against aws-lc and independent oracles, which Miri cannot run.
 #![cfg(not(any(miri, target_family = "wasm")))]
 
@@ -754,92 +754,6 @@ mod ed25519 {
     }
 }
 
-/// Ed448 differential tests against the independent textbook `num-bigint` + `sha3`
-/// reference in `tests/oracle/reference.rs`, plus RFC 8410 PKCS#8 / SPKI checks.
-mod ed448 {
-    use proptest::collection::vec;
-    use proptest::prelude::*;
-    use rind::ed448 as ours;
-
-    proptest! {
-        // Textbook BigUint double-and-add over 448 bits takes a few milliseconds per op.
-        #![proptest_config(ProptestConfig::with_cases(16))]
-
-        #[test]
-        fn oracle(seed in any::<[u8; 57]>(), message in vec(any::<u8>(), 0..300)) {
-            let ref448 = crate::reference::edwards448();
-
-            let pair = ours::KeyPair::from_seed(&seed).unwrap();
-            let public = pair.public_key();
-            let wanted_pk = ref448.public_key(&seed);
-            prop_assert_eq!(public.as_ref(), &wanted_pk[..]);
-
-            // RFC 8410 SPKI and PKCS#8 v1/v2 encodings (OID 1.3.101.113).
-            let spki = public.to_spki();
-            prop_assert_eq!(
-                crate::rustcrypto_spki(spki.as_ref()),
-                ("1.3.101.113".into(), wanted_pk.to_vec())
-            );
-            let from_spki = ours::PublicKey::from_spki(spki.as_ref()).unwrap();
-            prop_assert_eq!(from_spki.as_ref(), &wanted_pk[..]);
-
-            let wrapped_seed = [&[0x04, 0x39][..], &seed].concat();
-            let pkcs8_v2 = pair.to_pkcs8();
-            prop_assert_eq!(
-                crate::rustcrypto_pkcs8(pkcs8_v2.as_ref()),
-                ("1.3.101.113".into(), wrapped_seed.clone())
-            );
-            let pkcs8_v1 = pair.to_pkcs8v1();
-            prop_assert_eq!(
-                crate::rustcrypto_pkcs8(pkcs8_v1.as_ref()),
-                ("1.3.101.113".into(), wrapped_seed)
-            );
-            let loaded_v1 = ours::KeyPair::from_pkcs8(pkcs8_v1.as_ref()).unwrap();
-            prop_assert_eq!(loaded_v1.public_key().as_ref(), &wanted_pk[..]);
-            let loaded_v2 = ours::KeyPair::from_pkcs8(pkcs8_v2.as_ref()).unwrap();
-            prop_assert_eq!(loaded_v2.public_key().as_ref(), &wanted_pk[..]);
-
-            // Deterministic signing matches the reference bit-for-bit, and both verify.
-            let sig = pair.sign(&message);
-            let ref_sig = ref448.sign(&seed, &message);
-            prop_assert_eq!(sig.as_ref(), &ref_sig[..]);
-
-            prop_assert!(ref448.verify(&wanted_pk, &message, &ref_sig));
-            prop_assert!(public.verify(&message, sig.as_ref()).is_ok());
-
-            let other_msg = [&message[..], b"!"].concat();
-            prop_assert!(!ref448.verify(&wanted_pk, &other_msg, &ref_sig));
-            prop_assert!(public.verify(&other_msg, sig.as_ref()).is_err());
-
-            // Flipping a bit in S makes both refuse.
-            let mut bad_sig = ref_sig;
-            bad_sig[57] ^= 1;
-            prop_assert!(!ref448.verify(&wanted_pk, &message, &bad_sig));
-            prop_assert!(public.verify(&message, &bad_sig).is_err());
-        }
-    }
-
-    #[test]
-    fn small_order_public_keys() {
-        let mut identity = [0u8; 57];
-        identity[0] = 1;
-        let mut neg_identity = [0xffu8; 57];
-        neg_identity[0] = 0xfe;
-        neg_identity[28] = 0xfe;
-        neg_identity[56] = 0x00;
-        let order4_neg = [0u8; 57];
-        let mut order4_pos = [0u8; 57];
-        order4_pos[56] = 0x80;
-
-        for public in [identity, neg_identity, order4_neg, order4_pos] {
-            assert_eq!(
-                ours::PublicKey::new(&public).unwrap_err().to_string(),
-                "a key was rejected: a small-order point"
-            );
-        }
-    }
-}
-
 /// PKCS#8's optional attributes: both sides skip them, uninterpreted, and
 /// refuse the same malformed ones, on every key type.
 mod pkcs8_attributes {
@@ -1163,30 +1077,6 @@ mod ecdh_scalars {
             prop_assert_eq!(&oracle.public_key(&private)[..], public.as_ref());
             let secret = ours.agree(&oracle.public_key(&peer_scalar)).unwrap();
             prop_assert_eq!(Some(secret.as_ref().to_vec()), oracle.agree(&peer_scalar, public.as_ref()));
-        }
-
-        #[test]
-        fn x448(private in any::<[u8; 56]>(), peer in any::<[u8; 56]>()) {
-            let key = ours::PrivateKey::from_scalar(&ours::X448, &private).unwrap();
-            let scalar = key.to_scalar();
-            prop_assert_eq!(scalar.as_ref(), &private[..]);
-            let mut base = [0; 56];
-            base[0] = 5;
-            let public = crate::reference::x448(&private, &base);
-            prop_assert_eq!(key.public_key().as_ref(), &public[..]);
-            let expected = crate::reference::x448(&private, &peer);
-            let shared = key.agree(&peer);
-            if expected == [0; 56] {
-                prop_assert!(shared.is_err());
-            } else {
-                let shared = shared.unwrap();
-                prop_assert_eq!(shared.as_ref(), &expected[..]);
-            }
-
-            let spki = key.public_key().to_spki();
-            prop_assert_eq!(crate::rustcrypto_spki(spki.as_ref()), ("1.3.101.111".into(), public.to_vec()));
-            let wrapped = [&[4, 56][..], &private].concat();
-            prop_assert_eq!(crate::rustcrypto_pkcs8(key.to_pkcs8().as_ref()), ("1.3.101.111".into(), wrapped));
         }
 
         #[test]

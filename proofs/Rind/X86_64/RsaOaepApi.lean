@@ -447,4 +447,60 @@ theorem rsa_oaep_decrypt_spec (h : Runs) {L : Nat} (hs : HashSpec inst H B L max
         rw [hd]
         exact ⟨rfl, ho⟩
 
+/-- Decryption with a valid key: RSAES-OAEP-DECRYPT, section 7.1.2, with
+RSADP as `c^d mod n`, the first form RFC 8017 gives the private key. The
+fault check never fails. -/
+def OaepDecryptedValid (N D : Nat) (H : List Byte → List Byte) (L : Nat)
+    (label ciphertext : List Byte) (r : core.result.Result (List Byte) error.Error) : Prop :=
+  r = match (if ciphertext.length = octetLen N ∧ os2ip ciphertext < N then
+      (i2osp (os2ip ciphertext ^ D % N) (octetLen N)).bind (emeOaepDecode H L label) else none) with
+    | some message => .Ok message
+    | none => .Err .DecryptFailed
+
+/-- For prime factors the CRT relations turn RSADP by the CRT into `c^d mod n`
+and rule the fault out. -/
+theorem OaepDecrypted.valid {N E D P Q DP DQ QI L : Nat} {H : List Byte → List Byte}
+    {label ciphertext : List Byte} {r : core.result.Result (List Byte) error.Error}
+    (hrel : CrtRelations N P Q D DP DQ QI E) (hP : P.Prime) (hQ : Q.Prime)
+    (h : OaepDecrypted N E P Q DP DQ QI H L label ciphertext r) :
+    OaepDecryptedValid N D H L label ciphertext r := by
+  unfold OaepDecrypted at h
+  dsimp only at h
+  rw [if_neg fun hf => hf.2.2 (hrel.rsasp1Crt_pow hP hQ hf.2.1)] at h
+  rw [OaepDecryptedValid, h, rsaesOaepDecrypt, hrel.rsasp1Crt_eq hP hQ]
+  split <;> rename_i heq <;> rw [heq]
+
+/-- `DecryptingKey::decrypt` with a key whose factors are prime, from the CRT
+relations its loader checked: RFC 8017 section 7.1.2 with `d`. -/
+theorem rsa_oaep_decrypt_valid_spec (h : Runs) {L : Nat} (hs : HashSpec inst H B L max Abs CAbs)
+    (hnew : inst.new ⦃ c => CAbs [] c ⦄) (hz : inst.zeroed_output ⦃ d => outLen d.algorithm = L ⦄)
+    (hL : 0 < L) (hmax : 2048 ≤ max) (held : low.entry.Entry.assert_held = ok ())
+-- BEGIN x86_64
+    (adx : Option low.x86_64.cpu.HaveBmi2Adx) (hadx : low.x86_64.cpu.HaveBmi2Adx.check = ok adx)
+    (hi : IfmaCheckReturns)
+-- END x86_64
+    (dk : high.oaep.DecryptingKey) (ha : dk.public.algorithm = high.oaep.algorithmFor inst)
+    (N E D P Q DP DQ QI : Nat) (hk : RsaKeyPairOf ⟨dk.key, ⟨dk.public.key⟩⟩ N E D P Q DP DQ QI)
+    (hPp : P.Prime) (hQp : Q.Prime)
+-- BEGIN x86_64
+    (hp : MontProducts ((N.size + 63) / 64))
+    (hcrt : dk.key.ifma.w = 0#usize → CrtProducts adx (keyWords P Q))
+-- END x86_64
+-- aarch64:     (hcrt : dk.key.p.used.val = 16 ∨ dk.key.p.used.val = 32)
+    (ciphertext label : Slice U8) (hl : label.length ≤ max) :
+    dk.decrypt ciphertext label ⦃ r =>
+      match r with
+      | .Ok m => rsa.high.oaep.Plaintext.Insts.CoreConvertAsRefSliceU8.as_ref m ⦃ s =>
+          OaepDecryptedValid N D H L (bv label.val) (bv ciphertext.val) (.Ok (bv s.val)) ⦄
+      | .Err e => OaepDecryptedValid N D H L (bv label.val) (bv ciphertext.val) (.Err e) ⦄ := by
+-- BEGIN x86_64
+  apply WP.spec_mono (rsa_oaep_decrypt_spec h hs hnew hz hL hmax held adx hadx hi dk ha N E D P Q DP
+    DQ QI hk hp hcrt ciphertext label hl)
+-- END x86_64
+-- aarch64:   apply WP.spec_mono (rsa_oaep_decrypt_spec h hs hnew hz hL hmax held dk ha N E D P Q DP
+-- aarch64:     DQ QI hk hcrt ciphertext label hl)
+  rintro (m | e) hr
+  · exact WP.spec_mono hr fun s hs => hs.valid hk.crt hPp hQp
+  · exact hr.valid hk.crt hPp hQp
+
 end rind.x86_64

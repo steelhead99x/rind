@@ -15,7 +15,7 @@ open VG.AArch64
 abbrev Execution := Fields → Machine → Option Machine
 
 def Fields.branch : Fields → Bool
-  | .b .. | .bl .. | .blr .. | .ret .. | .bcond .. | .cbz .. | .cbnz .. => true
+  | .b .. | .bl .. | .blr .. | .ret .. | .bcond .. | .cbz .. | .cbnz .. | .tbz .. | .tbnz .. => true
   | _ => false
 
 def step (execute : Execution) (w : BitVec 32) (a : Machine) : Option Machine := do

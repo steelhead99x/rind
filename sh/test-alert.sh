@@ -171,3 +171,62 @@ if [[ "$(cat "$tmp/calls.log")" != "$discord_url" ]]; then
     echo "FAIL (unset-token): expected only Discord call, got: $(cat "$tmp/calls.log")" >&2
     exit 1
 fi
+
+# A nightly or weekly run posts one alert per failed suite, each naming it and
+# linking its first failed job. The stub lists FAKE_JOBS, and job 9 is the one
+# that hit its time limit.
+cat >"$tmp/bin/gh" <<'EOF_GH'
+#!/usr/bin/env bash
+set -euo pipefail
+filter=${*: -1}
+case "$*" in
+    *"/actions/runs/7/attempts/2/jobs?"*)
+        [[ -n "${FAKE_JOBS:-}" ]] || exit 1
+        body=$(jq -n --argjson jobs "$FAKE_JOBS" '{jobs: [$jobs[] | {id: .[0], name: .[1], conclusion: .[2],
+            html_url: "job-\(.[0])", completed_at: "2026-01-01T00:00:0\(.[0])Z"}]}') ;;
+    *"/check-runs/9/"*) body='[{"message": "The job has exceeded the maximum execution time of 1h0m0s"}]' ;;
+    *"/check-runs/"*) body='[]' ;;
+    *) echo "fake-gh: unexpected $*" >&2; exit 96 ;;
+esac
+jq -r "$filter" <<<"$body"
+EOF_GH
+cat >"$tmp/bin/curl" <<'EOF_CURL'
+#!/usr/bin/env bash
+set -euo pipefail
+while [[ $# -gt 1 ]]; do
+    [[ "$1" != -d ]] || payload=$2
+    shift
+done
+title=$(jq -r '.embeds[0].title' <<<"$payload")
+[[ "$title" != *"$FAKE_REJECT"* ]] || exit 22
+jq -r '.embeds[0] | "\(.title) \(.url)"' <<<"$payload" >>"$FAKE_CURL_LOG"
+EOF_CURL
+chmod +x "$tmp/bin/gh"
+
+suites_case() {
+    local name=$1 run_conclusion=$2 jobs=$3 expected=$4 reject=${5:-} status=0
+    : >"$tmp/calls.log"
+    PATH="$tmp/bin:$PATH" FAKE_CURL_LOG="$tmp/calls.log" FAKE_JOBS="$jobs" FAKE_REJECT="${reject:-none}" ALERT_TOKEN="" \
+        DISCORD_WEBHOOK="$discord_url" GH_TOKEN=x RUN_REPO=r RUN_NAME=nightly RUN_CONCLUSION="$run_conclusion" \
+        RUN_URL=run RUN_EVENT=schedule RUN_ID=7 RUN_ATTEMPT=2 \
+        bash "$root/sh/alert.sh" discord >"$tmp/output.log" 2>&1 || status=$?
+    # Only a rejected delivery fails.
+    if [[ "$(cat "$tmp/calls.log")" != "$expected" ]] || (((status > 0) != (${#reject} > 0))); then
+        echo "FAIL ($name): exit $status, expected:"$'\n'"$expected"$'\n'"got:" >&2
+        cat "$tmp/calls.log" "$tmp/output.log" >&2
+        exit 1
+    fi
+}
+
+suites_case "one alert per failed suite" failure '[[1, "build / linux", "success"], [3, "build / mac", "failure"],
+    [2, "build / wasm", "failure"], [4, "build / arm", "cancelled"], [5, "coverage / native", "timed_out"],
+    [6, "verdicts", "success"]]' $'r nightly / build failure job-2\nr nightly / coverage timed_out job-5'
+suites_case "a suite at its time limit" failure '[[8, "kani / kani", "cancelled"], [9, "prove / lean", "cancelled"]]' \
+    'r nightly / prove cancelled at its time limit job-9'
+suites_case "a batch that cancelled itself" cancelled '[[1, "promote / cancel", "cancelled"]]' ''
+suites_case "a run cancelled before any job" cancelled '[]' ''
+suites_case "a run that started no job" startup_failure '[]' 'r nightly startup_failure run'
+suites_case "no job list" failure '' 'r nightly (could not list its suites) failure run'
+# The next suite's alert still goes out.
+suites_case "a rejected alert" failure '[[1, "build / linux", "failure"], [2, "lints / clippy", "failure"]]' \
+    'r nightly / lints failure job-2' build

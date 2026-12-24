@@ -25,6 +25,17 @@ def JointInputs (aad message : Slice U8) : Prop :=
     disjoint aadBase aad.length stateBase blockStateBytes ∧
     disjoint messageBase message.length stateBase blockStateBytes
 
+/-- `JointInputs` limits only the two lengths: live ranges cannot overlap, so
+they fit the address space together, and any that fit can be laid end to end. -/
+theorem jointInputs_iff {aad message : Slice U8} :
+    JointInputs aad message ↔ aad.length + message.length + blockStateBytes ≤ 2 ^ 32 := by
+  simp only [JointInputs, disjoint, blockStateBytes]
+  constructor
+  · rintro ⟨a, m, s, ha, hm, hs, ham, has, hms⟩
+    omega
+  · intro fit
+    exact ⟨0, aad.length, aad.length + message.length, by omega, by omega, by omega, by omega, by omega, by omega⟩
+
 /-- The complete RFC 8439 MAC input fits HACL*'s cumulative length limit. -/
 def MacFits (aad ciphertext : Slice U8) : Prop :=
   (rind.spec.chacha20poly1305.macData (bytes aad.val) (bytes ciphertext.val)).length ≤ U32.max
@@ -33,10 +44,7 @@ def MacFits (aad ciphertext : Slice U8) : Prop :=
 cumulative length limit, including the two paddings and the length fields. -/
 theorem macData_fits (aad ciphertext : Slice U8) (live : JointInputs aad ciphertext) :
     MacFits aad ciphertext := by
-  obtain ⟨a, m, s, ha, hm, hs, ham, has, hms⟩ := live
-  unfold disjoint at ham has hms
-  simp only [blockStateBytes] at hs has hms
-  have fit : aad.length + ciphertext.length + 25 * 8 ≤ 2 ^ 32 := by omega
+  have fit : aad.length + ciphertext.length + 25 * 8 ≤ 2 ^ 32 := jointInputs_iff.1 live
   simp only [MacFits, rind.spec.chacha20poly1305.macData, rind.exec.bytesLE_eq, rind.spec.chacha20poly1305.pad16,
     List.length_append, List.length_replicate, BitVec.toLEBytes_length, List.length_map,
     Slice.length, U32.max_eq] at fit ⊢
@@ -63,8 +71,7 @@ theorem check_counter_spec (aad message : Slice U8) (hfit : MacFits aad message)
 
 /-- A prefix of a live message is live alongside the same AAD and state. -/
 theorem JointInputs.prefix {aad message : Slice U8} (live : JointInputs aad message) (part : Slice U8)
-    (hl : part.length ≤ message.length) : JointInputs aad part := by
-  obtain ⟨a, m, s, ha, hm, hs, ham, has, hms⟩ := live
-  refine ⟨a, m, s, ha, by omega, hs, ?_, has, ?_⟩ <;> unfold disjoint at * <;> omega
+    (hl : part.length ≤ message.length) : JointInputs aad part :=
+  jointInputs_iff.2 (by have := jointInputs_iff.1 live; omega)
 
 end rind.armv7.chacha20poly1305

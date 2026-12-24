@@ -1,12 +1,55 @@
 module
 public import Rind.X86_64.Abi
 public import Rind.X86_64.CopyRow
+public import Rind.X86_64.SysVProof
+import Rind.X86_64.Mxcsr
 @[expose] public section
 
 open Aeneas Aeneas.Std Result VG Rind.X86_64.CopyRow
 
 namespace rind.x86_64
+open abi sysv
+
+/-- RDI and RSI point at the borrowed slices. The private frame lies
+immediately below the incoming stack pointer. -/
+def copyRow.args (z : Slice U64) (height : U64) (s : S) : Public :=
+  ⟨s.vg.gpr .rdi, s.vg.gpr .rsi, s.vg.gpr .rsp - 16, z.length, height.val⟩
+
+def copyRow.words (m : Mem) (addr : Addr) (xs : List U64) : Prop :=
+  ∀ i (hi : i < xs.length), m.readW (addr + bv (8*i)) 64 = xs[i].bv
+
 open copyRow
+
+/-- The generic rule gives the entry state that the assembly proof assumes. -/
+theorem copyRow.bridge {z table : Slice U64} {height index : U64} {token hz ht} {s : S}
+    (size : table.length = height.val * z.length) (h : (copyRowCall z table height index token hz ht).entry s) :
+    Rind.X86_64.CopyRow.Entry (args z height s) s ∧ s.vg.gpr .r8 = index.bv ∧
+      words s.vg.mem (s.vg.gpr .rsi) table.val := by
+  obtain ⟨⟨regs, apart, shared⟩, stack, rd, wr⟩ := h
+  simp only [List.forall_mem_cons, Arg.At] at regs
+  obtain ⟨-, ⟨src, -⟩, rdx, rcx, r8, -⟩ := regs
+  have total : height.val * (8 * z.length) = 8 * table.length := by rw [size]; ring
+  have from' : (args z height s).src = ⟨s.vg.gpr .rsi, 8 * table.val.length⟩ := congrArg (Region.mk _) total
+  simp only [Operands.owned, refs, refMuts, List.filterMap_cons, List.filterMap_nil, slice_length, size_u64,
+    List.pairwise_cons, List.forall_mem_cons, List.mem_singleton, forall_eq] at rd wr apart shared
+  have sp : s.vg.gpr .rsp = s.vg.gpr .rsp - 16 + 16#64 := (BitVec.sub_add_cancel ..).symm
+  change _ + 16 ≤ _ at stack
+  have low : (s.vg.gpr .rsp - 16).toNat + 16 = (s.vg.gpr .rsp).toNat := by bv_omega
+  exact ⟨{
+    width := by change 8 * z.length < _; omega
+    height := height.bv.isLt
+    bytes := by change height.val * (8 * z.length) < _; omega
+    space := by change (s.vg.gpr .rsp - 16).toNat + 16 < _; omega
+    disj := apart.1
+    sep := by rw [from']; exact List.forall_mem_cons.mpr ⟨shared.1, List.forall_mem_singleton.mpr shared.2⟩
+    lo := by change _ ≤ (s.vg.gpr .rsp - 16).toNat; omega
+    sp := sp
+    z := rfl
+    table := rfl
+    h := by rw [rdx]; change height.bv = BitVec.ofNat 64 height.bv.toNat; simp
+    w := rcx
+    rd := by rw [rd, from']
+    wr := by rw [wr]; exact congrArg (fun a : Addr => [⟨a, 0⟩, (args z height s).dest]) sp }, r8, read_words src⟩
 
 /-- Reassemble an output limb from the eight copied bytes. -/
 theorem copyRow.read {p : Public} {s u : S} (h : Rind.X86_64.CopyRow.Result p s u)
@@ -28,16 +71,28 @@ theorem copyRow.read {p : Public} {s u : S} (h : Rind.X86_64.CopyRow.Result p s 
 /-- The zero-based gather includes empty tables and invalid selectors. -/
 theorem copy_row_spec (z table : Slice U64) (height index : U64) (token : low.x86_64.cpu.HaveAvx2)
     (avx : low.x86_64.cpu.HaveAvx2.check = ok (some token))
-    (size : table.length = height.val * z.length) (out : 8*z.length < 2^64)
-    (input : 8*table.length < 2^64) :
+    (size : table.length = height.val * z.length) (out : 8*z.length < 2^63)
+    (input : 8*table.length < 2^63) :
     low.x86_64.bignum_copy_row_from_table_avx2.copy_row z table height index token ⦃ r =>
       r.length = z.length ∧ r.val = if index.val < height.val then
         (table.val.drop (index.val*z.length)).take z.length else List.replicate z.length 0#u64 ⦄ := by
-  refine sysv_x86_64_call.copyrow (.copyRow z table height index token avx size out input) _ ?_
-  rintro s ⟨entry, sel, src⟩
+  refine sysv_x86_64_call.copyrow (.copyRow z table height index token out input avx size) _ fun s h => ?_
+  obtain ⟨entry, sel, src⟩ := bridge size h
   obtain ⟨tr, u, e, post⟩ := correct entry
-  refine ⟨tr, u, e, ⟨post.keep,post.sp,post.frame⟩, ?_⟩
-  rintro r ⟨len, dst⟩
+  refine ⟨tr, u, e, ⟨fun r hr => ?_, nofun, nofun, nofun, mxcsr.kept (by decide +kernel) (by decide +kernel) e, ?_⟩, ?_⟩
+  · have keep := post.keep
+    simp only [saved, Prod.mk.injEq] at keep
+    change r ∉ volatile at hr
+    cases r <;> first | exact absurd (by decide) hr | exact post.sp | tauto
+  · simp only [Operands.owned, refMuts, List.filterMap_cons, List.filterMap_nil, slice_length, size_u64]
+    exact post.frame
+  intro r hr
+  change bytes r = memoryBytes _ _ _ ++ [] at hr
+  rw [List.append_nil] at hr
+  have dst := read_words hr.symm
+  have len := congrArg List.length hr
+  simp only [slice_length, size_u64, memoryBytes, List.length_map, List.length_range] at len
+  replace len : r.length = z.length := by change r.val.length = z.val.length; omega
   refine ⟨len, ?_⟩
   have ie : idx s = index.val := by rw [idx, sel]; rfl
   change table.val.length = height.val * z.length at size

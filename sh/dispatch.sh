@@ -111,10 +111,14 @@ module patch tools='cargo' fix
 module deny tools='cargo-deny' check
 module vet tools='cargo-vet' check
 module ledger \
-    tools='python3 git flock' check fix
+    tools='python3 git' check fix
+module ledger-test \
+    tools='python3 git' check
+module prove-test \
+    tools='python3 git flock' check
 module versions tools='cargo jq' check
 module license \
-    tools='cmp find grep python3' check fix
+    tools='cargo cmp find grep jq python3' check fix
 module testing tools='python3' check
 module audit \
     tools='python3 git' check fix
@@ -124,6 +128,8 @@ module drops tools='python3' check
 module compat tools='python3' check fix
 module bench \
     tools='python3 git yq' check
+module bench-test \
+    tools='python3 git' check
 module quest tools='quest' check
 module gh \
     tools='actionlint yq jq' check
@@ -190,10 +196,6 @@ for module in "${modules[@]}"; do
         echo "$action: skipping $module; missing ${absent[*]}" >&2
     fi
 done
-
-# The portable backend, forced on a target; an explicit target keeps its
-# builds apart from the host's, and its build scripts unflagged.
-portable=$(grep -v '^#' "$(dirname "${BASH_SOURCE[0]}")/portable-rustflags")
 
 # A trapped shell defers its trap while a foreground command runs, and a TERM
 # that lands just before the fork never reaches the command, so a cancel would
@@ -527,6 +529,10 @@ step() {
                 run cargo clippy -p rind --lib --locked --target aarch64-unknown-linux-gnu -- --deny warnings
                 run cargo clippy -p rind --lib --locked --target armv7-unknown-linux-gnueabihf -- --deny warnings
             fi
+            # The portable backend, forced on a target; an explicit target keeps
+            # its builds apart from the host's, and its build scripts unflagged.
+            local portable
+            portable=$(<sh/portable.rustflags)
             CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="$portable" \
                 run cargo clippy -p rind --lib --locked --target x86_64-unknown-linux-gnu -- --deny warnings
             # And on a 32-bit target, whose Poly1305 and GHASH differ.
@@ -552,7 +558,10 @@ step() {
             # which crashes LLVM there, unless the caller picks `serial`.
             # See UPSTREAM.md, "curve25519-dalek cannot compile without SSE".
             local rustflags
-            for target in aarch64-unknown-none armv7a-none-eabi x86_64-unknown-none; do
+            # The last two have no compare-and-swap, on 32-bit Arm and RISC-V
+            # (docs/platforms.md).
+            for target in aarch64-unknown-none armv7a-none-eabi x86_64-unknown-none \
+                thumbv6m-none-eabi riscv32imc-unknown-none-elf; do
                 rustflags='--cfg getrandom_backend="custom"'
                 [[ $target != x86_64* ]] || rustflags+=' --cfg curve25519_dalek_backend="serial"'
                 RUSTFLAGS="$rustflags" \
@@ -560,6 +569,18 @@ step() {
                 RUSTFLAGS="$rustflags --deny warnings" \
                     run cargo build -p rind --lib --locked --target "$target"
             done
+            # Exercise the refusal without installing a second RISC-V target.
+            # An unrelated build failure must not count as the expected error.
+            if RUSTFLAGS='--cfg getrandom_backend="custom" -Ctarget-feature=-m' \
+                run cargo check -p rind --lib --locked --target riscv32imc-unknown-none-elf \
+                --color never 2>"$logs/no-m.log"; then
+                echo "error: rind built for 32-bit RISC-V without M" >&2
+                return 1
+            fi
+            if ! grep -qF 'error: rind needs a hardware multiply on 32-bit RISC-V' "$logs/no-m.log"; then
+                cat "$logs/no-m.log" >&2
+                return 1
+            fi
             ;;
         task:wasm-fixture | check:wasm)
             # Each published adapter.
@@ -707,42 +728,31 @@ step() {
             run python3 admin/lean-modules
             run python3 admin/vg-bridges --imports
             run python3 admin/ledger check
-            # It compares two scans of every Lean file, which takes seconds and
-            # which only a change to the scan can fail.
-            if [[ -n "$all" ]] || grep -qE '^admin/(ledger(-test)?|lean_source\.py)$' "$changed"; then
-                run python3 admin/ledger-test
-            else
-                run python3 admin/ledger-test RenderTests TcbTests
-            fi
-            run bash admin/check-quote-test
             if [[ -n "$all" ]] || grep -qE '^(rind/src/|proofs/.*\.lean$|admin/check-hand-model-quotes$|admin/check-quote\.sh$|admin/proof-quotes$)' "$changed"; then
                 run bash admin/check-hand-model-quotes
             fi
-            run bash admin/translation-cache-test
+            # Also holds the committed bindings to the Rust calls they describe.
             run python3 admin/prove-bytes-test
-            run python3 admin/vg-bytes --self-test
             # Its routine walk asserts each kernel's source lines, which
             # otherwise only proof-quotes-test and prove.yml reach.
             run python3 admin/prove-bytes list >/dev/null
-            # Each script's self-test on a change to what it reads: the first
-            # five build their fixtures from scratch, dalek-test stubs what
-            # admin/prove dalek calls, proof-quotes-test copies
-            # an x86_64 wrapper and the Lean module quoting it, and
-            # prove-fork-dependents-test reads the s2n-bignum fork.
-            if [[ -n "$all" ]] || grep -q '^admin/' "$changed"; then
-                run python3 admin/lean-modules-test
-                run python3 admin/vg-bridges-test
-                run python3 admin/lean-translations-test
-                run python3 admin/memory-budget-test
-                run python3 admin/external-kernels-test
-                run python3 admin/dalek-test
-            fi
-            if [[ -n "$all" ]] || grep -qE '^(admin/|proofs/|rind/src/low/x86_64/)' "$changed"; then
-                run python3 admin/proof-quotes-test
-            fi
-            if [[ -n "$all" ]] || grep -qE '^(admin/|thirdparty/s2n-bignum/)' "$changed"; then
-                run python3 admin/prove-fork-dependents-test
-            fi
+            ;;
+        check:ledger-test)
+            run python3 admin/ledger-test
+            run python3 admin/proof-quotes-test
+            run python3 admin/lean-translations-test
+            ;;
+        check:prove-test)
+            run bash admin/check-quote-test
+            run python3 admin/lean-kem-params-test
+            run bash admin/translation-cache-test
+            run python3 admin/vg-bytes --self-test
+            run python3 admin/lean-modules-test
+            run python3 admin/vg-bridges-test
+            run python3 admin/memory-budget-test
+            run python3 admin/external-kernels-test
+            run python3 admin/dalek-test
+            run python3 admin/prove-fork-dependents-test
             ;;
         fix:ledger) run python3 admin/ledger fix ;;
         check:ct-sde) run python3 admin/ct-sde-test ;;
@@ -756,10 +766,13 @@ step() {
             ;;
         fix:compat) run python3 admin/x86-cpu markdown-table >docs/compatibility.md ;;
         check:bench)
-            run python3 admin/bench-report-test
-            run python3 admin/apple-bytes-test
             run python3 admin/proof-docs-test
             run python3 admin/bench-report render --check
+            ;;
+        check:bench-test)
+            run python3 admin/bench-report-test
+            run python3 admin/hol-replays-test
+            run python3 admin/apple-bytes-test
             ;;
         # Each fixture is its own workspace and resolves its own lockfile.
         # The rustls one picks its provider by feature, with none by default.
@@ -790,6 +803,8 @@ step() {
             run bash sh/test-subshell.sh
             run bash sh/test-mbx-toolchain.sh
             run bash sh/test-alert.sh
+            run python3 sh/test_nightly.py
+            run python3 sh/test_prove_nightly.py
             ;;
         check:nix)
             files '*.nix'

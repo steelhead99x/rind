@@ -6,7 +6,6 @@ public import VerifiedGarbage.Proof.Framework.X86_64.CallInlineSig
 public import VerifiedGarbage.Impl.Ed25519.X86_64.ScalarBasePrecomputed
 public import VerifiedGarbage.Proof.X25519.X86_64.Divstep.FRow
 public import VerifiedGarbage.Proof.Ed25519.X86_64.ScalarBaseMain
-import VerifiedGarbage.Proof.Ed25519.X86_64.CombLit
 import VerifiedGarbage.Proof.Ed25519.X86_64.Point64.Lit
 import VerifiedGarbage.Proof.Ed25519.X86_64.PointMulCTLit
 import VerifiedGarbage.Proof.Ed25519.X86_64.RecoverCTBlocks
@@ -23,7 +22,6 @@ import VerifiedGarbage.Proof.Framework.X86_64.Syms
 import VerifiedGarbage.Proof.Ed25519.X86_64.VerifyCTLit
 meta import VerifiedGarbage.Impl.Ed25519.X86_64.ScalarBasePrecomputed
 meta import VerifiedGarbage.Proof.Ed25519.X86_64.CombLoop
-meta import VerifiedGarbage.Proof.Ed25519.X86_64.CombLit
 meta import VerifiedGarbage.Proof.Ed25519.X86_64.RecoverCTBlocks
 meta import VerifiedGarbage.Proof.Framework.X86_64.TaintSym
 meta import VerifiedGarbage.Proof.Ed25519.Group.Extended
@@ -358,28 +356,8 @@ theorem scalarBaseEngineOf_ct {comb comb' : Prog isa} (hcomb : CombOk comb') (hc
     ⟨⟨hx.1.1.scratch hab.1.1, hx.1.2.2.1, hx.1.2.2.2.1, hx.1.2.2.2.2, hx.2, hab.1.2.2.2.2.2⟩,
      ⟨hy.1.1.scratch hab.2.1, hy.1.2.2.1, hy.1.2.2.2.1, hy.1.2.2.2.2, hy.2, hab.2.2.2.2.2.2⟩⟩ ex ey
 
-/-- The comb of `combMultiply`, its doublings' calls inlined. -/
-theorem combOk : CombOk (combMultiply fld combSelect (Point64.bodies fld)) :=
-  ⟨fun hs hS hd hb ht hfar => combMultiply_ok hs hS hd hb ht hfar,
-    fun _ hp => taintSymFld (Taint.ofRegs [.rdi]) hp (by fld_taint_decide)⟩
-
 omit [EdArith fld] in
 theorem combMultiply_inline : (combMultiply fld).inline = combMultiply fld combSelect (Point64.bodies fld) := rfl
-
-theorem scalarBasePrecomputedEngine_ok [X25519.X86_64.DivstepInv] :
-    BaseEngineCorrect (scalarBasePrecomputedEngine fld).inline :=
-  fun hs hp hr hd ht hfar => scalarBaseEngineOf_ok combOk combMultiply_inline hs hp hr hd ht hfar
-
-theorem scalarBasePrecomputedEngine_ct (base k T : Addr) :
-    RelCT isa (fun x y => BaseEnginePre base k T x ∧ BaseEnginePre base k T y)
-      (scalarBasePrecomputedEngine fld).inline (fun _ _ => True) :=
-  scalarBaseEngineOf_ct combOk combMultiply_inline base k T
-
-/-- Constant time of the code with `vg_gf25519_r64_invert`'s inlined. -/
-theorem scalarBase_precomputed_ct [X25519.X86_64.DivstepInv] : ConstantTime isa scalarBaseLocal.pre scalarBaseLocal.pub
-    (scalarBase_precomputed fld).inline := by
-  rw [scalarBase_precomputed, scalarBaseWith_inline]
-  exact scalarBase_ct_of_engine _ scalarBasePrecomputedEngine_ok scalarBasePrecomputedEngine_ct
 
 end VG.Proof.Ed25519.X86_64
 
@@ -399,13 +377,6 @@ open VG VG.X86_64 VG.Impl.Ed25519.X86_64
 
 variable {fld : Arith} [EdArith fld]
 
-theorem scalarBase_precomputed_okI [X25519.X86_64.DivstepInv] (s : State) (hs : scalarBaseLocal.pre s) :
-    ∃ t s', Exec isa (scalarBase_precomputed fld).inline s t s' ∧
-      abiPreserved s s' ∧ scalarBaseLocal.post s s' := by
-  obtain ⟨t, s', he, h⟩ := scalarBase_correct_of_engine _ (scalarBasePrecomputedEngine_ok (fld := fld)) hs
-  rw [← scalarBaseWith_inline] at he
-  exact ⟨t, s', he, abiPreserved_of_exec (by rw [Code.allInstrs_inline]; fld_lit_decide) he h.1, h.2⟩
-
 omit [EdArith fld] in
 /-- The output is apart from the call's return address. -/
 theorem scalarBase_patch (s b : State) (hv : Mem) (u : Nat → BitVec 64) (hs : scalarBaseLocal.pre s)
@@ -414,19 +385,6 @@ theorem scalarBase_patch (s b : State) (hv : Mem) (u : Nat → BitVec 64) (hs : 
   obtain ⟨-, hw, -⟩ := hs
   have hb := Clear.wr_bytes hcl (p := s.gpr .rdi) (n := 32) (by rw [hw]; simp) (by decide)
   exact (bytes_patch hb).trans hp
-
-/-- The code's correctness, for callers. -/
-theorem scalarBase_precomputed_ok [X25519.X86_64.DivstepInv] :
-    ∀ s, scalarBaseLocal.clear.pre s → ∃ t s', Exec isa (scalarBase_precomputed fld) s t s' ∧
-      abiPreserved s s' ∧ scalarBaseLocal.post s s' :=
-  ok_of_inline (by fld_lit_decide) scalarBase_precomputed_okI scalarBase_patch
-
-/-- The code's constant time, for callers. -/
-theorem scalarBase_precomputed_ctC [X25519.X86_64.DivstepInv] :
-    ConstantTime isa scalarBaseLocal.clear.pre scalarBaseLocal.pub (scalarBase_precomputed fld) :=
-  ct_of_inline (by fld_lit_decide)
-    (fun s h => let ⟨t, s', e, _⟩ := scalarBase_precomputed_okI s h; ⟨t, s', e⟩) (fun _ _ h => h.1)
-    scalarBase_precomputed_ct
 
 theorem combConsts_eq : combConsts = [(combSym, combWords)] := rfl
 

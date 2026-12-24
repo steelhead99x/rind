@@ -21,20 +21,21 @@ def vg_hmac_sha384_init_avx512_exec : Prop :=
     VG.Exec VG.X86_64.isa vg_hmac_sha384_init_avx512_code s tr u ∧ VG.X86_64.abiPreserved s u ∧
     vg_hmac_sha384_init_avx512_post (s.gpr .rdi) (s.gpr .rsi) (s.gpr .rdx) (s.gpr .rcx) s.mem u.mem 0
 
-theorem vg_hmac_sha384_init_avx512_ffi (run : vg_hmac_sha384_init_avx512_exec) (key : Slice U8)
-    (call : abi.Sound (vg_hmac_sha384_init_avx512_call key)) :
-    low.x86_64.hmac_vg.init384 key ⦃ r =>
-      ∃ (k : VG.Addr) (m : VG.Mem) (n : BitVec 64),
+theorem vg_hmac_sha384_init_avx512_ffi (run : vg_hmac_sha384_init_avx512_exec)
+    {t : low.x86_64.cpu.HaveFp16ForVgHmac} {inner outer : HmacState} {key : Slice U8}
+    (call : abi.Sound (vg_hmac_sha384_init_avx512_call t inner outer key)) :
+    low.x86_64.hmac_vg.init384 t inner outer key ⦃ r =>
+      ∃ (i o k : VG.Addr) (m m' : VG.Mem) (n : BitVec 64),
         VG.Spec.Sha256.bytesAt m k n.toNat = key.val.map (·.bv) ∧
-        vg_hmac_sha384_init_avx512_post r.inner r.outer k n m r.mem 0 ⦄ := by
+        memoryBytes m' i 192 = abi.bytes r.1 ∧ memoryBytes m' o 192 = abi.bytes r.2 ∧
+        vg_hmac_sha384_init_avx512_post i o k n m m' 0 ⦄ := by
   refine call _ ?_
   rintro s ⟨hp, hn, hk⟩
   obtain ⟨tr, u, e, frame, post⟩ := run s hp
   refine ⟨tr, u, e, frame, ?_⟩
-  rintro r ⟨hi, ho, hm⟩
+  rintro r ⟨hi, ho⟩
   rw [← hn] at hk
-  rw [← hi, ← ho, ← hm] at post
-  exact ⟨s.gpr .rdx, s.mem, s.gpr .rcx, hk, post⟩
+  exact ⟨_, _, _, _, _, _, hk, hi, ho, post⟩
 
 example : hmacSig = VG.Spec.Hmac.initSig VG.Spec.Hmac.sha512S := rfl
 
@@ -47,19 +48,20 @@ def vg_hmac_sha512_init_avx512_exec : Prop :=
     VG.Exec VG.X86_64.isa vg_hmac_sha512_init_avx512_code s tr u ∧ VG.X86_64.abiPreserved s u ∧
     vg_hmac_sha512_init_avx512_post (s.gpr .rdi) (s.gpr .rsi) (s.gpr .rdx) (s.gpr .rcx) s.mem u.mem 0
 
-theorem vg_hmac_sha512_init_avx512_ffi (run : vg_hmac_sha512_init_avx512_exec) (key : Slice U8)
-    (call : abi.Sound (vg_hmac_sha512_init_avx512_call key)) :
-    low.x86_64.hmac_vg.init512 key ⦃ r =>
-      ∃ (k : VG.Addr) (m : VG.Mem) (n : BitVec 64),
+theorem vg_hmac_sha512_init_avx512_ffi (run : vg_hmac_sha512_init_avx512_exec)
+    {t : low.x86_64.cpu.HaveFp16ForVgHmac} {inner outer : HmacState} {key : Slice U8}
+    (call : abi.Sound (vg_hmac_sha512_init_avx512_call t inner outer key)) :
+    low.x86_64.hmac_vg.init512 t inner outer key ⦃ r =>
+      ∃ (i o k : VG.Addr) (m m' : VG.Mem) (n : BitVec 64),
         VG.Spec.Sha256.bytesAt m k n.toNat = key.val.map (·.bv) ∧
-        vg_hmac_sha512_init_avx512_post r.inner r.outer k n m r.mem 0 ⦄ := by
+        memoryBytes m' i 192 = abi.bytes r.1 ∧ memoryBytes m' o 192 = abi.bytes r.2 ∧
+        vg_hmac_sha512_init_avx512_post i o k n m m' 0 ⦄ := by
   refine call _ ?_
   rintro s ⟨hp, hn, hk⟩
   obtain ⟨tr, u, e, frame, post⟩ := run s hp
   refine ⟨tr, u, e, frame, ?_⟩
-  rintro r ⟨hi, ho, hm⟩
+  rintro r ⟨hi, ho⟩
   rw [← hn] at hk
-  rw [← hi, ← ho, ← hm] at post
-  exact ⟨s.gpr .rdx, s.mem, s.gpr .rcx, hk, post⟩
+  exact ⟨_, _, _, _, _, _, hk, hi, ho, post⟩
 
 end rind.x86_64

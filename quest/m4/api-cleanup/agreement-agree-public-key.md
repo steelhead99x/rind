@@ -16,5 +16,5 @@ Decided 2026-12-12 (maintainer, `/quest-plan`): ✅ change `agreement::PrivateKe
   - Ensure `PrivateKey::public_key(&self)` constructs its `PublicKey` without re-validating the point from bytes when the curve already holds it.
 - Update callers across the workspace: `rind/src/high/hpke.rs` (note RFC 9180 still hashes `enc` as sent on the wire while passing the parsed `PublicKey` to `agree`), `rind-rustls`, `rind-ring`, `rind-aws-lc-rs`, `rind-dimpl`, `rind-str0m`, `rind-bench`, `fuzz`, `rind/tests/`, and `docs/migrating/guide.md`.
 - Add unit tests verifying algorithm mismatch returns `Error::Unsupported`, compressed and hybrid NIST points agree cleanly through `PublicKey::new` -> `agree`, and `tests/zeroing.rs` + `admin/ctgrind` pass.
-- Update affected Lean agreement/HPKE proofs and verify with `admin/prove lean`, `admin/ctgrind`, and `just ci`.
+- Update affected Lean agreement/HPKE proofs and verify with `admin/prove lean --changed`, `admin/ctgrind`, and `just ci`.
 - Mark the PR as breaking (`feat!:`) per `docs/stability.md`.

@@ -5,24 +5,32 @@ permissions:
 
 # The unscoped backstop for the local `just ci`'s and the queue's diff-scoped
 # gate, and the one run of the tasks that gate leaves out: every quest.toml
-# task on main's head once a day, rather than on each push, which the next push
-# cancelled a quarter of the time. It reuses passes through Kixel Quest's
-# remote task cache, compilations through read-only mbx on GitHub-hosted
-# runners, and the dev shell through nix.kixel.quest, and its job summary reports how
-# much each layer served.
+# task on main's head once a day, called by nightly.yml, rather than on each
+# push, which the next push cancelled a quarter of the time. It reuses passes
+# through Kixel Quest's remote task cache, compilations through read-only mbx on
+# GitHub-hosted runners, and the dev shell through nix.kixel.quest, and its job
+# summary reports how much each layer served.
 on:
-  schedule:
-    - cron: "23 15 * * *"
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to test; empty tests the run's own.
+        type: string
+        default: ""
+      runner:
+        description: Runner class of the jobs that can take a self-hosted one, async or hosted; empty takes async on main.
+        type: string
+        default: ""
   workflow_dispatch:
 
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.workflow }}-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
   check:
     name: Check
-    runs-on: ${{ github.ref == 'refs/heads/main' && github.repository == 'kixel-ai/rind' && fromJSON('["self-hosted","public-async"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (inputs.runner || (github.ref == 'refs/heads/main' && 'async')) == 'async' && github.repository == 'kixel-ai/rind' && fromJSON('["self-hosted","public-async"]') || 'ubuntu-24.04' }}
     # Backstop a hang instead of holding the runner for the 6-hour default.
     timeout-minutes: 60
     permissions:
@@ -36,6 +44,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
           # sh/semver.sh finds a merge-base with main, which a release PR's
           # dispatch needs history for.

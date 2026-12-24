@@ -457,7 +457,7 @@ theorem Ctr32Is.apply {T : Type} {inst : low.generic.ctr.Ctr32 T} {k : T}
   rw [be128_ctrBlock _ hnl, aesBlock, getElem!_bvs _ hj', ← hj j hj',
     getElem!_pos r.val j (by rw [hrl]; exact hj')]
 
-/-- CTR on a compact SSE2 schedule, including a partial final block. -/
+/-- CTR on a bitsliced schedule, including a partial final block. -/
 theorem nohw_ctr_apply_spec (alg : Algorithm) (key : List (BitVec 8)) (k : low.x86_64.aes_nohw.NohwKey)
     (hk : low.x86_64.aes_nohw.KeyIs alg (seqNat8ToSeqNat32LE key) k)
     (nonce : Std.Array U8 12#usize) (counter : U32) (inout : Slice U8)
@@ -466,7 +466,7 @@ theorem nohw_ctr_apply_spec (alg : Algorithm) (key : List (BitVec 8)) (k : low.x
       bvs r.val = aesCtr alg key 32 (bvs nonce.val ++ be32 counter.val) (bvs inout.val) ⦄ := by
   simp only [low.x86_64.aes_ctr.apply]
   apply Ctr32Is.apply (hobj := hobj)
-  exact fun iv bs hn _ => hk.ctr32 iv bs hn
+  exact fun iv bs _ _ => hk.ctr32 iv bs
 
 /-- `aes_ctr::apply` is SP 800-38A's CTR mode under the key, from the counter
 block of the nonce and the big-endian `counter`, counting in its last 32 bits. -/

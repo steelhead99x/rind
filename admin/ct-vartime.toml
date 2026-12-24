@@ -1,7 +1,11 @@
 # The functions `admin/ct-vartime` may find a variable-time instruction in,
 # because every operand it takes there is public, with why, and exactly what
 # the scan finds in each on each target where it is found, so a new one fails.
-# An entry that does not match what is found fails the scan.
+# An entry that does not match what is found fails the scan. One reason may
+# cover several functions, listed in `functions` with what each holds. A name
+# ending in `*` lists every function whose name begins with the rest, such as
+# a generic function's closures, whose numbered names change with the
+# compiler; each must hold what it says.
 
 [[public]]
 function = "rind::low::posint::mul_word_mod"
@@ -31,6 +35,8 @@ why = "Divides by the window width, a public constant, and never runs: the basep
 "powerpc64le-unknown-linux-gnu" = "divdu"
 "riscv64gc-unknown-linux-gnu" = "divu"
 "s390x-unknown-linux-gnu" = "dlgr"
+"thumbv6m-none-eabi" = "calls __aeabi_uidiv"
+"riscv32imac-unknown-none-elf" = "divu"
 
 [[public]]
 function = "rind::mid::argon2::argon2id"
@@ -49,6 +55,8 @@ why = "Sets up from public costs only: divides the memory by the lane count into
 "powerpc64le-unknown-linux-gnu" = "divdu x2"
 "riscv64gc-unknown-linux-gnu" = "divu x2"
 "s390x-unknown-linux-gnu" = "dlgr x2"
+"thumbv6m-none-eabi" = "calls __aeabi_uidiv, calls __aeabi_uldivmod"
+"riscv32imac-unknown-none-elf" = "calls __udivdi3, divu"
 
 [[public]]
 function = "<rind::high::pbkdf2::Secret>::derive"
@@ -67,6 +75,8 @@ why = "The length check and step_by iterator divide only the public output lengt
 "powerpc64le-unknown-linux-gnu" = "divdu x2"
 "riscv64gc-unknown-linux-gnu" = "divu x2"
 "s390x-unknown-linux-gnu" = "dlgr x2"
+"thumbv6m-none-eabi" = "calls __aeabi_uidiv, calls __aeabi_uidivmod"
+"riscv32imac-unknown-none-elf" = "divu, remu"
 
 [[public]]
 function = "<rind::high::pbkdf2::Secret>::verify"
@@ -85,6 +95,8 @@ why = "The length check and step_by iterator divide only the public stored-key l
 "powerpc64le-unknown-linux-gnu" = "divdu x2"
 "riscv64gc-unknown-linux-gnu" = "divu x2"
 "s390x-unknown-linux-gnu" = "dlgr x2"
+"thumbv6m-none-eabi" = "calls __aeabi_uidiv, calls __aeabi_uidivmod"
+"riscv32imac-unknown-none-elf" = "divu, remu"
 
 [[public]]
 function = "<u64>::_fmt_inner"
@@ -92,8 +104,225 @@ why = "Formats a number for Debug or Display output, which never holds a secret.
 [public.holds]
 "powerpc-unknown-linux-gnu" = "calls __udivdi3"
 
+# `thumbv6m` has no long multiply, so LLVM calls a routine for the divisions
+# by a constant it lowers to one elsewhere.
 [[public]]
-function = "memset"
-why = "compiler-builtins' memset, which a `none` target links in place of the C library's, broadcasts its fill byte to a word with one multiply by 0x01010101, so its time depends only on the fill byte and the length. `Poly1305::finish` reaches it to zero the padded last block past its bytes: the fill is the constant 0 and the length is 16 less the message's public length mod 16. On RV32I, which the `+soft` row stands for, the same broadcast is a call to `__mulsi3` on those operands."
-[public.holds]
-"riscv32imac-unknown-none-elf+soft" = "mul"
+why = "Formats a number for Debug or Display output, which never holds a secret: a length, an algorithm's parameter, or a count."
+[public.functions]
+"<usize as core::fmt::Display>::fmt" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv" }
+
+[[public]]
+why = "Reduces the exponent's top bit index by the window width. The index is 64 times the count of words the exponent takes up, which is public, as its trace is."
+[public.functions]
+"<rind::low::posint::PosInt<64>>::mont_exp" = { "thumbv6m-none-eabi" = "calls __aeabi_uidivmod" }
+
+[[public]]
+why = "Divides by a limb's bits, and the divstep bound's numerator by its denominator, to count limbs and batches from the modulus's length in words, which is public."
+[public.functions]
+"<rind::low::posint::PosInt<64>>::is_coprime" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv x5" }
+"rind::low::generic::limb32::safegcd::bignum_modinv" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv x3" }
+
+[[public]]
+why = "Divides the bytes of Argon2id's undropped lanes by a lane vector's size to count them. The lane count is a public cost parameter."
+[public.functions]
+"<alloc::vec::drain::Drain<alloc::vec::Vec<rind::low::generic::argon2::Argon2Block>> as core::ops::drop::Drop>::drop" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv" }
+
+[[public]]
+why = "Finds the bit where fiat-crypto's limb i starts, 521 * i / 19, from the loop's index, not the limb."
+[public.functions]
+"rind::low::generic::limb32::p521::words" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv x4" }
+
+[[public]]
+why = "Finds the limb the last block's padding bit falls in, its length in bits / 26, from the message's public length."
+[public.functions]
+"rind::low::portable::mac_poly1305::poly1305_update" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv" }
+
+[[public]]
+why = "Divides a buffer's length by the size of an element, block, or row, to count a loop's passes or check its bounds. The lengths are public; nothing the buffer holds is divided."
+[public.functions]
+"<rind::mid::aes_gcm::Portable as rind::mid::aes_gcm::Parts>::tagged::<false>" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv" }
+"<rind::mid::aes_gcm::Portable as rind::mid::aes_gcm::Parts>::tagged::<true>" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv" }
+"<rind::mid::sha3::Shake<136>>::read" = { "thumbv6m-none-eabi" = "calls __aeabi_uidivmod" }
+"<rind::mid::sha3::Sponge<104, 6>>::absorb" = { "thumbv6m-none-eabi" = "calls __aeabi_uidivmod" }
+"<rind::mid::sha3::Sponge<136, 6>>::absorb" = { "thumbv6m-none-eabi" = "calls __aeabi_uidivmod" }
+"<rind::mid::sha3::Sponge<168, 31>>::absorb" = { "thumbv6m-none-eabi" = "calls __aeabi_uidivmod" }
+"<rind::mid::sha3::Sponge<72, 6>>::absorb" = { "thumbv6m-none-eabi" = "calls __aeabi_uidivmod" }
+"rind::low::generic::limb32::p384::bignum_aff_point_select_p384" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv" }
+"rind::low::generic::limb32::p384::row_select::<18>" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv" }
+"rind::mid::mldsa::compute_t::<rind::mid::mldsa::MlDsa44>" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv x2" }
+"rind::mid::mldsa::compute_t::<rind::mid::mldsa::MlDsa65>" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv x2" }
+"rind::mid::mldsa::compute_t::<rind::mid::mldsa::MlDsa87>" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv x2" }
+"rind::mid::mldsa::sign_internal::<rind::mid::mldsa::MlDsa65>" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv" }
+"rind::mid::mldsa::sign_internal::<rind::mid::mldsa::MlDsa87>" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv" }
+"rind::mid::mldsa::verify_internal::<rind::mid::mldsa::MlDsa65>" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv" }
+"rind::mid::mldsa::verify_internal::<rind::mid::mldsa::MlDsa87>" = { "thumbv6m-none-eabi" = "calls __aeabi_uidiv" }
+
+# `thumbv6m` has no count-leading-zeros instruction, so LLVM calls
+# `__clzsi2`, which branches on its operand, for `leading_zeros` and `ilog2`.
+[[public]]
+why = "Counts the leading zeros of the top word of a public RSA modulus, to shift it as division needs, for `PosInt::pub_montifier`."
+[public.functions]
+"<rind::low::posint::PosInt<128>>::pub_montifier" = { "thumbv6m-none-eabi" = "calls __clzsi2 x2" }
+"rind::low::posint::mul_word_mod" = { "thumbv6m-none-eabi" = "calls __clzsi2 x6" }
+"<rind::mid::rsa_pub::RsaPublicKey>::public_op" = { "thumbv6m-none-eabi" = "calls __clzsi2 x2" }
+
+[[public]]
+why = "Takes `ilog2` of the modulus's length in bits, a limb's bits times its count of limbs, which is public, to count the squarings."
+[public.functions]
+"rind::low::generic::limb32::mont::bignum_montifier" = { "thumbv6m-none-eabi" = "calls __clzsi2" }
+
+# The functions among `admin/ct-vartime`'s KERNELS that branch, in its
+# `thumbv6m-none-eabi+kernels` row, on something its secret-branch proof takes for a secret, though it is public,
+# with why: which arguments, as `r1` or `[sp, #4]`, and how many branches on
+# what it loads from memory or a call returns. A function that is not here
+# branches on none, and one whose branches differ from what it lists fails.
+# Read the branches before changing an entry: a new one may be on a secret.
+
+[[branches]]
+why = "Loops over the slices it takes, whose lengths, as arguments, are public, or as often as a public count says. A secret argument beside them, as the index `bignum_copy_row_from_table` selects and the choice `bignum_mux` makes, is not among these."
+[branches.functions]
+"<curve25519_dalek::backend::serial::u32::field::FieldElement2625>::pow2k" = "r2"
+"<rind::low::generic::poly1305_32::Poly1305>::blocks" = "r1, r2"
+"<rind::low::portable::aes::AesKey>::ctr32" = "r3"
+"<rind::low::portable::aes_nohw::NohwKey>::new" = "r2"
+"<rind::low::portable::aes_nohw::Schedule>::cbc_decrypt" = "r3"
+"<rind::low::portable::aes_nohw::Schedule>::cbc_encrypt" = "r3"
+"<rind::low::portable::aes_nohw::Schedule>::ctr32" = "r3"
+"<rind::low::portable::ghash_nohw::NohwTable>::ghash" = "r3"
+"rind::low::generic::bignum::bignum_bitsize" = "r1"
+"rind::low::generic::bignum::bignum_copy_row_from_table" = "r1, r3, [sp, #0], [sp, #8]"
+"rind::low::generic::bignum::bignum_ctz" = "r1"
+"rind::low::generic::bignum::bignum_digitsize" = "r1"
+"rind::low::generic::bignum::bignum_modadd" = "r1, r3, [sp, #4], [sp, #12]"
+"rind::low::generic::bignum::bignum_modsub" = "r1, r3, [sp, #4], [sp, #12]"
+"rind::low::generic::bignum::bignum_negmodinv" = "r1, r3"
+"rind::low::generic::bignum::bignum_optsub" = "r1, r3, [sp, #4]"
+"rind::low::generic::chacha20::cipher" = "r3"
+"rind::low::generic::keccak8::sha3_keccak_nof8_f1600" = "r1"
+"rind::low::generic::limb32::limbs::<256>" = "r1"
+"rind::low::generic::limb32::mont::add_middle" = "r1, r3, [sp, #0]"
+"rind::low::generic::limb32::mont::bignum_montredc" = "r1, r3, [sp, #4], [sp, #8]"
+"rind::low::generic::limb32::mont::bignum_mul" = "r1, r3, [sp, #4]"
+"rind::low::generic::limb32::mont::mod_double" = "r1, r3"
+"rind::low::generic::limb32::mont::mont_mul" = "r1, r3, [sp, #4], [sp, #12]"
+"rind::low::generic::limb32::mont::mont_sqr" = "r1, r3, [sp, #4]"
+"rind::low::generic::limb32::mont::mul_add2" = "r1, r3"
+"rind::low::generic::limb32::mont::mul_limbs" = "r1, r3, [sp, #4], [sp, #12]"
+"rind::low::generic::limb32::mont::redc" = "r1, r3"
+"rind::low::generic::limb32::mont::sqr_limbs" = "r1, r3, [sp, #4]"
+"rind::low::generic::limb32::p384::bignum_mux" = "r3, [sp, #4], [sp, #12]"
+"rind::low::generic::limb32::safegcd::update_fg" = "r1, r3"
+"rind::low::generic::md5::md5_compress_blocks" = "r1, r2"
+"rind::low::generic::mldsa_poly::mldsa_pointwise_acc" = "r2, [sp, #0]"
+"rind::low::generic::order::bignum_demont" = "[sp, #4]"
+"rind::low::generic::order::bignum_montmul" = "[sp, #12]"
+"rind::low::generic::sha1::sha1_compress_blocks" = "r2"
+"rind::low::generic::sha256::sha256_compress_blocks" = "r2"
+"rind::low::generic::sha512_rolled::sha512_compress_blocks" = "r2"
+"rind::low::portable::mac_poly1305::poly1305_update" = "r1, r3"
+"rind::low::portable::mac_poly1305::reset" = "r1, r3"
+"rind::low::portable::sha::sha512_compress_blocks" = "r2"
+"rind::mid::aes::expand_dec_key" = "r2"
+"rind::mid::aes::expand_key" = "r2"
+"rind::mid::aes_kw::unwrap_blocks" = "[sp, #4]"
+"rind::mid::aes_kw::wrap_blocks" = "[sp, #4]"
+
+[[branches]]
+why = "Asserts that the modulus it is given is the curve's order, which is public."
+[branches.functions]
+"rind::low::generic::limb32::p256::bignum_demont" = "r1, r3, [sp, #4], 1 loaded"
+"rind::low::generic::limb32::p256::bignum_modadd" = "r1, r3, [sp, #4], [sp, #12], 1 loaded"
+"rind::low::generic::limb32::p256::bignum_montmul" = "r1, r3, [sp, #4], [sp, #12], 1 loaded"
+"rind::low::generic::limb32::p384::bignum_demont" = "r1, r3, [sp, #4], 1 loaded"
+"rind::low::generic::limb32::p384::bignum_modadd" = "r1, r3, [sp, #4], [sp, #12], 1 loaded"
+"rind::low::generic::limb32::p384::bignum_modinv" = "r3, [sp, #4], 1 loaded"
+"rind::low::generic::limb32::p384::bignum_montmul" = "r1, r3, [sp, #4], [sp, #12], 1 loaded"
+"rind::low::generic::limb32::p521::bignum_demont" = "r1, r3, [sp, #4], 1 loaded"
+"rind::low::generic::limb32::p521::bignum_modadd" = "r1, r3, [sp, #4], [sp, #12], 1 loaded"
+"rind::low::generic::limb32::p521::bignum_montmul" = "r1, r3, [sp, #4], [sp, #12], 1 loaded"
+
+[[branches]]
+why = "Asserts that the modulus is the curve's order, then raises to the power of that order less two, whose bits are public."
+[branches.functions]
+"rind::low::generic::limb32::p256::bignum_modinv" = "r3, [sp, #4], 3 loaded"
+"rind::low::generic::limb32::p521::bignum_modinv" = "r1, r3, [sp, #4], 2 loaded"
+
+[[branches]]
+why = "Compares the modulus with each curve's order, revealing only whether it is one: an RSA modulus or prime never is."
+[branches.functions]
+"rind::low::generic::order::bignum_modadd" = "3 loaded"
+"rind::low::generic::order::bignum_modinv" = "3 loaded"
+"rind::low::generic::order::order" = "r1, 3 loaded"
+
+[[branches]]
+why = "Compares the row it is at with the table's length, which it keeps on the stack."
+[branches.functions]
+"rind::low::generic::limb32::p384::bignum_aff_point_select_p384" = "r2, 2 loaded"
+"rind::low::generic::limb32::p384::row_select::<18>" = "r2, 2 loaded"
+
+[[branches]]
+why = "Branches on which limb or word it is at, and on that number divided by the limbs' width."
+[branches.functions]
+"rind::low::generic::limb32::p521::words" = "8 loaded"
+
+[[branches]]
+why = "Inverts modulo an RSA prime, or tests that two numbers are coprime, by a count of steps their width fixes, and branches on that width and count, not on the numbers."
+[branches.functions]
+"rind::low::generic::limb32::safegcd::bignum_coprime" = "r1, r3, 13 loaded"
+"rind::low::generic::limb32::safegcd::bignum_modinv" = "r1, r3, [sp, #4], 40 loaded"
+
+[[branches]]
+why = "Branches on the modulus's width, which RSA reveals of each prime, and on the bits of that width."
+[branches.functions]
+"rind::low::generic::limb32::mont::bignum_montifier" = "r1, r3, 6 loaded"
+
+[[branches]]
+why = "Branches on the key's length, as its number of rounds, and on how many blocks are left."
+[branches.functions]
+"<rind::low::portable::aes_nohw::NohwKey>::schedule" = "2 loaded"
+"<rind::low::portable::aes_nohw::Schedule>::decrypt_lanes::<1>" = "r2, 3 loaded"
+"<rind::low::portable::aes_nohw::Schedule>::encrypt_lanes::<1>" = "r2, 4 loaded"
+
+[[branches]]
+why = "Branches on the lengths of the message and the additional data, on how many bytes a block still lacks, and on whether HACL*'s Poly1305 refused a length."
+[branches.functions]
+"<rind::low::generic::poly1305_32::Poly1305>::add_bytes" = "5 loaded"
+"<rind::low::generic::poly1305_32::Poly1305>::finish" = "3 loaded"
+"<rind::low::portable::poly1305::Hacl>::add_bytes" = "1 loaded"
+"rind::low::generic::chacha20poly1305::cipher" = "[sp, #12], 7 loaded"
+"rind::low::generic::sha256x8::finish_each" = "r2, [sp, #12], 9 loaded"
+"rind::low::portable::mac_poly1305::digest" = "r1, r3, 9 loaded"
+"rind::low::portable::mac_poly1305::update" = "r1, r3, [sp, #0], 14 loaded"
+"rind::low::portable::sha::sha1_compress_padded" = "r2, 3 loaded"
+
+[[branches]]
+why = "Verifies a signature, whose every input is public."
+[branches.functions]
+"<curve25519_dalek::edwards::CompressedEdwardsY>::decompress" = "1 loaded"
+"<rind::low::generic::limb32::p521::PublicSum>::add_digit" = "r3, 3 loaded"
+"<rind::low::generic::limb32::p521::PublicSum>::from_nafs" = "1 loaded"
+"<rind::low::generic::limb32::p521::PublicSum>::into_words" = "1 loaded"
+"curve25519_dalek::backend::serial::scalar_mul::vartime_double_base::mul" = "21 loaded"
+"rind::low::generic::mldsa_poly::mldsa_poly_use_hint_32" = "16 loaded"
+"rind::low::generic::mldsa_poly::mldsa_poly_use_hint_88" = "4 loaded"
+
+[[branches]]
+why = "Reveals which candidates it rejects, as FIPS 204 does, but not the values it keeps, which `ct::into_public` marks for ctgrind too."
+[branches.functions]
+"rind::low::generic::mldsa_poly::mldsa_rej_uniform_eta2_vartime" = "r1, r3, 2 loaded"
+"rind::low::generic::mldsa_poly::mldsa_rej_uniform_eta4_vartime" = "r1, r3, 2 loaded"
+
+[[branches]]
+why = "Allocates polynomials, and branches on their number and whether the allocation failed."
+[branches.functions]
+"<rind::low::generic::mldsa_poly::MldsaPoly as alloc::vec::spec_from_elem::SpecFromElem>::from_elem::<alloc::alloc::Global>" = "r2, 8 loaded"
+
+[[branches]]
+why = "Branches on the state of the iterator over the scalar's 255 bits, not on the bits, which it swaps by."
+[branches.functions]
+"<&curve25519_dalek::montgomery::MontgomeryPoint as core::ops::arith::Mul<&curve25519_dalek::scalar::Scalar>>::mul" = "4 loaded"
+
+[[branches]]
+why = "Never runs but for a window of 4, which returns before the other branches: they are on the window's width and position."
+[branches.functions]
+"<curve25519_dalek::scalar::Scalar>::as_radix_2w" = "r2, 4 loaded"

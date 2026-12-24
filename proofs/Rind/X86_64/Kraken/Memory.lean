@@ -108,40 +108,53 @@ theorem Regions.write {s : Cpu} {d : DataMem} (h : Regions s d)
 def run [Kraken.Labels] (i : _root_.Instr) (k : MachineData) (p : Std.Rco Int64) : Effects :=
   i.interp k p (fun a => .done ⟨a, p.upper⟩) (fun pc a => .done ⟨a, pc⟩)
 
-/-- A logical instruction may still choose its undefined AF after the load. -/
-inductive Finish (post : MachineState → Prop) : Effects → Prop
-  | done {out} (ok : post out) : Finish post (.done out)
-  | flag {cont : Bool → Effects} (ok : ∀ b, Finish post (cont b)) :
-      Finish post (.undefined cont)
+/-- The accesses an instruction makes at the addresses `as`, in order, before
+it ends in `post`. It may choose undefined flags between them. Reads and
+writes are Kraken's own effects, each starting at its address. -/
+inductive Accesses (post : MachineState → Prop) : List VG.Addr → Effects → Prop
+  | done {out} (ok : post out) : Accesses post [] (.done out)
+  | flag {as} {cont : Bool → Effects} (ok : ∀ b, Accesses post as (cont b)) :
+      Accesses post as (.undefined cont)
+  | read {a as span cont} (start : span.lower = a.toFin.castSucc) (rest : Accesses post as (cont ())) :
+      Accesses post (a :: as) (.require_read_access span cont)
+  | write {a as span cont} (start : span.lower = a.toFin.castSucc) (rest : Accesses post as (cont ())) :
+      Accesses post (a :: as) (.require_write_access span cont)
 
-theorem Finish.functional {post e} (f : Finish post e) : e.All post := by
-  induction f with
+theorem Accesses.functional {post as e} (h : Accesses post as e) : e.All post := by
+  induction h with
   | done ok => exact ok
-  | flag _ ih => exact ih
+  | flag _ ih | read _ _ ih | write _ _ ih => exact ih
 
-/-- One data access before termination. The two alternatives are Kraken's
-actual access effects. Their common start is the address in the model. -/
-def Transfer (p : Std.Rco Int64) (e : Effects) (a : VG.Addr) (post : MachineState → Prop) : Prop :=
-  ∃ (span : Std.Rco Kraken.AddressBound) (tail : Effects),
-    span.lower = a.toFin.castSucc ∧ Finish post tail ∧
-    (e = .require_exec_access p (fun _ => .require_read_access span (fun _ => tail)) ∨
-     e = .require_exec_access p (fun _ => .require_write_access span (fun _ => tail)))
+/-- An instruction fetch, then its data accesses. -/
+def Transfers (p : Std.Rco Int64) (e : Effects) (as : List VG.Addr) (post : MachineState → Prop) :
+    Prop := ∃ tail, e = .require_exec_access p (fun _ => tail) ∧ Accesses post as tail
 
-theorem Transfer.functional {p e a post} (h : Transfer p e a post) : e.All post := by
-  obtain ⟨_, _, _, h, rfl | rfl⟩ := h <;> exact h.functional
+/-- One data access before termination. -/
+abbrev Transfer (p : Std.Rco Int64) (e : Effects) (a : VG.Addr) (post : MachineState → Prop) : Prop :=
+  Transfers p e [a] post
 
-theorem transferWith {a : VG.Addr} {p : Std.Rco Int64} {n : UInt64} {tail : Effects}
+theorem Transfers.functional {p e as post} (h : Transfers p e as post) : e.All post := by
+  obtain ⟨_, rfl, h⟩ := h
+  exact h.functional
+
+theorem Accesses.step {a : VG.Addr} {n : UInt64} {as} {tail : Effects}
     {post : MachineState → Prop} {access : Std.Rco Kraken.AddressBound → (Unit → Effects) → Effects}
     (kind : access = .require_read_access ∨ access = .require_write_access)
-    (bound : a.toNat + n.toNat ≤ UInt64.size) (ok : Finish post tail) :
-    Transfer p (.require_exec_access p (fun _ => Kraken.require_access access a n
-      (fun _ => tail))) a post := by
+    (bound : a.toNat + n.toNat ≤ UInt64.size) (rest : Accesses post as tail) :
+    Accesses post (a :: as) (Kraken.require_access access a n (fun _ => tail)) := by
   unfold Kraken.require_access
   dsimp only
   erw [dite_eq_left bound]
   rcases kind with rfl | rfl
-  · exact ⟨_, tail, rfl, ok, .inl rfl⟩
-  · exact ⟨_, tail, rfl, ok, .inr rfl⟩
+  · exact .read rfl rest
+  · exact .write rfl rest
+
+theorem transferWith {a : VG.Addr} {p : Std.Rco Int64} {n : UInt64} {tail : Effects}
+    {post : MachineState → Prop} {access : Std.Rco Kraken.AddressBound → (Unit → Effects) → Effects}
+    (kind : access = .require_read_access ∨ access = .require_write_access)
+    (bound : a.toNat + n.toNat ≤ UInt64.size) (ok : Accesses post [] tail) :
+    Transfer p (.require_exec_access p (fun _ => Kraken.require_access access a n
+      (fun _ => tail))) a post := ⟨_, rfl, .step kind bound ok⟩
 
 theorem transfer {a : VG.Addr} {p : Std.Rco Int64} {n : UInt64} {out : MachineState}
     {post : MachineState → Prop} {access : Std.Rco Kraken.AddressBound → (Unit → Effects) → Effects}

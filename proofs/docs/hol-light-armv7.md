@@ -33,8 +33,10 @@
   `GCM_GHASH_NEON_SAFE` prove that each one's branch and memory-access trace
   depends only on its addresses, block count, and return address, and every
   access stays within H, the table, Xi, or the input.
-  `Rind/Armv7/GhashNeon.lean` restates the functional theorems about
-  `NeonTable::new` and `NeonTable::ghash`, and `Rind/Armv7/AesGcm.lean`'s
+  `admin/hol-axioms-armv7` generates an axiom from each functional theorem
+  about the wrappers `init` and `ghash_blocks`, `Rind/Armv7/GhashNeon.lean`
+  proves `NeonTable::new` and `NeonTable::ghash` from them, and
+  `Rind/Armv7/AesGcm.lean`'s
   `neon_new_ghashFor` proves the table `new` builds hashes as `GhashFor`
   asks, which `Parts::tagged`'s proof takes.
 - `armv7/poly1305_arm.ml`: `OPENSSL_POLY1305_NEON2_ADDMULMOD_SAFE` proves
@@ -363,9 +365,9 @@
   two powers of the twisted GHASH key (`GCM_INIT_V8_SUBROUTINE_CORRECT`),
   and fold blocks into GHASH's state as `nist_ghash` does
   (`GCM_GHASH_V8_SUBROUTINE_CORRECT`), over `armv7/aesv8_spec.ml` and
-  `armv7/aes_ctr32_spec.ml`. `Rind/Armv7/AesHw.lean`, from the axioms
-  `admin/hol-axioms-armv7` generates, and `Rind/Armv7/GhashV8.lean` restate
-  them about the Rust wrappers, and
+  `armv7/aes_ctr32_spec.ml`. From the axioms `admin/hol-axioms-armv7`
+  generates, `Rind/Armv7/AesHw.lean` restates the AES theorems about the Rust
+  wrappers and `Rind/Armv7/GhashV8.lean` proves `GhashTable`, and
   `AesHw.lean` proves the cipher and key schedule they state Vale's.
   `AES_HW_SET_DECRYPT_KEY_SUBROUTINE_CORRECT` in `armv7/aes_hw_set_key.ml`,
   `armv7/aes_hw_decrypt.ml`, and `armv7/aes_hw_cbc_encrypt.ml` prove the
@@ -423,8 +425,9 @@
   proves the same entry-to-return trace contract as the scalar routine,
   including this handoff. Its bounds cover the 256-byte frame, 32 bytes of
   constants, and the caller's four-byte argument slot.
-  `Rind/Armv7/ChaCha20Cipher.lean` restates both correctness theorems and
-  proves the dispatch's result over them; its module doc names both
+  `Rind/Armv7/ChaCha20Cipher.lean` proves the dispatch's result over the
+  axioms `admin/hol-axioms-armv7` generates from both correctness theorems;
+  its module doc names both
   `_SUBROUTINE_SAFE` theorems, which HOL Light checks on their own.
   It also proves counter advancement and the block-zero call that derives
   the one-time Poly1305 key. Without NEON, Poly1305 is HACL\*'s streaming

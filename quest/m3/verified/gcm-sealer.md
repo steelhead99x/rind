@@ -1,22 +1,25 @@
-# [XL] Prove incremental AES-GCM sealing on armv7 and portable
+# [S] Publish the incremental AES-GCM proofs on armv7 and portable
 
 ## Goal
 
-Prove that `aead::Sealer` produces the one-shot AES-GCM ciphertext and tag
-for every partition on armv7 and both portable widths.
+`benchmarks/verified.toml` credits the `aes128-gcm-sealer/*` and
+`aes256-gcm-sealer/*` rows on armv7 and the portable backend with the proofs
+that already cover them.
 
 ## Plan
 
-Decided 2026-12-14 (afk, /quest-afk): instantiate the shared incremental
-proof here so the hot tiers can land in m2 ahead of the cold tiers.
+`aes_gcm_sealer` proves `aead::Sealer` for every partition on armv7 and both
+portable widths, as [AES-GCM](/proofs/docs/aes-gcm.md) describes. Its rows were
+left out of that change so it would not conflict with others editing
+`benchmarks/`.
 
-The shared proof now covers every x86_64 and aarch64 tier.
-
-Compose the quote-checked API and partial-block invariant with each tier's
-CTR and GHASH proofs. Keep cumulative lengths independent of slice size
-on 32-bit targets. Pin the API axioms and extend the proof ledger and
-sealer benchmark coverage.
-
-## Required
-
-- [Portable AES](/quest/m3/verified/aes-portable.md) - both portable widths and, transitively, armv7's portable CTR
+- Register `rind.armv7.aes_gcm_sealer`, and `rind.portable.aes_gcm_sealer` with
+  `rind.mcu.aes_gcm_sealer` under the
+  [composition rule](/quest/m2/verified/README.md#composition-rule), for the
+  sealer rows measured there. armv7's stay `?` until
+  [an audited AArch32 ISA](/quest/m3/verified/hol-light-to-lean-armv7.md) exists.
+- List each target's `GcmSealer` in `admin/lean-reviewed`, as x86_64's and
+  aarch64's are.
+- New theorem roots need a full `admin/prove lean`, which rewrites
+  `benchmarks/lean-proofs.json`. [The portable AES quest](/quest/m3/verified/aes-portable.md)
+  registers more roots there, so one run can serve both.

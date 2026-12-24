@@ -3,7 +3,7 @@ module
 public import VerifiedGarbage.Proof.Sha3.AArch64.Permute
 public import VerifiedGarbage.Proof.Sha3.AArch64.Blocks
 public import VerifiedGarbage.Proof.Framework.AArch64.ScrubSide
-public import VerifiedGarbage.Impl.Sha3.AArch64.Instances
+public import VerifiedGarbage.Impl.StackScratch.AArch64
 public import VerifiedGarbage.Proof.Framework.AArch64.Depth
 public import VerifiedGarbage.Proof.Framework.AArch64.ModeSim
 import VerifiedGarbage.Proof.Framework.Contract

@@ -38,6 +38,8 @@ private def mlkem : mid.xwing.MlKem768 where
     ok (asArray 32#usize ss, ct)
   ciphertext_from_slice s := ok (if h : s.length = 1088 then some (MlKemCoding.toVec 1088 s.val h) else none)
   ciphertext_as_ref c := ok (asArray 1088#usize c).to_slice
+  free_decoded ek := ok ek
+  clone ek := ok ek
 
 private def holds (dk : mlkem.DecapKey) (e : 𝔹 1184) (d : 𝔹 2400) : Prop := dk = (e, d)
 
@@ -146,17 +148,13 @@ namespace xwingApi
 abbrev KeyProbe := ∃ o, low.x86_64.mlkem768_vg.KeyPair.check = ok o
 abbrev EncapsProbe := ∃ o, low.x86_64.mlkem768_vg.Encaps.check = ok o
 
-private theorem checks (hk : KeyProbe) : MlKemApi.VgKeyPairChecks .ML_KEM_768 := by
-  intro _
-  unfold mid.mlkem.vg_key_pair
-  simp only [(MlKemApi.base_set _).K, bind_ok]
-  exact hk
+private theorem checks (hk : KeyProbe) : MlKemApi.VgKeyPairChecks .ML_KEM_768 := fun _ => hk
 
 private theorem encapsChecks (he : EncapsProbe) : MlKemKem.VgEncapsChecks .ML_KEM_768 := fun _ => he
 -- END x86_64
 
 /- BEGIN aarch64
-theorem vgKeyChecks : hypotheses_of% XWingApi.vgKeyPairChecks := ⟨rfl, trivial⟩
+theorem vgKeyChecks : hypotheses_of% XWingApi.vgKeyPairChecks := trivial
 
 theorem vgChecks (h : RunsSha3) : hypotheses_of% XWingApi.vgEncapsChecks := ⟨h, rfl, trivial⟩
 END aarch64 -/

@@ -43,6 +43,17 @@ theorem wordBytes_of_words (ws : List U32) (b : List (BitVec 8)) (n : Nat) (hb :
     (hw : ws.map (·.bv) = chacha20.words b) : wordBytes ws = b := by
   rw [wordBytes, hw, flatMap_words b n hb]
 
+/-- The block counter and nonce read back from the words of their bytes. -/
+theorem counter_nonce_words (ws : List U32) (c : BitVec 32) (n : List (BitVec 8)) (h0 : 0 < ws.length)
+    (h : wordBytes ws = c.toLEBytes ++ n) : ws[0]!.bv = c ∧ wordBytes (ws.drop 1) = n := by
+  have hT : c.toLEBytes.length = 4 := by simp [BitVec.toLEBytes_length]
+  refine ⟨?_, by rw [← wordBytes_drop_one, h, List.drop_left' hT]⟩
+  rw [← wordLE_wordBytes _ h0, h]
+  conv_rhs => rw [← wordLE_toLEBytes c]
+  simp only [VG.Spec.ChaCha20.wordLE, List.getD_eq_getElem?_getD, Nat.mul_zero, Nat.zero_add]
+  rw [List.getElem?_append_left (by simp [hT]), List.getElem?_append_left (by simp [hT]),
+    List.getElem?_append_left (by simp [hT]), List.getElem?_append_left (by simp [hT])]
+
 /-- VG's theorems hold for any memory holding the state: memory holding only
 the state's 768 bytes, from address 0, does. -/
 theorem bytesAt_mem_state (x : Std.Array U8 768#usize) : bytesAt (vg.mem (bvs x.val)) 0 768 = bvs x.val := by

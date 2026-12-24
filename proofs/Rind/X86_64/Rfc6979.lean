@@ -1,6 +1,10 @@
 module
 public import Rind.X86_64.P256Ecdsa
 public import Rind.X86_64.Hmac
+public import Rind.X86_64.Sha512
+-- BEGIN x86_64
+public import Rind.X86_64.VgHmac
+-- END x86_64
 @[expose] public section
 
 open Aeneas Aeneas.Std Result rind.spec rind.x86_64.nist
@@ -124,4 +128,35 @@ theorem drbg_spec (hL : 0 < L) (zero : ∃ d, inst.zeroed_output = ok d)
     exact ⟨(fun e he => nomatch he), hd⟩
 
 end
+
+/-- P-256's nonce generator, over SHA-256. -/
+theorem drbg_sha256 (h : Sha256Blocks) : Drbg Sha256Hash 32#usize :=
+  drbg_spec (sha256_hashSpec h)
+    (fun k hk /- armv7: hk32 -/ => hmac_key_fallback_spec (sha256_hashSpec h) k hk /- armv7: hk32 -/ rfl)
+    (by decide)
+    ⟨⟨.SHA256, Array.repeat 64#usize 0#u8⟩, by
+      simp [high.hash.Sha256.Insts.RindHighHashHashSha256ContextSha256State.ALGORITHM,
+        high.digest.SHA256, high.digest.Digest.zeroed]⟩ _ (by decide)
+
+/-- `Digest::zeroed` for SHA-384. -/
+private theorem sha384_zeroed :
+    ∃ d, high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.zeroed_output = ok d :=
+  ⟨⟨.SHA384, Array.repeat 64#usize 0#u8⟩, by
+    simp [high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.ALGORITHM,
+      high.digest.SHA384, high.digest.Digest.zeroed]⟩
+
+/-- P-384's nonce generator, over SHA-384. -/
+-- BEGIN x86_64
+theorem drbg_sha384 (h : RunsHmac512) :
+    Drbg high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State 48#usize :=
+  drbg_spec (sha384_hashSpec h.sha512) (key_sha384_spec h) (by decide) sha384_zeroed _ (by decide)
+-- END x86_64
+-- armv7: theorem drbg_sha384 (h : RunsSha512) :
+-- armv7:     Drbg high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State 48#usize :=
+-- armv7:   drbg_spec (sha384_hashSpec h)
+-- armv7:     (fun k hk hk32 => hmac_key_fallback_spec (sha384_hashSpec h) k hk hk32 (by
+-- armv7:       simp [high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.hmac_states,
+-- armv7:         mid.sha2.Sha512State.hmac_sha384, low.generic.hmac_vg.sha384, h.2.1, core.option.Option.map]))
+-- armv7:     (by decide) sha384_zeroed _ (by decide)
+
 end rind.x86_64

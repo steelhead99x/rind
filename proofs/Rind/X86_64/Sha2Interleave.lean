@@ -14,9 +14,6 @@ open VG VG.X86_64 Rind.X86_64.Sha2 rind.x86_64.asm
 
 namespace rind.x86_64.sha2asm
 
-/-- The block completes without fault, with some address trace. -/
-def Runs (l : List Ins) (s u : S) : Prop := ∃ t, execBlock I l s = some (u, t)
-
 theorem runs_cons {i : Ins} {l : List Ins} {s u : S} :
     Runs (i :: l) s u ↔ ∃ w, Rind.X86_64.exec i s = some w ∧ Runs l w u := by
   unfold Runs
@@ -26,12 +23,6 @@ theorem runs_cons {i : Ins} {l : List Ins} {s u : S} :
   | some w => cases execBlock I l w <;> simp
 
 theorem runs_nil {s u : S} : Runs [] s u ↔ s = u := by simp [Runs, execBlock]
-
-theorem Runs.append {a b : List Ins} {s u w : S} (ha : Runs a s u) (hb : Runs b u w) :
-    Runs (a ++ b) s w := by
-  obtain ⟨t, h⟩ := ha
-  obtain ⟨t', h'⟩ := hb
-  exact ⟨t ++ t', by rw [execBlock_append, h]; simp [h']⟩
 
 /-- Take the vector register file from the schedule and the rest from the rounds. -/
 def combine (s v : S) : S :=

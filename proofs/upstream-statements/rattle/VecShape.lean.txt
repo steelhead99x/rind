@@ -1,0 +1,9 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+namespace X86.Insn
+
+def Half.index : Half → Nat
+  | .low => 0
+  | .high => 1
+
+end X86.Insn

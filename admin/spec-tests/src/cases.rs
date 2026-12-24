@@ -2,6 +2,7 @@
 //! against rind.
 
 mod argon;
+mod hand;
 mod hpke;
 
 use std::collections::BTreeMap;
@@ -58,7 +59,6 @@ pub const SECTIONS: &[Section] = &[
         slhdsa::<rind::slh_dsa::SlhDsaSha2_128f>(run, "SLH-DSA-SHA2-128f")
     }),
     ("ed25519", "rest", ed25519),
-    ("ed448", "rest", ed448),
     ("hpke", "rest", hpke::run),
     ("hpke-pq", "models", hpke::run_pq),
     ("pbkdf2-sha1", "rest", |run| pbkdf2(run, "sha1")),
@@ -78,8 +78,12 @@ pub const SECTIONS: &[Section] = &[
         mldsa::<rind::ml_dsa::MlDsa87>(run, "87", 3, 4)
     }),
     ("aes_modes", "rest", aes_modes),
-    ("nohw-cbc", "models", nohw_cbc),
     ("argon-block", "models", argon::run),
+    ("rsa-model", "models", |run| hand::run(run, "rsa-model")),
+    ("der-model", "models", |run| hand::run(run, "der-model")),
+    ("argon2-model", "models", |run| {
+        hand::run(run, "argon2-model")
+    }),
     ("mcu", "models", mcu),
     ("mldsa65.0", "rest", |run| {
         mldsa::<rind::ml_dsa::MlDsa65>(run, "65", 0, 3)
@@ -163,9 +167,28 @@ pub const SECTIONS: &[Section] = &[
     ("chacha", "rest", chacha),
     ("kdfs", "rest", kdfs),
     ("x25519", "rest", x25519),
-    ("x448", "rest", x448),
     ("macs", "rest", macs),
-    ("layout", "models", layout),
+    ("hkdf-model", "models", |run| hand::run(run, "hkdf-model")),
+    ("pbkdf2-model", "models", |run| {
+        hand::run(run, "pbkdf2-model")
+    }),
+    ("digest-model", "models", |run| {
+        hand::run(run, "digest-model")
+    }),
+    ("hmac-model", "models", |run| hand::run(run, "hmac-model")),
+    ("aead-model", "models", |run| hand::run(run, "aead-model")),
+    ("gcm-model", "models", |run| hand::run(run, "gcm-model")),
+    ("xchacha-model", "models", |run| {
+        hand::run(run, "xchacha-model")
+    }),
+    ("reuse-cache", "models", |run| hand::run(run, "reuse-cache")),
+    ("hp-model", "models", |run| hand::run(run, "hp-model")),
+    ("ct-compare-bytes", "models", |run| {
+        hand::run(run, "ct-compare-bytes")
+    }),
+    ("ct-compare-16", "models", |run| {
+        hand::run(run, "ct-compare-16")
+    }),
     ("shuffle", "models", shuffle),
     ("clmul", "models", clmul),
     ("core", "models", crate::core_models::run),
@@ -1602,55 +1625,22 @@ fn mcu_random(run: &mut Run) {
 }
 
 fn mcu_case(run: &mut Run, from: crate::From, data: &[u8; 256], len: usize) {
-    let words: Vec<_> = data[..len]
-        .as_chunks::<4>()
-        .0
+    // rind casts only whole words that start on one; the model also takes a
+    // tail, which holds none.
+    let mut buffer = [0; 259];
+    let start = buffer.as_ptr().align_offset(4);
+    let aligned = &mut buffer[start..][..len & !3];
+    aligned.copy_from_slice(&data[..len & !3]);
+    let words: Vec<_> = crate::low::poly1305_words(aligned)
+        .unwrap()
         .iter()
-        .flat_map(|&w| u32::from_le_bytes(w).to_be_bytes())
+        .flat_map(|word| word.to_be_bytes())
         .collect();
     run.check(
         from,
         "poly-words",
         &["poly-words", &hex(&data[..len])],
         &hex(&words),
-    );
-}
-
-fn nohw_cbc(run: &mut Run) {
-    for blocks in [0, 1, 7, 8, 9, 15, 16, 17] {
-        let message: Vec<u8> = (0..16 * blocks).map(|i| i as u8).collect();
-        nohw_cbc_case(run, Vector, &[0; 16], [1; 16], &message);
-    }
-    for _ in 0..run.random {
-        nohw_cbc_random(run);
-    }
-}
-
-fn nohw_cbc_random(run: &mut Run) {
-    let key = run.rng.aes_key();
-    let iv = run.rng.bytes(16).try_into().unwrap();
-    let message = run.rng.message(512);
-    nohw_cbc_case(run, Rind, &key, iv, &message[..message.len() / 16 * 16]);
-}
-
-fn nohw_cbc_case(run: &mut Run, from: crate::From, key: &[u8], iv: [u8; 16], message: &[u8]) {
-    let mut ciphertext = message.to_vec();
-    rind::cipher::AesCbcEncryptingKey::new(cipher_alg(key.len()), key)
-        .unwrap()
-        .encrypt(
-            rind::cipher::CbcIv::assume_unpredictable(iv),
-            &mut ciphertext,
-        )
-        .unwrap();
-    // The modeled loops take whole blocks before padding. Give decryption
-    // Rust's ciphertext so matching errors in the two loops cannot cancel.
-    let c = hex(&ciphertext[..message.len()]);
-    let m = hex(message);
-    run.check(
-        from,
-        "nohw-cbc",
-        &["nohw-cbc", &hex(key), &hex(&iv), &m, &c],
-        &format!("{c} {m}"),
     );
 }
 
@@ -2415,11 +2405,6 @@ fn x25519(run: &mut Run) {
     x25519_random(run);
 }
 
-fn x448(run: &mut Run) {
-    montgomery_vectors::<56>(run, "x448");
-    montgomery_random::<56>(run, "x448", &rind::agreement::X448, 5);
-}
-
 fn montgomery_vectors<const N: usize>(run: &mut Run, name: &str) {
     let file = format!("{name}_test");
     for (_, t) in wycheproof(run, &file) {
@@ -2560,100 +2545,6 @@ fn ed25519_random(run: &mut Run) {
             Rind,
             "random",
             &["ed25519-verify", &public, &hex(&m), &hex(&bad)],
-            want,
-        );
-    }
-}
-
-fn ed448(run: &mut Run) {
-    // All four canonical small-order points (4-torsion subgroup of Edwards448).
-    run.source("small order");
-    let mut identity = [0u8; 57];
-    identity[0] = 1;
-    let mut neg_identity = [0xffu8; 57];
-    neg_identity[0] = 0xfe;
-    neg_identity[28] = 0xfe;
-    neg_identity[56] = 0x00;
-    let order4_neg = [0u8; 57];
-    let mut order4_pos = [0u8; 57];
-    order4_pos[56] = 0x80;
-    for pt in [identity, neg_identity, order4_neg, order4_pos] {
-        run.check(Vector, "small order", &["ed448-small-key", &hex(&pt)], "1");
-        assert!(matches!(
-            rind::ed448::PublicKey::new(&pt),
-            Err(rind::Error::KeyRejected(ref k)) if k.to_string() == "a small-order point"
-        ));
-    }
-
-    let file = "ed448_test";
-    for (g, t) in wycheproof(run, file) {
-        let key = jh(&g["publicKey"], "pk");
-        verdict(
-            run,
-            &label(file, &t),
-            &["ed448-verify", &key, &jh(&t, "msg"), &jh(&t, "sig")],
-            js(&t, "result"),
-            &["badkey"],
-        );
-    }
-    // RFC 8032 section 7.4 pure Ed448 (empty context) test vectors.
-    run.source("RFC 8032 §7.4");
-    const RFC8032: &[(&str, &str, &str, &str)] = &[
-        (
-            "6c82a562cb808d10d632be89c8513ebf6c929f34ddfa8c9f63c9960ef6e348a3528c8a3fcc2f044e39a3fc5b94492f8f032e7549a20098f95b",
-            "5fd7449b59b461fd2ce787ec616ad46a1da1342485a70e1f8a0ea75d80e96778edf124769b46c7061bd6783df1e50f6cd1fa1abeafe8256180",
-            "-",
-            "533a37f6bbe457251f023c0d88f976ae2dfb504a843e34d2074fd823d41a591f2b233f034f628281f2fd7a22ddd47d7828c59bd0a21bfd3980ff0d2028d4b18a9df63e006c5d1c2d345b925d8dc00b4104852db99ac5c7cdda8530a113a0f4dbb61149f05a7363268c71d95808ff2e652600",
-        ),
-        (
-            "c4eab05d357007c632f3dbb48489924d552b08fe0c353a0d4a1f00acda2c463afbea67c5e8d2877c5e3bc397a659949ef8021e954e0a12274e",
-            "43ba28f430cdff456ae531545f7ecd0ac834a55d9358c0372bfa0c6c6798c0866aea01eb00742802b8438ea4cb82169c235160627b4c3a9480",
-            "03",
-            "26b8f91727bd62897af15e41eb43c377efb9c610d48f2335cb0bd0087810f4352541b143c4b981b7e18f62de8ccdf633fc1bf037ab7cd779805e0dbcc0aae1cbcee1afb2e027df36bc04dcecbf154336c19f0af7e0a6472905e799f1953d2a0ff3348ab21aa4adafd1d234441cf807c03a00",
-        ),
-        (
-            "2ec5fe3c17045abdb136a5e6a913e32ab75ae68b53d2fc149b77e504132d37569b7e766ba74a19bd6162343a21c8590aa9cebca9014c636df5",
-            "79756f014dcfe2079f5dd9e718be4171e2ef2486a08f25186f6bff43a9936b9bfe12402b08ae65798a3d81e22e9ec80e7690862ef3d4ed3a00",
-            "15777532b0bdd0d1389f636c5f6b9ba734c90af572877e2d272dd078aa1e567cfa80e12928bb542330e8409f3174504107ecd5efac61ae7504dabe2a602ede89e5cca6257a7c77e27a702b3ae39fc769fc54f2395ae6a1178cab4738e543072fc1c177fe71e92e25bf03e4ecb72f47b64d0465aaea4c7fad372536c8ba516a6039c3c2a39f0e4d832be432dfa9a706a6e5c7e19f397964ca4258002f7c0541b590316dbc5622b6b2a6fe7a4abffd96105eca76ea7b98816af0748c10df048ce012d901015a51f189f3888145c03650aa23ce894c3bd889e030d565071c59f409a9981b51878fd6fc110624dcbcde0bf7a69ccce38fabdf86f3bef6044819de11",
-            "c650ddbb0601c19ca11439e1640dd931f43c518ea5bea70d3dcde5f4191fe53f00cf966546b72bcc7d58be2b9badef28743954e3a44a23f880e8d4f1cfce2d7a61452d26da05896f0a50da66a239a8a188b6d825b3305ad77b73fbac0836ecc60987fd08527c1a8e80d5823e65cafe2a3d00",
-        ),
-    ];
-    for &(seed, key, m, sig) in RFC8032 {
-        run.check(Vector, "RFC 8032 §7.4", &["ed448-small-key", key], "0");
-        run.check(Vector, "RFC 8032 §7.4", &["ed448-public", seed], key);
-        run.check(Vector, "RFC 8032 §7.4", &["ed448-sign", seed, m], sig);
-        run.check(Vector, "RFC 8032 §7.4", &["ed448-verify", key, m, sig], "1");
-    }
-    for _ in 0..run.random {
-        let seed = run.rng.bytes(57);
-        let m = run.rng.message(500);
-        let key = rind::ed448::KeyPair::from_seed(&seed).unwrap();
-        let public = hex(key.public_key().as_ref());
-        let sig = key.sign(&m);
-        run.check(Rind, "random", &["ed448-public", &hex(&seed)], &public);
-        run.check(
-            Rind,
-            "random",
-            &["ed448-sign", &hex(&seed), &hex(&m)],
-            &hex(sig.as_ref()),
-        );
-        run.check(
-            Rind,
-            "random",
-            &["ed448-verify", &public, &hex(&m), &hex(sig.as_ref())],
-            "1",
-        );
-        let mut bad = sig.as_ref().to_vec();
-        let at = run.rng.below(114);
-        bad[at] ^= 1 << run.rng.below(8);
-        let want = match key.public_key().verify(&m, &bad) {
-            Ok(()) => "1",
-            Err(_) => "0",
-        };
-        run.check(
-            Rind,
-            "random",
-            &["ed448-verify", &public, &hex(&m), &hex(&bad)],
             want,
         );
     }
@@ -4048,7 +3939,10 @@ fn slhdsa_fuzz<P: rind::slh_dsa::ParameterSet>(run: &mut Run, set: &str) {
 }
 
 /// The operations `fuzz_case` selects among, by its first byte modulo this.
-pub const FUZZ_OPERATIONS: u8 = 43;
+pub const FUZZ_OPERATIONS: u8 = 55;
+
+/// The first operation of `hand::CASES`, which come last.
+const HAND_OPERATIONS: usize = FUZZ_OPERATIONS as usize - hand::CASES.len();
 
 /// Keeps the vector driver's comparisons and the fuzzer on the same paths.
 pub(crate) fn fuzz_case(run: &mut Run, selector: u8) {
@@ -4137,39 +4031,15 @@ pub(crate) fn fuzz_case(run: &mut Run, selector: u8) {
         35 => chacha_parts_random(run),
         36 => clmul_random(run),
         37 => shuffle_random(run),
-        38 => layout_random(run),
-        39 => gcm_stream_random(run),
-        40 => nohw_cbc_random(run),
-        41 => argon::random(run),
-        _ => mcu_random(run),
+        38 => gcm_stream_random(run),
+        39 => argon::random(run),
+        40 => mcu_random(run),
+        _ => {
+            const { assert!(HAND_OPERATIONS == 41, "an operation has no case, or two") };
+            let (_, _, random) = hand::CASES[usize::from(operation) - HAND_OPERATIONS];
+            random(run);
+        }
     }
-}
-
-fn layout(run: &mut Run) {
-    for bit in 0..128 {
-        let block = 1u128 << bit;
-        layout_case(run, Vector, block.to_le_bytes(), (!block).to_le_bytes());
-    }
-    for _ in 0..run.random {
-        layout_random(run);
-    }
-}
-
-fn layout_random(run: &mut Run) {
-    let block = run.rng.bytes(16).try_into().unwrap();
-    let mask = run.rng.bytes(16).try_into().unwrap();
-    layout_case(run, Rind, block, mask);
-}
-
-fn layout_case(run: &mut Run, from: crate::From, block: [u8; 16], mask: [u8; 16]) {
-    let block = hex(&block);
-    let mask = hex(&mask);
-    run.check(
-        from,
-        "layout",
-        &["aes-layout", &block, &mask],
-        &format!("{block} {mask} {mask}"),
-    );
 }
 
 /// Cross every selector with every byte position, including the lane boundaries.
@@ -4199,7 +4069,7 @@ fn shuffle_case(run: &mut Run, from: crate::From, table: [u8; 64], indices: [u8;
             shuffled[i] = table[(i & !15) + usize::from(index & 15)];
         }
     }
-    for (op, n) in [("pshufb", 16), ("vpshufb256", 32), ("vpshufb512", 64)] {
+    for (op, n) in [("pshufb", 16), ("vpshufb512", 64)] {
         run.check(
             from,
             "shuffle",
@@ -4243,12 +4113,6 @@ fn clmul_case(run: &mut Run, from: crate::From, imm: u8, a: [u64; 2], b: [u64; 2
         from,
         "clmul",
         &["pclmulqdq", &imm.to_string(), &lanes(a), &lanes(b)],
-        &want,
-    );
-    run.check(
-        from,
-        "clmul",
-        &["pmull", &hex(&x.to_le_bytes()), &hex(&y.to_le_bytes())],
         &want,
     );
 }

@@ -1,16 +1,15 @@
 name: x86-cpu
 
-# Weekly, at its own hour: see TESTING.md, "Scheduled workflows".
+# weekly.yml calls it: see TESTING.md, "Scheduled workflows".
 on:
-  schedule:
-    - cron: "23 8 * * 0"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: x86-cpu-${{ github.ref }}
+  group: x86-cpu-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -43,10 +42,7 @@ jobs:
 
       - uses: ./.github/actions/nix
 
-      # SDE's bubblewrap sandbox needs unprivileged user namespaces.
-      - name: Allow user namespaces
-        if: runner.environment != 'self-hosted'
-        uses: ./.github/actions/sde-apparmor
+      - uses: ./.github/actions/userns
 
       - name: Scan CPU models
         run: |
@@ -89,13 +85,7 @@ jobs:
 
       - uses: ./.github/actions/nix
 
-      # The dev shell's `sde` runs Intel's binaries in a bubblewrap sandbox,
-      # which needs the unprivileged user namespaces Ubuntu's AppArmor denies
-      # an unprofiled program.
-      # See UPSTREAM.md, "Ubuntu's AppArmor denies Intel SDE's sandbox".
-      - name: Allow user namespaces
-        if: runner.environment != 'self-hosted'
-        uses: ./.github/actions/sde-apparmor
+      - uses: ./.github/actions/userns
 
       # SDE's speed depends on the host CPU, so this names it.
       - name: Host CPU

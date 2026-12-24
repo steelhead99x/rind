@@ -1,0 +1,8 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+namespace X86.Insn
+variable {n : Nat}
+
+def product52 (a b : Bits 64) : Bits 104 := Sign.unsigned.product (Bits.zext 52 a) (Bits.zext 52 b)
+
+end X86.Insn

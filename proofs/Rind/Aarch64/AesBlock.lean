@@ -1,6 +1,6 @@
 module
 public import Rind.Aarch64.AesGcm8x192Ops
-public import Rind.Aarch64.Asm
+public import Rind.Aarch64.AsmRuns
 public import Rind.Aarch64.Taint
 public import Rind.Aes
 public import RindIsa.AArch64.AesBlock
@@ -8,8 +8,8 @@ public import RindIsa.AArch64.AesBlock
 
 /-! The single-block AES and key schedule kernels, on the RindIsa programs checked against
 the ELF objects. The functional proof includes the key loads, the last
-round without MixColumns, and the final store. ArmPilot Sail refinements for AESD and AESIMC are in
-`AesBlockSail`. -/
+round without MixColumns, and the final store. `AesSail` states each
+routine's contract on Arm's Sail model. -/
 
 open VG VG.AArch64 VG.VectorCrypto Rind.AArch64.AesBlock rind.vale rind.aarch64.asm
 
@@ -52,14 +52,6 @@ def step (dec : Bool) (x k : BitVec 128) : BitVec 128 :=
 
 def result (dec : Bool) (n : Nat) (x : BitVec 128) (rk : List (BitVec 128)) :=
   last dec ((rk.take (n - 1)).foldl (step dec) x) rk[n - 1]! ^^^ rk[n]!
-
-private def Runs (is : List Ins) (s t : S) := ∃ tr, execBlock I is s = some (t, tr)
-
-private theorem Runs.append {a b : List Ins} {s t u : S} (ha : Runs a s t) (hb : Runs b t u) :
-    Runs (a ++ b) s u := by
-  obtain ⟨_, h⟩ := ha
-  obtain ⟨_, h'⟩ := hb
-  exact ⟨_, execBlock_append_of h h'⟩
 
 private theorem single {s t : S} {i : Ins} (h : Rind.AArch64.exec i s = some t) : Runs [i] s t := by
   unfold Runs
@@ -401,10 +393,6 @@ private theorem rotate192 (x : BitVec 128) :
 private def Wide (base s : S) (mask a b : BitVec 128) (m : Mem) : Prop :=
   s.vg.v .v0 = a ∧ s.vg.v .v6 = b ∧ s.vg.v .v1 = mask ∧ s.vg.v .v2 = 0 ∧
   s.vg.gpr .x1 = base.vg.gpr .x1 ∧ s.vg.mem = m ∧ s.vg.wr = base.vg.wr
-
-private theorem runOf {is : List Ins} {s : S} {P : S → Prop} {u : S} {tr : List Leak}
-    (h : execBlock I is s = some (u, tr)) (hu : P u) : ∃ t, Runs is s t ∧ P t :=
-  ⟨u, ⟨tr, h⟩, hu⟩
 
 set_option maxHeartbeats 1000000 in
 private theorem four {s t : S} {mask a b : BitVec 128} {m : Mem}

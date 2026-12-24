@@ -4,8 +4,8 @@ public import VerifiedGarbage.Impl.P256.Booth
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.CombMixed
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.CombOut
 public import VerifiedGarbage.Proof.Weierstrass.AArch64.P256Literals
-import VerifiedGarbage.Proof.EcKey.AArch64.Lit
-import VerifiedGarbage.Proof.Ecdsa.AArch64.Lit
+import VerifiedGarbage.Impl.EcKey.P256.AArch64
+meta import VerifiedGarbage.Impl.EcKey.P256.AArch64
 import VerifiedGarbage.Proof.Ed25519.AArch64.RowAcc
 import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.RegionsSub
@@ -14,8 +14,6 @@ meta import VerifiedGarbage.Impl.P256.Booth
 meta import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.CombMixed
 meta import VerifiedGarbage.Proof.Weierstrass.AArch64.Forward.CombOut
 meta import VerifiedGarbage.Proof.Weierstrass.AArch64.P256Literals
-meta import VerifiedGarbage.Proof.EcKey.AArch64.Lit
-meta import VerifiedGarbage.Proof.Ecdsa.AArch64.Lit
 meta import VerifiedGarbage.Proof.Ed25519.AArch64.RowAcc
 meta import VerifiedGarbage.Proof.Framework.Offset
 meta import VerifiedGarbage.Proof.Framework.RegionsSub

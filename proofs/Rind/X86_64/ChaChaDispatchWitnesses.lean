@@ -20,12 +20,6 @@ theorem onePass (hs : ∃ s, low.x86_64.cpu.HaveSse41.check = ok (some s)) :
   exact ⟨s, none, Array.repeat 32#usize 0#u8, Array.repeat 12#usize 0#u8, empty,
     (Array.repeat 64#usize 0#u8).to_slice, by decide, by decide, trivial⟩
 
-abbrev SeparateChecks : Prop :=
-  (∃ s, low.x86_64.chacha20.VgState.uninit = ok s) ∧
-  (∃ a, low.x86_64.cpu.HaveAvx512Vl.check = ok a) ∧
-  (∃ b, low.x86_64.cpu.HaveAvx2.check = ok b) ∧
-  low.x86_64.cpu.HaveSsse3.check = ok none ∧ low.x86_64.cpu.HaveSse41.check = ok none
-
 theorem chachaGeneric : hypotheses_of% generic.cipher_spec :=
   ⟨Array.repeat 8#usize 0#u32, Array.repeat 4#usize 0#u32, empty, trivial⟩
 

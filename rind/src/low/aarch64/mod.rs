@@ -13,6 +13,7 @@ pub(crate) mod aes256_gcm_enc_alt;
 pub(crate) mod aes_cbc;
 pub(crate) mod aes_ctr;
 pub(crate) mod aes_gcm;
+mod aes_gcm_short;
 pub(crate) mod aes_gcm_vg;
 pub(crate) mod argon2;
 pub(crate) mod bignum_add;
@@ -80,6 +81,7 @@ pub(crate) mod edwards25519_pdouble;
 pub(crate) mod edwards25519_scalarmulbase;
 pub(crate) mod ghash;
 pub(crate) mod ghash_neon_armv8;
+mod ghash_pmull;
 #[cfg(feature = "ml-dsa")]
 pub(crate) mod mldsa;
 #[cfg(feature = "ml-dsa")]

@@ -192,10 +192,10 @@ def main():
     if bad := foreign_imports(vg / "lean", files):
         fail(f"a file of VG's lean/VerifiedGarbage/ imports a module the scan for sorry and axiom does not read: {'; '.join(bad)}")
     local = ROOT / "proofs/verified-garbage"
-    owned = [p for tree in ("VgOwned", "VerifiedGarbage/Artifacts") for p in (local / tree).rglob("*.lean")]
+    owned = sorted((local / "VgOwned").rglob("*.lean"))
     sorry = [
         str(p.relative_to(base))
-        for base, sources in [(vg, files), (ROOT, sorted(owned))]
+        for base, sources in [(vg, files), (ROOT, owned)]
         for p in sources
         if re.search(r"\b(sorry|admit)\b|" + AXIOM.pattern, code_only(p.read_text()))
     ]

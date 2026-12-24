@@ -53,7 +53,7 @@ def P384Checks : Prop :=
 
 /-- rind's calls into VG's P-384 routines compute rind's spec, as
 `vg_public_key_spec` and `vg_verify_spec` state. `Rind.Aarch64.VgCurveAudit`
-proves this from VG's checked executions. -/
+proves this from VG's proofs, carried to Arm's Sail model. -/
 structure RunsP384Vg : Prop where
   public_key (h : Runs) (vg : low.x86_64.p384_vg.MulBase) (k : mid.p384.PrivateKey)
       (hk : wordsNat k.scalar.val < n384) (x y : Nat)

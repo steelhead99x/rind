@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Exercise module headers and scoped checks through admin/prove lean."""
 
+import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -21,12 +23,29 @@ scratch.mkdir(exist_ok=True)
 with TemporaryDirectory(dir=scratch) as directory:
     root = Path(directory)
     (root / "admin").mkdir()
-    for script in ("prove", "lean-modules", "lean-copies", "lean_source.py", "memory-budget"):
+    for script in ("prove", "lean-modules", "lean-copies", "lean_source.py", "lean_axioms.py", "lean_foundations.py", "s2n_fork.py", "memory-budget"):
         shutil.copy2(ROOT / "admin" / script, root / "admin")
     (root / "admin/lean-copies").chmod(0o755)
 
     # This fixture stops before translation and has no theorem inventory.
-    write(root / "admin/lean_dependencies.py", "import sys\nassert sys.argv[1:] == ['--inputs']\nprint('fixture')\n")
+    shutil.copy2(ROOT / "admin/lean_dependencies.py", root / "admin/real_dependencies.py")
+    write(root / "admin/lean_dependencies.py", """import sys
+from real_dependencies import INPUT_PATHSPECS, cargo_inputs
+if __name__ == "__main__":
+    assert sys.argv[1:] == ["--inputs"]
+    print("fixture")
+""")
+    # What the full run's steps read: the emitted axiom drivers and the committed ones.
+    write(root / "admin/assembly-wrapper-bindings", """import sys
+open(sys.argv[2] + "/generate-aarch64-axioms.lean", "w").write("import Rind.Bound\\n")
+""")
+    for driver in ("test-assembly-axioms", "test-assembly-axioms-x86_64", "vg-contracts", "test-vg-programs",
+                   "test-hol-axioms-aarch64", "test-hol-axioms-armv7"):
+        write(root / f"admin/{driver}.lean", "import Lean\n")
+    write(root / "proofs/Rind/X86_64/Avx512Vectors.lean", "module\npublic import Rind.X86_64.Simd\n")
+    write(root / "proofs/Foundations/Isa/X86_64.lean", "import Rind.X86_64.Program\n")
+    write(root / "proofs/DropCheck.lean", "import Rind.Drop.Aarch64Code\nimport Rind.Drop.X86_64Code\n")
+    write(root / "admin/test-hol-axioms.lean", "import Rind.Hol\nimport Rind.HolOther\n")
 
     # Stub the upstream quote checks and P-256 table generation.
     for script in ("import-fiat", "import-proof-quotes", "proof-quotes", "import-vg-models"):
@@ -63,6 +82,24 @@ with TemporaryDirectory(dir=scratch) as directory:
         assert result.returncode == 42, result
         return result.stderr.splitlines()[0].split(": ")[-1].split()
 
+    def select(base="HEAD"):
+        """What admin/lean-modules prints for --changed, by kind."""
+        result = subprocess.run([sys.executable, "admin/lean-modules", "--changed", base, *families], cwd=root, capture_output=True, text=True)
+        assert result.returncode == 0, result
+        found = {"module": [], "check": [], "build": [], "left": []}
+        for line in result.stdout.splitlines():
+            kind, value = line.split(" ", 1)
+            found[kind].append(value)
+        return found
+
+    def refused(status, message, base="HEAD"):
+        result = subprocess.run([*command, f"--changed={base}"], cwd=root, env=env, capture_output=True, text=True)
+        assert result.returncode == status and message in result.stderr, result
+
+    def restore(*paths):
+        git("checkout", "-q", "HEAD", "--", *paths)
+
+    families = ["X86_64", "Aarch64", "Armv7", "X86_64.MlKem"]
     git("init", "-q")
     write(root / "proofs/Rind/Leaf.lean", "module\n")
     write(root / "proofs/Rind/Mid.lean", "module\npublic meta import all Rind.Leaf\n")
@@ -74,7 +111,7 @@ with TemporaryDirectory(dir=scratch) as directory:
     write(root / "proofs/Rind/X86_64/X25519Agreement.lean", "module\npublic import Rind.X86_64.X25519\n")
     write(root / "proofs/Rind/X86_64/Poly1305Fold.lean", "module\nnamespace rind.x86_64.poly_simd\nopen low.generic.poly1305_simd\n")
     shutil.copy2(ROOT / ".gitignore", root)
-    git("add", "proofs", "admin/prove", "admin/lean-copies")
+    git("add", "proofs", "admin")
     git("commit", "-qm", "base")
     git("update-ref", "refs/remotes/origin/main", "HEAD")
     write(root / "proofs/Rind/Aarch64/Poly1305Fold.lean", "module\nnamespace rind.aarch64.poly_simd\nopen low.generic.poly1305_simd\n")
@@ -149,10 +186,160 @@ with TemporaryDirectory(dir=scratch) as directory:
     assert "Rind.X86_64.MlKem.TypesExternal" not in selected
     write(root / "rind/src/low/portable/aes.rs", "")
     assert "Rind.Armv7.Aes.Funs" in affected("--changed")
-    write(root / "proofs/allowed-axioms.jsonl", "")
-    policy = subprocess.run([*command, "--changed"], cwd=root, env=env, capture_output=True, text=True)
-    assert policy.returncode == 2 and "requires a full" in policy.stderr, policy
-    (root / "proofs/allowed-axioms.jsonl").unlink()
+    (root / "rind/src/low/portable/aes.rs").unlink()
+
+    # Files outside the import graph. Each case changes one of these, and the
+    # last ones what no scoped run can check.
+    write(root / "proofs/Rind/Keccak.lean", "module\n")
+    write(root / "proofs/Rind/X86_64/Cpu.lean", "module\nnamespace rind.x86_64\n-- axiom runs : comment\naxiom cpu.runs : True\n")
+    write(root / "proofs/Rind/Aarch64/Cpu.lean", "module\nnamespace rind.aarch64\naxiom cpu.runs : True\n")
+    write(root / "proofs/Rind/X86_64/CpuUser.lean", "module\nimport Rind.X86_64.Cpu\n")
+    write(root / "proofs/Rind/X86_64/Encoding.lean", "module\nimport Kraken.X64.Parser\n")
+    write(root / "proofs/Rind/X86_64/Simd.lean", "module\n")
+    write(root / "proofs/Rind/X86_64/Program.lean", "module\n")
+    write(root / "proofs/Rind/Drop/Aarch64Code.lean", "module\n")
+    write(root / "proofs/Rind/Drop/X86_64Code.lean", "module\n")
+    for routine in ("Nohw", "Hw"):
+        write(root / f"proofs/Rind/Aarch64/Sha1{routine}Routine.lean", "module\n")
+    for name in ("Bound", "Hol", "HolOther", "Trusted"):
+        write(root / f"proofs/Rind/{name}.lean", "module\n")
+    allowed = root / "proofs/allowed-axioms.jsonl"
+    write(allowed, '["rind","aarch64","cpu","runs"]\n')
+    write(root / "admin/tcb-allowlist", "# header\nproofs/Rind/Trusted.lean trusted\n")
+    write(root / "admin/kernel-replay.lean", "")
+    write(root / "admin/ledger", "")
+    write(root / "admin/translation-cache.sh", "")
+    write(root / "proofs/lean-toolchain", "v1\n")
+    write(root / "proofs/new-policy.toml", "")
+    exemptions = root / "proofs/Rind/CallBoundary.lean"
+
+    def exempt(**rules):
+        write(exemptions, "module\n" + "".join(f"  ⟨`rind.{rule}, {calls}, descriptor⟩,\n" for rule, calls in rules.items()))
+
+    exempt(affine=2, keccak=3)
+    def manifest(**revisions):
+        write(root / "proofs/lake-manifest.json", json.dumps({"packages": [{"name": n, "rev": r} for n, r in revisions.items()]}))
+
+    # The lock holds every crate admin/prove translates.
+    sys.path.insert(0, str(ROOT / "admin"))
+    from lean_dependencies import translated_crates
+
+    def crate(translated="1", dev="1"):
+        crates = {name: translated for name in translated_crates()}
+        write(root / "Cargo.toml", '[workspace.package]\nversion = "1"\n')
+        write(root / "rind/Cargo.toml", '[package]\nname = "rind"\nversion = "1"\n[dependencies]\n'
+              + "".join(f'{name} = "{v}"\n' for name, v in sorted(crates.items())) + f'[dev-dependencies]\ndev = "{dev}"\n')
+        locked = "".join(f'[[package]]\nname = "{name}"\nversion = "{v}"\nsource = "registry"\n' for name, v in (crates | {"dev": dev}).items())
+        write(root / "Cargo.lock", f'version = 4\n{locked}[[package]]\nname = "rind"\nversion = "1"\ndependencies = {json.dumps([*crates, "dev"])}\n')
+
+    manifest(mathlib="1", Kraken="1")
+    crate()
+    git("add", "proofs", "admin", "rind", "Cargo.toml", "Cargo.lock")
+    git("commit", "-qm", "policy fixtures")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    nothing = select()
+    assert not nothing["module"] and not nothing["check"] and len(nothing["left"]) == 3, nothing
+    clean = subprocess.run([*command, "--changed=HEAD"], cwd=root, env=env, capture_output=True, text=True)
+    assert clean.returncode == 0 and clean.stderr.count("left to main's nightly run: ") == 3, clean
+
+    # An allowlist line selects its target's declaring module and what imports it.
+    write(allowed, allowed.read_text() + '["rind","x86_64","cpu","runs"]\n')
+    assert select()["module"] == ["Rind.X86_64.Cpu", "Rind.X86_64.CpuUser"], select()
+    write(allowed, "")
+    assert select()["module"] == ["Rind.Aarch64.Cpu"], select()
+    write(allowed, '["rind","aarch64","cpu","runs"]\n["rind","x86_64","runs"]\n')
+    refused(1, "which no module declares")
+    restore("proofs/allowed-axioms.jsonl")
+
+    write(root / "admin/tcb-allowlist", "# header\nproofs/Rind/Trusted.lean trusted twice\n")
+    assert select()["module"] == ["Rind.Trusted"], select()
+    restore("admin/tcb-allowlist")
+
+    # A step's script runs that step, with a module to scope the run and the
+    # rest of what the step reads. A module the step reads runs it too.
+    write(root / "admin/test-hol-axioms.lean", "import Rind.Hol\nimport Rind.HolOther\n-- edit\n")
+    found = select()
+    assert (found["module"], found["check"], found["build"]) == (["Rind.Keccak"], ["hol"], ["Rind.Hol", "Rind.HolOther"]), found
+    restore("admin/test-hol-axioms.lean")
+    for name, step, build in (("Hol", "hol", ["Rind.HolOther"]), ("Bound", "axioms", []), ("X86_64/Simd", "vectors", []), ("X86_64/Program", "kraken", []),
+                              ("Drop/Aarch64Code", "isa", ["Rind.Drop.X86_64Code"])):
+        write(root / f"proofs/Rind/{name}.lean", "module\n-- edit\n")
+        found = select()
+        assert (found["check"], found["build"]) == ([step], build), found
+        restore(f"proofs/Rind/{name}.lean")
+    write(root / "proofs/DropCheck.lean", "import Rind.Drop.Aarch64Code\n")
+    found = select()
+    assert (found["module"], found["check"], found["build"]) == (["Rind.Keccak"], ["isa"], ["Rind.Drop.Aarch64Code"]), found
+    restore("proofs/DropCheck.lean")
+    write(root / "admin/simd-vectors.rs", "")
+    found = select()
+    assert (found["check"], found["build"]) == (["vectors"], ["Rind.X86_64.Simd"]), found
+    (root / "admin/simd-vectors.rs").unlink()
+    # The assembly is in no import graph.
+    for path, modules in (("lib.rs", None), ("low/x86_64/power5.s", ["Rind.Keccak"]),
+                          ("low/aarch64/aws_lc/sha1_block_data_order_hw.linux.s", ["Rind.Aarch64.Sha1HwRoutine", "Rind.Aarch64.Sha1NohwRoutine"])):
+        write(root / "rind/src" / path, "")
+        found = select()
+        assert "isa" in found["check"] and modules in (None, found["module"]), found
+        (root / "rind/src" / path).unlink()
+
+    driver = (root / "admin/prove").read_text()
+    write(root / "admin/prove", driver + "# edit\n")
+    found = select()
+    assert {"isa", "pilot", "dalek", "fixtures"} <= set(found["check"]) and "vectors" not in found["check"], found
+    assert "what the change to admin/prove affects" in found["left"], found
+    restore("admin/prove")
+
+    # Name what a scoped run cannot check, and an input with no rule of its own.
+    write(root / "admin/kernel-replay.lean", "-- edit\n")
+    found = select()
+    assert found["module"] == ["Rind.Keccak"] and found["check"] == ["fixtures"], found
+    assert any("by the changed admin/kernel-replay.lean" in line for line in found["left"]), found
+    restore("admin/kernel-replay.lean")
+    write(root / "proofs/new-policy.toml", "x = 1\n")
+    found = select()
+    assert not found["module"] and "what the change to proofs/new-policy.toml affects" in found["left"], found
+    restore("proofs/new-policy.toml")
+
+    # Only the dependencies the translations read select them.
+    crate(dev="2")
+    assert not select()["module"], select()
+    crate(translated="2")
+    assert "Rind.X86_64.MlKem.Funs" in (found := select())["module"] and "dalek" in found["check"], found
+    crate()
+
+    # Kraken's importers name it. Everything else is under every proof.
+    manifest(mathlib="1", Kraken="2")
+    assert (found := select())["module"] == ["Rind.X86_64.Encoding"] and found["check"] == ["kraken"], found
+    manifest(mathlib="2", Kraken="1")
+    refused(2, "proofs/lake-manifest.json requires a full `admin/prove lean`: mathlib is under every proof")
+    restore("proofs/lake-manifest.json")
+    write(root / "proofs/lean-toolchain", "v2\n")
+    refused(2, "proofs/lean-toolchain requires a full")
+    restore("proofs/lean-toolchain")
+
+    # The exempt calling rules may lose lines and calls, never gain them.
+    exempt(keccak=2)
+    assert select()["module"] == ["Rind.CallBoundary"], select()
+    for rules, message in (({"affine": 2, "keccak": 4}, "rind.keccak is exempt for 4 calls and was for 3"),
+                           ({"affine": 2, "ghash": 1}, "rind.ghash is exempt for 1 calls and was for 0")):
+        exempt(**rules)
+        refused(1, message)
+    restore("proofs/Rind/CallBoundary.lean")
+
+    # A host that cannot run a step fails only where the diff reaches it.
+    hosts = "uname() { [[ $1 == -m ]] && echo aarch64 || echo 'Linux aarch64'; }\n"
+    block = r"""eval "$(sed -n '/^due() {/,/^}/p; /^skipped=() vectors=/,/^# cake_lpr/p' admin/prove)"; echo ${#skipped[@]}"""
+    for state, want in [
+        ("changed='' modules=() checks=()", 1),
+        ("changed=main modules=(Rind.Keccak) checks=(isa)", 0),
+        ("changed=main modules=(Rind.X86_64.Simd) checks=(vectors)", 1),
+        ("changed=main modules=(Rind.X86_64.Simd) checks=(vectors kraken)", 2),
+    ]:
+        actual = subprocess.check_output([BASH, "-c", f"{hosts}{state}\n{block}"], cwd=root, text=True)
+        assert int(actual) == want, (state, actual)
+
     write(root / "proofs/lakefile.toml", 'name = "trial"\n')
     assert "Rind.X86_64.MlKem.Funs" in affected("--changed")
 
@@ -191,7 +378,7 @@ with TemporaryDirectory(dir=scratch) as directory:
         "proofs/Rind/Qualified.lean": "module.foo\n",
         "proofs/verified-garbage/ArmPilot/Missing.lean": "import Lean\n",
         "proofs/verified-garbage/RindIsa/Prefix.lean": "module₁\n",
-        "proofs/verified-garbage/VerifiedGarbage/Artifacts/Rsa/Missing.lean": "import Lean\n",
+        "proofs/verified-garbage/VgOwned/Artifacts/Rsa/Missing.lean": "import Lean\n",
         "proofs/verified-garbage/VgOwned/Rsa/Missing.lean": "import Lean\n",
     }
     for path, source in bad_files.items():

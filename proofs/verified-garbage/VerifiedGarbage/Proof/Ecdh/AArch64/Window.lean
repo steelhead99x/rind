@@ -4,8 +4,6 @@ public import VerifiedGarbage.Proof.Weierstrass.AArch64.WindowBase
 
 import VerifiedGarbage.Proof.Ecdsa.AArch64.CombLays
 import VerifiedGarbage.Proof.Weierstrass.AArch64.AddConst
-import VerifiedGarbage.Proof.Ecdsa.AArch64.Padd
-public import VerifiedGarbage.Proof.Weierstrass.AArch64.Window
 import VerifiedGarbage.Proof.Ecdsa.AArch64.Stages
 import VerifiedGarbage.Proof.Ecdsa.AArch64.Lays
 import VerifiedGarbage.Proof.Ecdsa.AArch64.SlotOps
@@ -127,14 +125,6 @@ theorem winLayQ (hc : CfgOk c) : WinLay (winQ c) size := by
       have : 8 * c.n * 87 = 8 * c.n * 55 + 256 * c.n := by omega_arith
       omega_arith
 
-/-- The window method's additions, inline or by calls. -/
-theorem winAddOk (hc : CfgOk c) :
-    AddOk (winQ c).M size (· ∈ winSlots (winQ c)) (winQ c).S (winQ c).R (winQ c).E (winQ c).D c.padd :=
-  addOk_of hc.toBaseCfgOk (by
-    rw [winSlots_eq]
-    exact (lay_map' hc rfl rfl rfl (l := roI ++ otherI ++ tblI ++ [EM]) (by decide)).congr fun x => by
-      simp only [List.map_append, List.mem_append, List.map_cons, List.map_nil, List.mem_singleton])
-
 theorem winAQ (hc : CfgOk c) : WinA (winQ c) where
   sl x hx := by
     rw [winSlots_eq] at hx
@@ -218,117 +208,6 @@ theorem combClob_sub {n : Nat} : ∀ r ∈ [Reg.x1, .x2, .x5, .x16, .x17, .x19],
   · exact combClob_mem (by simp)
   · simp [combClob]
 
-/-- `k + 8 Σ_{j<J} 16^j` and its bits, from the slot `ks`, then the window
-method on `P`: `[k]P`. -/
-theorem winMulWith_ok {pa : Option AddFn} (window : Prog isa)
-    (hwindow : WindowOk (winQ c) pa window) (hc : CfgOk c) (hC : Law c.C) {base : Addr} {s : State} (hs : Scr s base size)
-    {g : Reg → BitVec 64} (F : Fixed c base g s.mem) {P : Point c.C} (hP : onCurve c.C P = true)
-    (hpx : sv c base s PX < c.C.p) (hpy : sv c base s PY < c.C.p)
-    (hrep : Rep c.C (tmv c.C c.n base s (c.sl PX)) (tmv c.C c.n base s (c.sl PY))
-      (tmv c.C c.n base s (c.sl ONEP)) P) {ks : Nat} (hks : ks < 45)
-    {rest : Prog isa} {R : State → Prop}
-    (h : ∀ s', WinMulPost c base P (sv c base s ks) s s' → WP isa rest s' R)
-    (hpa : AddOk (winQ c).M size (· ∈ winSlots (winQ c)) (winQ c).S (winQ c).R (winQ c).E (winQ c).D pa)
-    (hr : AddReady base (winQ c).M s.mem (winQ c).S pa)
-    (hfar : AddFar (winQ c).M (winQ c).S (winX c ++ winW (winQ c)) pa)
-    (hksT : ks ≠ TMP := by decide) :
-    WP isa (.seq (c.winPrep (c.sl ks)) (.seq window rest)) s R := by
-  have h0 := hc.n0
-  have h7 := hc.n10
-  have hn := hs.nowrap
-  have hsz : size = 8192 := rfl
-  obtain hpR := unitMod_pow_two hc.p_odd (64 * c.n)
-  have hp3 := hc.p_ge
-  obtain hmont : ∀ x, c.mont x < c.C.p := fun x => Nat.mod_lt _ (by omega_arith)
-  obtain hk : wordsVal s.mem base (c.sl ks) c.n < 2 ^ (64 * c.n) := wordsVal_lt _ _ _ _
-  obtain hrec := recode_lt hk
-  obtain hWK : c.sl WK + 16 * c.n ≤ size := by
-    have := sl_le' c h7 (i := WK + 1) (by decide)
-    simp (disch := decide) only [sl_eq] at this ⊢; rw [Nat.mul_add] at this; omega_arith
-  obtain hKW := sl_lt c (show ks < WK by unfold WK; omega_arith) hksT
-  obtain h16 : (16 : Nat) ^ (16 * c.n + 1) ≤ 2 ^ (64 * (c.n + 1)) := by
-    rw [show (16 : Nat) = 2 ^ 4 by rfl, ← Nat.pow_mul]
-    exact Nat.pow_le_pow_right (by decide) (by omega_arith)
-  have hJ : (winQ c).J = 16 * c.n + 1 := rfl
-  have hK : c.winK = c.sl WK := rfl
-  have hB : c.winBits = c.sl WB := rfl
-  obtain e69 : c.sl WK + 16 * c.n = c.sl WB := by simp (disch := decide) only [sl_eq]; unfold WK WB; omega_arith
-  obtain hB4 : c.sl WB + 8 ≤ 4096 := by
-    simp (disch := decide) only [sl_eq]; unfold WB
-    have : 8 * c.n * 55 ≤ 8 * 9 * 55 := Nat.mul_le_mul_right _ (by omega_arith)
-    omega_arith
-  obtain hBs : c.sl WB + 64 * (c.n + 1) ≤ c.sl WT := by
-    simp (disch := decide) only [sl_eq]; unfold WB WT
-    have : 8 * c.n * 87 = 8 * c.n * 55 + 256 * c.n := by omega_arith
-    omega_arith
-  obtain hTs := sl_le' c h7 (i := WT) (by decide)
-  rw [Cfg.winPrep]
-  refine WP.seq (WP.seq ?_)
-  rw [hK, offset_eq]
-  refine WP.mono (addConst_ok hs (n := c.n) (src := c.sl ks) (dst := c.sl WK)
-    (c := 8 * geom (16 * c.n + 1)) h0 h7 (sl_le c h7 hks) (by omega_arith) (sl_mod8 c _) (sl_mod8 c _)
-    (Or.inl (by omega_arith)) (by omega_arith) (by omega_arith)) fun s₁ ⟨e₁, k₁, O₁⟩ => ?_
-  obtain hs₁ := hs.of_keepRegs k₁ (x0_not_clob _)
-  rw [hB]
-  refine WP.mono (bits_ok hs₁ (n := c.n + 1) (src := c.sl WK) (dst := c.sl WB) (by omega_arith) (by omega_arith)
-    (by omega_arith) (by omega_arith) (by omega_arith) hB4 (Or.inl (by omega_arith))) fun s₂ ⟨b₂, k₂, O₂⟩ => ?_
-  obtain hs₂ := hs₁.of_keepRegs k₂ (by decide)
-  rw [e₁] at b₂
-  obtain U₂ : Unch base (winX c) s.mem s₂.mem :=
-    ((O₁.mono (o' := c.sl WK) (n' := 16 * c.n) (Nat.le_refl _) (by omega_arith)).unch.trans
-      ((O₂.mono (o' := c.sl WB) (n' := 64 * (c.n + 1)) (Nat.le_refl _) (by omega_arith)).unch)).mono
-      (by intro w hw; simpa [winX, hK, hB] using hw)
-  obtain F₂ := F.unch h7 hn fixedOk_winX U₂
-  obtain e₂ : ∀ {i}, i < 45 → i ≠ TMP → sv c base s₂ i = sv c base s i := fun hi hT =>
-    sv_unch U₂ h7 hn hi (apart_winX hi hT)
-  obtain hM₂ := modP_of hc F₂.mp
-  obtain tv : ∀ {i}, i < 45 → i ≠ TMP → tmv c.C c.n base s₂ (c.sl i) = tmv c.C c.n base s (c.sl i) :=
-    fun hi hT => by
-      show toM _ _ (sv c base s₂ _) = toM _ _ (sv c base s _); rw [e₂ hi hT]
-  obtain hF : WinFixed (winQ c) c.C base s₂ P (wordsVal s.mem base (c.sl ks) c.n + 8 * geom (16 * c.n + 1)) := by
-    refine ⟨?_, ?_, fun x hx => ?_, F₂.zero, ?_, fun t ht => ?_⟩
-    · show toM _ _ (wordsVal s₂.mem _ (c.sl AP) c.n) = _; rw [F₂.ap]; exact toM_cmont hc _
-    · show toM _ _ (wordsVal s₂.mem _ (c.sl BM) c.n) = _; rw [F₂.bm]; exact toM_cmont hc _
-    · simp only [winRo, List.mem_cons, List.not_mem_nil, or_false] at hx
-      rcases hx with rfl | rfl | rfl | rfl | rfl | rfl
-      · exact lt_of_eq_of_lt F₂.ap (hmont _)
-      · exact lt_of_eq_of_lt F₂.bm (hmont _)
-      · exact lt_of_eq_of_lt F₂.zero (by omega_arith)
-      · exact lt_of_eq_of_lt (e₂ (i := PX) (by decide) (by decide)) hpx
-      · exact lt_of_eq_of_lt (e₂ (i := PY) (by decide) (by decide)) hpy
-      · exact lt_of_eq_of_lt F₂.onep (Nat.mod_lt _ (by omega_arith))
-    · show Rep _ (tmv c.C c.n base s₂ (c.sl PX)) (tmv c.C c.n base s₂ (c.sl PY))
-        (tmv c.C c.n base s₂ (c.sl ONEP)) P
-      rw [tv (by decide) (by decide), tv (by decide) (by decide), tv (by decide) (by decide)]; exact hrep
-    · rw [hJ] at ht
-      exact b₂ t (by omega_arith)
-  refine WP.seq (WP.mono (hwindow (winLayQ hc) (winAQ hc) hpR hC hc.am3 hP hc.p_lt (hmont 1)
-    (show toM c.C.p (2 ^ (64 * c.n)) (c.mont 1) = 1 by rw [toM_cmont hc]; rfl) hs₂ hM₂ hF
-    (by rw [hJ]; exact hrec) (Nat.le_add_left _ _) hpa
-    (hr.unch hpa (by rw [winSlots_eq]; exact List.mem_map_of_mem (f := c.sl) (show BM ∈ roI ++ otherI ++ tblI by decide)) (by omega_arith) U₂
-      (hfar.mono fun w hw => List.mem_append_left _ hw))
-    (hfar.mono fun w hw => List.mem_append_right _ hw)) fun s₃ ⟨K₃, U₃, M₃, L₃, R₃⟩ => h s₃ ?_)
-  rw [winW_eq] at U₃
-  rw [hJ, Nat.add_sub_cancel] at R₃
-  obtain nc : ∀ {r}, r ∉ combClob c.n → r ∉ clob c.n := fun hr h => hr (clob_combClob _ h)
-  exact ⟨hs₂.of_keepRegs K₃ (x0_not_combClob h7), fun r hr => by
-      rw [K₃.gpr r hr, k₂.gpr r (fun h => hr (combClob_sub r h)), k₁.gpr r (nc hr)],
-    by rw [K₃.rd, k₂.rd, k₁.rd], by rw [K₃.wr, k₂.wr, k₁.wr], U₂.trans U₃, M₃, L₃, R₃⟩
-
-/-- What the window method and the power leave: `R` represents `[k]P`. -/
-theorem winMul_ok (hc : CfgOk c) (hC : Law c.C) {base : Addr} {s : State} (hs : Scr s base size)
-    {g : Reg → BitVec 64} (F : Fixed c base g s.mem) {P : Point c.C} (hP : onCurve c.C P = true)
-    (hpx : sv c base s PX < c.C.p) (hpy : sv c base s PY < c.C.p)
-    (hrep : Rep c.C (tmv c.C c.n base s (c.sl PX)) (tmv c.C c.n base s (c.sl PY))
-      (tmv c.C c.n base s (c.sl ONEP)) P) {ks : Nat} (hks : ks < 45)
-    {rest : Prog isa} {R : State → Prop}
-    (h : ∀ s', WinMulPost c base P (sv c base s ks) s s' → WP isa rest s' R) {pa : Option AddFn}
-    (hpa : AddOk (winQ c).M size (· ∈ winSlots (winQ c)) (winQ c).S (winQ c).R (winQ c).E (winQ c).D pa)
-    (hr : AddReady base (winQ c).M s.mem (winQ c).S pa)
-    (hfar : AddFar (winQ c).M (winQ c).S (winX c ++ winW (winQ c)) pa)
-    (hksT : ks ≠ TMP := by decide) :
-    WP isa (.seq (c.winPrep (c.sl ks)) (.seq (WinCfg.window (winQ c) pa) rest)) s R := winMulWith_ok _ (windowCode_ok _ _) hc hC hs F hP hpx hpy hrep hks h hpa hr hfar hksT
-
 structure WinPost (c : Cfg) (base : Addr) (P : Point c.C) (k : Nat) (s s' : State) : Prop where
   scr : Scr s' base size
   gpr : ∀ r, r ∉ combClob c.n → r ∉ powClob c.n → s'.gpr r = s.gpr r
@@ -340,64 +219,5 @@ structure WinPost (c : Cfg) (base : Addr) (P : Point c.C) (k : Nat) (s s' : Stat
   acc_lt : sv c base s' ACC < c.C.p
   acc : toM c.C.p (2 ^ (64 * c.n)) (sv c base s' ACC) = tmv c.C c.n base s' (c.sl RZ) ^ (c.C.p - 2)
   rz_lt : sv c base s' RZ < c.C.p
-
-/-- `[d]P` by windows, then `Z^(p-2)`. -/
-theorem winPowWith_ok (window : Prog isa) (hwindow : WindowOk (winQ c) c.padd window) (hc : CfgOk c) (hC : Law c.C) {base : Addr} {s : State} (hs : Scr s base size)
-    {g : Reg → BitVec 64} (F : Fixed c base g s.mem) {P : Point c.C} (hP : onCurve c.C P = true)
-    (hpx : sv c base s PX < c.C.p) (hpy : sv c base s PY < c.C.p)
-    (hrep : Rep c.C (tmv c.C c.n base s (c.sl PX)) (tmv c.C c.n base s (c.sl PY))
-      (tmv c.C c.n base s (c.sl ONEP)) P) (hbp : sv c base s EM = sv c base s BM)
-    {rest : Prog isa} {R : State → Prop}
-    (h : ∀ s', WinPost c base P (sv c base s K) s s' → WP isa rest s' R) :
-    WP isa (.seq (c.winPrep (c.sl K)) (.seq window (.seq c.pPow rest))) s R := by
-  have h0 := hc.n0
-  have h7 := hc.n10
-  have hn := hs.nowrap
-  obtain hpR := unitMod_pow_two hc.p_odd (64 * c.n)
-  obtain hr : AddReady base (winQ c).M s.mem (winQ c).S c.padd := by
-    cases h : c.padd with
-    | none => trivial
-    | some f =>
-      obtain ⟨name, bAt, mulf⟩ := f
-      obtain rfl : bAt = c.sl EM := padd_bAt h
-      exact hbp
-  obtain hfar : AddFar (winQ c).M (winQ c).S (winX c ++ winW (winQ c)) c.padd := by
-    cases h : c.padd with
-    | none => trivial
-    | some f =>
-      obtain ⟨name, bAt, mulf⟩ := f
-      obtain rfl : bAt = c.sl EM := padd_bAt h
-      intro w hw
-      rw [winW_eq] at hw
-      exact ⟨apart_append (apart_winX (i := EM) (by decide)) (apart_slW (i := EM) (by decide)) w hw,
-        apart_append (apart_winX (i := BM) (by decide)) (apart_slW (i := BM) (by decide)) w hw⟩
-  refine winMulWith_ok window hwindow hc hC hs F hP hpx hpy hrep (ks := K) (by decide) (hpa := winAddOk hc) (hr := hr)
-    (hfar := hfar) fun s₃ W => ?_
-  obtain F₃ := F.unch h7 hn (fixedOk_winX.append (fixedOk_slW (by decide))) W.unch
-  obtain rz₃ : wordsVal s₃.mem base (c.sl RZ) c.n < c.C.p := W.lt _ (by simp)
-  refine WP.seq (WP.mono (pPow_ok hc W.scr W.mod rz₃)
-    fun s₄ ⟨K₄, U₄, lt₄, v₄⟩ => h s₄ ?_)
-  obtain r₄ : ∀ {i}, i < 45 → i ∉ [ACC, TMP] → sv c base s₄ i = sv c base s₃ i := fun hi h₁ =>
-    sv_unch U₄ h7 hn hi (apart_chainWc hc hi h₁)
-  refine ⟨W.scr.of_keepRegs K₄ (x0_not_powClob h7), fun r hr hr' => ?_, by rw [K₄.rd, W.rd],
-    by rw [K₄.wr, W.wr], (W.unch.trans U₄).mono (by simp), ?_, lt₄, ?_, ?_⟩
-  · rw [K₄.gpr r hr', W.gpr r hr]
-  · show Rep _ (toM _ _ (sv c base s₄ RX)) (toM _ _ (sv c base s₄ RY)) (toM _ _ (sv c base s₄ RZ)) _
-    rw [r₄ (i := RX) (by decide) (by decide), r₄ (i := RY) (by decide) (by decide),
-      r₄ (i := RZ) (by decide) (by decide)]
-    exact W.q
-  · show _ = toM _ _ (sv c base s₄ RZ) ^ _
-    rw [r₄ (i := RZ) (by decide) (by decide)]
-    exact v₄
-  · rw [r₄ (i := RZ) (by decide) (by decide)]; exact rz₃
-
-theorem winPow_ok (hc : CfgOk c) (hC : Law c.C) {base : Addr} {s : State} (hs : Scr s base size)
-    {g : Reg → BitVec 64} (F : Fixed c base g s.mem) {P : Point c.C} (hP : onCurve c.C P = true)
-    (hpx : sv c base s PX < c.C.p) (hpy : sv c base s PY < c.C.p)
-    (hrep : Rep c.C (tmv c.C c.n base s (c.sl PX)) (tmv c.C c.n base s (c.sl PY))
-      (tmv c.C c.n base s (c.sl ONEP)) P) (hbp : sv c base s EM = sv c base s BM)
-    {rest : Prog isa} {R : State → Prop}
-    (h : ∀ s', WinPost c base P (sv c base s K) s s' → WP isa rest s' R) :
-    WP isa (.seq (c.winPrep (c.sl K)) (.seq (WinCfg.window (winQ c) c.padd) (.seq c.pPow rest))) s R  := winPowWith_ok _ (windowCode_ok _ _) hc hC hs F hP hpx hpy hrep hbp h
 
 end VG.Proof.Ecdh.AArch64

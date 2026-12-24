@@ -18,7 +18,6 @@ meta import VerifiedGarbage.Proof.Framework.Contract
 meta import VerifiedGarbage.Proof.Framework.Offset
 meta import VerifiedGarbage.Proof.Framework.RegionsSub
 meta import VerifiedGarbage.Proof.Gcm.X86_64.Contract
-public import VerifiedGarbage.Proof.Gcm.Contract
 
 /-!
 # GHASH with VPCLMULQDQ

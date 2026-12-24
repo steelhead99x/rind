@@ -1,6 +1,7 @@
 module
 
-public import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJacIter
+public import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJacDbls
+public import VerifiedGarbage.Proof.Weierstrass.PrimeOrder
 import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJacEntry
 public import VerifiedGarbage.Proof.Weierstrass.Window5
 import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJacBuild
@@ -10,9 +11,7 @@ import VerifiedGarbage.Proof.Mont.X86_64.Ops
 import VerifiedGarbage.Proof.Weierstrass.WinJacMath
 import VerifiedGarbage.Proof.Framework.AddrArith
 import VerifiedGarbage.Proof.Framework.X86_64.Exec
-import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJac
 import VerifiedGarbage.Proof.Weierstrass.X86_64.ForwardField
-import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJacStep
 import VerifiedGarbage.Proof.Weierstrass.X86_64.TCombJDigit
 import VerifiedGarbage.Proof.Weierstrass.X86_64.Unch
 import VerifiedGarbage.Proof.Weierstrass.X86_64.Loop
@@ -1218,190 +1217,11 @@ theorem jstepA_pt (hC : Law C) (hM3 : AM3 C) (hO : PrimeOrder C) {P : Point C} (
 
 /-! ## An iteration -/
 
-/-- The loop's invariant: `JInv`, with the table's `Z` one. -/
-def JInvA (K : JacWinCfg) (C : Curve) (base : Addr) (size : Nat) (P : Point C) (s₀ : State)
-    (k j : Nat) (s : State) : Prop :=
-  JInv K C base size P s₀ k j s ∧ JTblOne K base s
-
 theorem JTblOne.loopW (hL : JacWinLay K size) {base : Addr} {s s' : State} (h : JTblOne K base s)
     (hU : Unch base (jwLoopW K) s.mem s'.mem) (hn : base.toNat + size ≤ 2 ^ 64) : JTblOne K base s' :=
   fun m h1 h16 => by
     rw [jgWord_unch hL hU hn (by omega_arith) (loopW_apart hL (by omega_arith))]
     exact h m h1 h16
-
-/-- An iteration, `1 ≤ j ≤ J`: `R = 32 R + [d_{j-1}]P`. -/
-theorem jstepA_ok (hL : JacWinLay K size) (hp : UnitMod C.p (2 ^ (64 * K.M.n))) (hC : Law C) (hM3 : AM3 C)
-    (hO : PrimeOrder C) {dbl : Pt → Prog isa} (hD : DblOk K.M K.S C dbl) {P : Point C}
-    (hP : onCurve C P = true) (hP0 : P ≠ .infinity) (hn17 : 17 ≤ C.n % 32) (hn64 : 64 ≤ C.n)
-    (hpn : C.p < 2 ^ (64 * K.M.n)) (hone_lt : K.one < C.p) (hone : toM C.p (2 ^ (64 * K.M.n)) K.one = 1)
-    {base : Addr} {s₀ : State} {k : Nat} (hF : JacWinFixed K C base s₀ P k) {j : Nat}
-    (hj1 : 1 ≤ j) (hjJ : j ≤ K.J) {s : State} (hI : JInvA K C base size P s₀ k j s) :
-    WP isa (K.stepA dbl).inline s fun s' => JInvA K C base size P s₀ k (j - 1) s' ∧
-      s'.zf = some (decide (j - 1 = 0)) := by
-  obtain ⟨hI, hO1⟩ := hI
-  obtain ⟨Q, hQ, hQe, R₀⟩ := hI.st
-  have hn := R₀.fr.scr.nowrap
-  have hJ := hL.J
-  obtain ⟨tx, ty, tz, -, -⟩ := hL.TS_eq
-  obtain ⟨mx, my, mz, -, -⟩ := hL.T_mem
-  rw [JacWinCfg.stepA]
-  simp only [Code.inline]
-  refine WP.seq (WP.mono (decRbx_ok s hj1 (by omega_arith) hI.rbx) fun s₁ ⟨b₁, k₁⟩ => ?_)
-  obtain R₁ := R₀.rbxKeeps hL k₁
-  have m₁ : s₁.mem = s.mem := k₁.2.1
-  rw [← mul_one_pt Q] at R₁
-  refine WP.seq (WP.mono (dbls_ok hL hC hD hQ (j := j - 1) (by omega_arith) b₁ R₁) fun s₂ ⟨R₂, b₂, U₂⟩ => ?_)
-  obtain O₂ : JTblOne K base s₂ := (show JTblOne K base s₁ from fun m h1 h16 => by
-    rw [m₁]; exact hO1 m h1 h16).loopW hL U₂ hn
-  refine WP.seq (WP.mono (jentryA_ok hL hF hpn hone_lt (j := j - 1) (by omega_arith) R₂.fr R₂.tbl O₂ b₂) fun s₃ h₃ =>
-    WP.seq (WP.mono h₃ fun s₄ E₄ => ?_))
-  -- `R` is not written by the entry.
-  obtain hRe : ∀ x ∈ [K.R.x, K.R.y, K.R.z], wordsVal s₄.mem base x K.M.n = wordsVal s₂.mem base x K.M.n := by
-    intro x hx
-    obtain hxo : x ∈ jwOther K := by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx; rcases hx with rfl | rfl | rfl <;> jw_mem
-    refine E₄.unch.wordsVal (fun w hw => ?_) (by have := hL.le (other_mem hxo); omega_arith)
-    rcases List.mem_append.mp hw with hw | hw
-    · obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hw
-      exact hL.jg_apart (List.mem_append_right _ hxo) (by have := List.mem_range.mp hc; omega_arith)
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
-      rcases hw with rfl | rfl
-      · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-        rcases hx with rfl | rfl | rfl
-        · exact hL.ap_oth (i := 0) (j := 6) (by decide) (by decide) (by decide)
-        · exact hL.ap_oth (i := 1) (j := 6) (by decide) (by decide) (by decide)
-        · exact hL.ap_oth (i := 2) (j := 6) (by decide) (by decide) (by decide)
-      · exact hL.lay.tmp x (other_mem hxo)
-  obtain U₄ : Unch base (jwLoopW K) s₂.mem s₄.mem := E₄.unch.mono (jent_loopW K)
-  -- `T`'s `Z` is one.
-  obtain tz1 : 1 ≤ magH 16 (Window5.nib (k + JacWinCfg.offset K.J) (j - 1)) →
-      tmv C K.M.n base s₄ K.E.z = 1 := fun _ => by
-    show toM _ _ _ = 1
-    rw [← tz, E₄.one, hone]
-  -- `D = R + T`.
-  obtain V₄ : ∀ x ∈ [K.R.x, K.R.y, K.R.z, K.E.x, K.E.y],
-      x ∈ jwSlots K ∧ wordsVal s₄.mem base x K.M.n < C.p := by
-    intro x hx
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl | rfl | rfl | rfl
-    · exact ⟨by jw_mem, by rw [hRe _ (by simp)]; exact R₂.lt _ (by simp)⟩
-    · exact ⟨by jw_mem, by rw [hRe _ (by simp)]; exact R₂.lt _ (by simp)⟩
-    · exact ⟨by jw_mem, by rw [hRe _ (by simp)]; exact R₂.lt _ (by simp)⟩
-    · exact ⟨mx, by rw [← tx]; exact E₄.lt 0 (by decide)⟩
-    · exact ⟨my, by rw [← ty]; exact E₄.lt 1 (by decide)⟩
-  obtain I₄ : Inv K.M base size C.p (· ∈ jwSlots K) [K.R.x, K.R.y, K.R.z, K.E.x, K.E.y]
-      (tmv C K.M.n base s₄) s₄ :=
-    ⟨E₄.fr.scr, E₄.fr.mod, fun x hx => (V₄ x hx).1, fun x hx => (V₄ x hx).2, fun _ _ => rfl⟩
-  refine WP.seq (WP.mono (madd_ok hL hp I₄ (fun x hx => hx)) fun s₅ ⟨k₅, E₅, I₅, v₅⟩ => ?_)
-  obtain U₅ : Unch base (jwLoopW K) s₄.mem s₅.mem := k₅.loopW (rcbW_loopW (by
-    intro x hx; simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl | rfl <;> exact other_loopW (by jw_mem)))
-  obtain F₅ := E₄.fr.next hL (k₅.scr E₄.fr.scr) k₅.regs U₅ (jwLoopW_sub K)
-  obtain hb₅ : s₅.gpr .rbx = BitVec.ofNat 64 (j - 1) := by
-    rw [k₅.gpr _ (rbx_not_clob _), E₄.keep.gpr _ (rbx_not_clob _), b₂]
-  -- `R` and `T` survive the addition.
-  obtain keep₅ : ∀ x ∈ [K.R.x, K.R.y, K.R.z, K.E.x, K.E.y, K.E.z],
-      wordsVal s₅.mem base x K.M.n = wordsVal s₄.mem base x K.M.n := by
-    intro x hx
-    obtain hxs : x ∈ jwSlots K := by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-      rcases hx with rfl | rfl | rfl | rfl | rfl | rfl
-      · jw_mem
-      · jw_mem
-      · jw_mem
-      · exact mx
-      · exact my
-      · exact mz
-    refine (ProgKeep.unch k₅).wordsVal (fun w hw => ?_) (by have := hL.le hxs; omega_arith)
-    rcases List.mem_append.mp hw with hw | hw
-    · obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hw
-      exact cadd_apart hL x hx y hy
-    · rw [List.mem_singleton.mp hw]; exact hL.lay.tmp x hxs
-  refine WP.mono (jmask_ok hL hF (i := j - 1) (by omega_arith) F₅ hb₅) fun s₆ ⟨F₆, U₆, b₆, z₆, w₆⟩ => ?_
-  rw [offset_eq] at w₆
-  have ent := E₄.ent
-  rw [offset_eq] at ent tz1
-  obtain R5 : ∀ x ∈ [K.R.x, K.R.y, K.R.z], wordsVal s₅.mem base x K.M.n = wordsVal s₂.mem base x K.M.n :=
-    fun x hx => by
-      rw [keep₅ x (List.mem_append_left [K.E.x, K.E.y, K.E.z] hx), hRe x hx]
-  obtain T5 : ∀ x ∈ [K.E.x, K.E.y, K.E.z], wordsVal s₅.mem base x K.M.n = wordsVal s₄.mem base x K.M.n :=
-    fun x hx => keep₅ x (List.mem_append_right [K.R.x, K.R.y, K.R.z] hx)
-  obtain hz : wordsVal s₅.mem base K.R.z K.M.n = 0 ↔ tmv C K.M.n base s₂ K.R.z = 0 := by
-    rw [R5 _ (by simp)]; exact (toM_eq_zero_iff hp (R₂.lt _ (by simp))).symm
-  obtain Dv : ∀ x ∈ [K.D.x, K.D.y, K.D.z], tmv C K.M.n base s₅ x = E₅ x ∧
-      wordsVal s₅.mem base x K.M.n < C.p := fun x hx =>
-    ⟨I₅.val x (List.mem_append_left _ hx), I₅.lt x (List.mem_append_left _ hx)⟩
-  obtain tvR : ∀ x ∈ [K.R.x, K.R.y, K.R.z], toM C.p (2 ^ (64 * K.M.n)) (wordsVal s₅.mem base x K.M.n) =
-      tmv C K.M.n base s₂ x := fun x hx => by rw [R5 x hx]
-  obtain tvT : ∀ x ∈ [K.E.x, K.E.y, K.E.z], toM C.p (2 ^ (64 * K.M.n)) (wordsVal s₅.mem base x K.M.n) =
-      tmv C K.M.n base s₄ x := fun x hx => by rw [T5 x hx]
-  obtain tR : ∀ x ∈ [K.R.x, K.R.y, K.R.z], tmv C K.M.n base s₄ x = tmv C K.M.n base s₂ x := fun x hx => by
-    show toM _ _ _ = toM _ _ _; rw [hRe x hx]
-  rw [tR _ (by simp), tR _ (by simp), tR _ (by simp)] at v₅
-  obtain ex : tmv C K.M.n base s₆ K.R.x =
-      if magH 16 (Window5.nib (k + 16 * Window5.geom K.J) (j - 1)) = 0 then tmv C K.M.n base s₂ K.R.x
-      else if tmv C K.M.n base s₂ K.R.z = 0 then tmv C K.M.n base s₄ K.E.x else E₅ K.D.x := by
-    obtain w : wordsVal s₆.mem base K.R.x K.M.n = _ := w₆ 0 (by decide)
-    show toM _ _ _ = _
-    rw [w]
-    exact tmv_sel hz (tvR K.R.x (by simp)) (tvT K.E.x (by simp)) (Dv K.D.x (by simp)).1
-  obtain ey : tmv C K.M.n base s₆ K.R.y =
-      if magH 16 (Window5.nib (k + 16 * Window5.geom K.J) (j - 1)) = 0 then tmv C K.M.n base s₂ K.R.y
-      else if tmv C K.M.n base s₂ K.R.z = 0 then tmv C K.M.n base s₄ K.E.y else E₅ K.D.y := by
-    obtain w : wordsVal s₆.mem base K.R.y K.M.n = _ := w₆ 1 (by decide)
-    show toM _ _ _ = _
-    rw [w]
-    exact tmv_sel hz (tvR K.R.y (by simp)) (tvT K.E.y (by simp)) (Dv K.D.y (by simp)).1
-  obtain ez : tmv C K.M.n base s₆ K.R.z =
-      if magH 16 (Window5.nib (k + 16 * Window5.geom K.J) (j - 1)) = 0 then tmv C K.M.n base s₂ K.R.z
-      else if tmv C K.M.n base s₂ K.R.z = 0 then tmv C K.M.n base s₄ K.E.z else E₅ K.D.z := by
-    obtain w : wordsVal s₆.mem base K.R.z K.M.n = _ := w₆ 2 (by decide)
-    show toM _ _ _ = _
-    rw [w]
-    exact tmv_sel hz (tvR K.R.z (by simp)) (tvT K.E.z (by simp)) (Dv K.D.z (by simp)).1
-  obtain vx := congrArg Prod.fst v₅
-  obtain vy := congrArg (fun p => p.2.1) v₅
-  obtain vz := congrArg (fun p => p.2.2) v₅
-  dsimp only at vx vy vz
-  rw [vx] at ex; rw [vy] at ey; rw [vz] at ez
-  obtain hR := jstepA_pt hC hM3 hO hP hP0 hn17 hn64 (k := k) (i := j - 1) (J := K.J) (by omega_arith)
-    (hC.onCurve_mul hQ 32) (fun hk => by
-      rw [hQe hk, Window5.mul_mul hC hP, show j - 1 + 1 = j by omega_arith]) R₂.rep
-    (Z2 := tmv C K.M.n base s₄ K.E.z) (X2 := tmv C K.M.n base s₄ K.E.x) (Y2 := tmv C K.M.n base s₄ K.E.y)
-    (fun h => by
-      obtain j1 := ent h
-      rw [tx, ty, tz] at j1
-      exact ⟨j1, tz1 h⟩)
-  obtain ⟨Q', hQ', hQe', hR⟩ := hR
-  obtain U₂₆ : Unch base (jwLoopW K) s₂.mem s₆.mem :=
-    ((U₄.trans U₅).trans U₆).mono fun w hw => by
-      simp only [List.mem_append] at hw; rcases hw with (hw | hw) | hw <;> exact hw
-  refine ⟨⟨⟨⟨Q', hQ', hQe', F₆, ((R₂.tbl.loopW hL U₄ hn (by decide)).loopW hL U₅ hn (by decide)).loopW hL U₆ hn
-    (by decide), fun x hx => ?_, ?_⟩, b₆⟩, O₂.loopW hL U₂₆ hn⟩, z₆⟩
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl | rfl
-    · have w : wordsVal s₆.mem base K.R.x K.M.n = _ := w₆ 0 (by decide)
-      rw [w]; split
-      · rw [R5 _ (by simp)]; exact R₂.lt _ (by simp)
-      · split
-        · rw [T5 _ (by simp)]; exact (V₄ _ (by simp)).2
-        · exact (Dv _ (by simp)).2
-    · have w : wordsVal s₆.mem base K.R.y K.M.n = _ := w₆ 1 (by decide)
-      rw [w]; split
-      · rw [R5 _ (by simp)]; exact R₂.lt _ (by simp)
-      · split
-        · rw [T5 _ (by simp)]; exact (V₄ _ (by simp)).2
-        · exact (Dv _ (by simp)).2
-    · have w : wordsVal s₆.mem base K.R.z K.M.n = _ := w₆ 2 (by decide)
-      rw [w]; split
-      · rw [R5 _ (by simp)]; exact R₂.lt _ (by simp)
-      · split
-        · rw [T5 _ (by simp), ← tz]; exact E₄.lt 2 (by decide)
-        · exact (Dv _ (by simp)).2
-  · rw [ex, ey, ez]
-    exact hR
-
-/-! ## The window method -/
 
 /-- What the method reads at the start survives what the table's building
 and normalization write. -/
@@ -1433,129 +1253,5 @@ theorem JacWinFixed.unchA (hL : JacWinLay K size) {base : Addr} {s s' : State} {
       · have := hL.bits_w w hw; omega_arith
       · have := hI.bits w hw; omega_arith) (by omega_arith)]
     exact hF.bits t ht
-
-/-- `[k]P` into `R`, in projective coordinates, for `k` whose bits plus
-`offset J` are the table at `K.bits`, if `k < n`, by the window method with
-the table made affine, `inv` leaving `R.z^(p-2)` in `E.x`; only `invClob`,
-`jwW` and what `inv` writes change. -/
-theorem winJacA_ok (hL : JacWinLay K size) (hp : UnitMod C.p (2 ^ (64 * K.M.n))) (hC : Law C)
-    (hM3 : AM3 C) (hO : PrimeOrder C) {dbl : Pt → Prog isa} (hD : DblOk K.M K.S C dbl)
-    (hpn : C.p < 2 ^ (64 * K.M.n)) (hone_lt : K.one < C.p) (hone : toM C.p (2 ^ (64 * K.M.n)) K.one = 1)
-    (hn17 : 17 ≤ C.n % 32) (hn64 : 64 ≤ C.n) {P : Point C} (hP : onCurve C P = true) {k : Nat}
-    (hkJ : k + JacWinCfg.offset K.J < 32 ^ K.J) {inv : Prog isa} {IW : List (Nat × Nat)} {base : Addr}
-    (hI : InvSpecJ K C base size inv IW) {s₀ : State}
-    (hs₀ : Scr s₀ base size) (hM₀ : ModOkW K.M size C.p s₀.mem base) (hF₀ : JacWinFixed K C base s₀ P k) :
-    WP isa (K.windowA inv dbl).inline s₀ fun s' => KeepRegs (invClob K.M.n) s₀ s' ∧
-      Unch base (jwW K ++ IW) s₀.mem s'.mem ∧ ModOkW K.M size C.p s'.mem base ∧
-      (∀ x ∈ [K.R.x, K.R.y, K.R.z], wordsVal s'.mem base x K.M.n < C.p) ∧
-      (k < C.n → Rep C (tmv C K.M.n base s' K.R.x) (tmv C K.M.n base s' K.R.y)
-        (tmv C K.M.n base s' K.R.z) (mul k P)) := by
-  have hn := hs₀.nowrap
-  have hJ := hL.J
-  obtain hP0 : P ≠ .infinity := by
-    intro h
-    have := hF₀.pt
-    rw [h, hF₀.pz] at this
-    exact hC.one_ne_zero this.2.2
-  obtain pc : ∀ r ∈ powClob K.M.n, r ∈ invClob K.M.n := fun r h => List.mem_cons_of_mem _ h
-  rw [JacWinCfg.windowA]
-  simp only [Code.inline]
-  refine WP.seq (WP.mono (jbuild_ok hL hp hC hM3 hO hP hP0 (by omega_arith) hs₀ hM₀ hF₀.toJacWinPt) fun s₁ ⟨F₁, T₁⟩ => ?_)
-  refine WP.seq (WP.mono (normA_ok hL hp hC hpn hone_lt hone hI F₁.scr F₁.mod T₁)
-    fun s ⟨hs, Kn, Un, hM, T₂, O₂⟩ => ?_)
-  obtain U₀ : Unch base (jwW K ++ IW) s₀.mem s.mem := (F₁.unch.trans Un).mono fun w hw => by
-    simp only [List.mem_append] at hw ⊢; rcases hw with hw | hw | hw <;> simp [hw]
-  obtain hF : JacWinFixed K C base s P k := hF₀.unchA hL hI U₀ hn
-  obtain K₀ : KeepRegs (invClob K.M.n) s₀ s := (F₁.keep.mono pc).trans Kn
-  refine WP.seq (WP.mono (jfirst_ok hL hC hP hF hkJ (JFrame.refl hs hM) T₂) fun s₂ ⟨I₂, U₂⟩ => ?_)
-  refine WP.seq (WP.mono (countLoop_ok (Q := fun t => JInvA K C base size P s k 0 t)
-    (Inv := fun j t => JInvA K C base size P s k j t) (n := K.J - 1)
-    (fun j t h1 h2 hi => jstepA_ok hL hp hC hM3 hO hD hP hP0 hn17 hn64 hpn hone_lt hone hF h1 (by omega_arith) hi)
-    (fun _ h => h) (by omega_arith) ⟨I₂, O₂.loopW hL U₂ hn⟩) fun s₃ ⟨I₃, _⟩ => ?_)
-  obtain ⟨Q, -, hQe, R₃⟩ := I₃.st
-  rw [Window5.winE_zero'] at hQe
-  -- `Y = 1` where `Z = 0`.
-  have hs₃ := R₃.fr.scr
-  obtain hz₃ : wordsVal s₃.mem base K.zero K.M.n = 0 := by rw [R₃.fr.ro hL (by jw_mem)]; exact hF.zero
-  obtain ayz : K.R.y + 8 * K.M.n ≤ K.zero ∨ K.zero + 8 * K.M.n ≤ K.R.y :=
-    hL.ap (by jw_mem) (by jw_mem) (fun e => hL.ro K.zero (by jw_mem) (by rw [← e]; jw_mem))
-  refine WP.seq (WP.mono (outFix_ok K.tc hs₃ hL.n0 (Nat.lt_trans hone_lt hpn)
-    (show K.R.y + 8 * K.M.n ≤ size from hL.le (by jw_mem)) (show K.R.z + 8 * K.M.n ≤ size from hL.le (by jw_mem))
-    (show K.zero + 8 * K.M.n ≤ size from hL.le (by jw_mem)) ayz hz₃) fun s₄ ⟨ey₄', k₄, O₄'⟩ => ?_)
-  have ey₄ : wordsVal s₄.mem base K.R.y K.M.n = if wordsVal s₃.mem base K.R.z K.M.n = 0 then K.one
-      else wordsVal s₃.mem base K.R.y K.M.n := ey₄'
-  have O₄ : Outside base K.R.y (8 * K.M.n) s₃.mem s₄.mem := O₄'
-  obtain hs₄ := hs₃.of_keepRegs k₄ (by decide)
-  obtain b64 : ∀ x ∈ jwSlots K, x + 8 * K.M.n ≤ 2 ^ 64 := fun x hx => by have := hL.le hx; omega_arith
-  obtain ex₄ : wordsVal s₄.mem base K.R.x K.M.n = wordsVal s₃.mem base K.R.x K.M.n :=
-    O₄.wordsVal (hL.ap_oth (i := 0) (j := 1) (by decide) (by decide) (by decide)) (b64 _ (by jw_mem))
-  obtain ez₄ : wordsVal s₄.mem base K.R.z K.M.n = wordsVal s₃.mem base K.R.z K.M.n :=
-    O₄.wordsVal (hL.ap_oth (i := 2) (j := 1) (by decide) (by decide) (by decide)) (b64 _ (by jw_mem))
-  obtain U₄ : Unch base (jwLoopW K) s₃.mem s₄.mem := O₄.unch.mono fun w hw => by
-    rw [List.mem_singleton.mp hw]; exact other_loopW (by jw_mem)
-  obtain F₄ := R₃.fr.next hL hs₄ (k₄.mono (sub_powClob (by decide))) U₄ (jwLoopW_sub K)
-  obtain hlt₄ : ∀ x ∈ [K.R.x, K.R.y, K.R.z], wordsVal s₄.mem base x K.M.n < C.p := by
-    intro x hx
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl | rfl
-    · rw [ex₄]; exact R₃.lt _ (by simp)
-    · rw [ey₄]; split
-      · exact hone_lt
-      · exact R₃.lt _ (by simp)
-    · rw [ez₄]; exact R₃.lt _ (by simp)
-  obtain hSlR : ∀ x ∈ [K.R.x, K.R.y, K.R.z], x ∈ jwSlots K := by
-    intro x hx; simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl | rfl <;> jw_mem
-  obtain I₄ : Inv K.M base size C.p (· ∈ jwSlots K) [K.R.x, K.R.y, K.R.z] (tmv C K.M.n base s₄) s₄ :=
-    ⟨hs₄, F₄.mod, hSlR, hlt₄, fun _ _ => rfl⟩
-  obtain hS : ∀ op ∈ K.tc.outOps, ∀ x ∈ op.out :: op.ins, x ∈ jwSlots K := by
-    intro op hop x hx
-    simp only [TCombCfg.outOps, JacWinCfg.tc, List.mem_cons, List.not_mem_nil, or_false] at hop
-    rcases hop with rfl | rfl | rfl <;>
-      simp only [FOp.out, FOp.ins, List.mem_cons, List.not_mem_nil, or_false] at hx <;>
-      rcases hx with rfl | rfl | rfl <;> jw_mem
-  obtain hR : readsOk K.tc.outOps [K.R.x, K.R.y, K.R.z] = true := by
-    simp [readsOk, TCombCfg.outOps, FOp.ins, FOp.out, JacWinCfg.tc]
-  refine WP.mono (ForwardField.programB_ok hL.lay hp _ I₄ hS hR) fun s₅ ⟨P₅, I₅⟩ => ?_
-  obtain hval : ∀ x ∈ [K.R.x, K.R.y, K.R.z], toM C.p (2 ^ (64 * K.M.n)) (wordsVal s₅.mem base x K.M.n) =
-      runOps K.tc.outOps (tmv C K.M.n base s₄) x ∧ wordsVal s₅.mem base x K.M.n < C.p := fun x hx => by
-    obtain hm : x ∈ validAfter K.tc.outOps [K.R.x, K.R.y, K.R.z] := (mem_validAfter _ _).mpr (Or.inl hx)
-    exact ⟨I₅.val x hm, I₅.lt x hm⟩
-  obtain U₅ : Unch base (jwLoopW K) s₄.mem s₅.mem := P₅.loopW (by
-    intro x hx
-    simp only [TCombCfg.outOps, JacWinCfg.tc, FOp.out, List.map_cons, List.map_nil, List.mem_cons,
-      List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl | rfl <;> exact other_loopW (by jw_mem))
-  obtain F₅ := F₄.next hL (P₅.scr hs₄) P₅.regs U₅ (jwLoopW_sub K)
-  refine ⟨K₀.trans (F₅.keep.mono pc), (U₀.trans F₅.unch).mono fun w hw => by
-      simp only [List.mem_append] at hw ⊢; rcases hw with (hw | hw) | hw <;> simp [hw],
-    F₅.mod, fun x hx => (hval x hx).2, fun hk => ?_⟩
-  obtain e : ∀ x ∈ [K.R.x, K.R.y, K.R.z], tmv C K.M.n base s₅ x = runOps K.tc.outOps (tmv C K.M.n base s₄) x :=
-    fun x hx => (hval x hx).1
-  rw [e _ (by simp), e _ (by simp), e _ (by simp)]
-  obtain hxt : K.R.x ≠ K.S.t0 := hL.oth_ne (i := 0) (j := 7) (by decide) (by decide) (by decide)
-  obtain hzt : K.R.z ≠ K.S.t0 := hL.oth_ne (i := 2) (j := 7) (by decide) (by decide) (by decide)
-  obtain hxz : K.R.x ≠ K.R.z := hL.oth_ne (i := 0) (j := 2) (by decide) (by decide) (by decide)
-  obtain hxy : K.R.x ≠ K.R.y := hL.oth_ne (i := 0) (j := 1) (by decide) (by decide) (by decide)
-  obtain hyt : K.R.y ≠ K.S.t0 := hL.oth_ne (i := 1) (j := 7) (by decide) (by decide) (by decide)
-  obtain hyz : K.R.y ≠ K.R.z := hL.oth_ne (i := 1) (j := 2) (by decide) (by decide) (by decide)
-  simp only [TCombCfg.outOps, JacWinCfg.tc, runOps, List.foldl_cons, List.foldl_nil, FOp.run,
-    Fun.update_apply, hxt, hzt, hxz, hyt, hyz, hxz.symm, hxt.symm, hxy.symm, ite_true, ite_false]
-  obtain hy : tmv C K.M.n base s₄ K.R.y = if tmv C K.M.n base s₃ K.R.z = 0 then 1
-      else tmv C K.M.n base s₃ K.R.y := by
-    show toM _ _ _ = _
-    rw [ey₄]
-    by_cases h : wordsVal s₃.mem base K.R.z K.M.n = 0
-    · have h' : tmv C K.M.n base s₃ K.R.z = 0 := by show toM _ _ _ = 0; rw [h]; exact toM_zero _ _
-      simp only [h, h', ↓reduceIte]; exact hone
-    · have h' : tmv C K.M.n base s₃ K.R.z ≠ 0 := fun h0 =>
-        h ((toM_eq_zero_iff hp (R₃.lt _ (by simp))).mp h0)
-      simp only [h, h', ↓reduceIte]
-  obtain ex : tmv C K.M.n base s₄ K.R.x = tmv C K.M.n base s₃ K.R.x := by
-    show toM _ _ _ = toM _ _ _; rw [ex₄]
-  obtain ez : tmv C K.M.n base s₄ K.R.z = tmv C K.M.n base s₃ K.R.z := by
-    show toM _ _ _ = toM _ _ _; rw [ez₄]
-  rw [hy, ex, ez, ← hQe hk]
-  exact InvJ.out hC R₃.rep
 
 end VG.Proof.Weierstrass.X86_64

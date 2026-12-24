@@ -25,4 +25,4 @@ Decided 2026-12-16 (maintainer, `/quest-import`): ✅ route `bench.yml`'s `main`
 ## Related
 
 - [Run weekly bench.yml on azure-ci and azure-arm](/quest/m5/bench/azure-bench-workflow.md) - sibling migration for x86_64 and aarch64 `bench.yml` rows and Nix `bench-native` shell
-- [rind's armv7 and Android ARM release legs run natively on the Pi](/quest/m1/release-aarch32-pi.md) - sibling quest using the same `public-aarch32` Pi 5 runner class
+- [rind's armv7 and Android ARM release legs run natively on the Pi](/quest/m4/release-aarch32-pi.md) - sibling quest using the same `public-aarch32` Pi 5 runner class

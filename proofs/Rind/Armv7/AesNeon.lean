@@ -372,11 +372,11 @@ with `bsaes_ctr32_stream n ks iv i`, FIPS 197's cipher of
 @[step]
 theorem neon_ctr32_bsaes_spec (k : NeonKey) (ivec : Std.Array U8 16#usize) (blocks : Slice (Std.Array U8 16#usize))
     (n : Nat) (ks : List (BitVec 128)) (hn : n = 9 ∨ n = 11 ∨ n = 13) (hk : bsaesKeys k = (n + 1, bsaesSchedule n ks))
-    (h8 : 8 ≤ blocks.length) :
+    (h8 : 8 ≤ blocks.length) (hlen : 16 * blocks.length < 2 ^ 32) :
     NeonKey.ctr32_bsaes k ivec blocks ⦃ r => r.length = blocks.length ∧
       ∀ i < blocks.length, loadBytes r.val[i]!.val = loadBytes blocks.val[i]!.val ^^^
         reverseBytesQuad32 (aesFipsCipher n (reverseBytesQuad32 (aesCtr32Block (loadBytes ivec.val) i)) ks) ⦄ :=
-  neon_ctr32_bsaes_spec_generated k ivec blocks n ks hn h8 (keys_premises _ _ 1 _ hk).1
+  neon_ctr32_bsaes_spec_generated k ivec blocks n ks hlen hn h8 (keys_premises _ _ 1 _ hk).1
     (fun j hj => (keys_premises _ _ 1 _ hk).2 j (by omega))
 
 /-- `VPAES_CTR32_FIPS197_SUBROUTINE_CORRECT`, in place as `ctr32_vpaes` calls
@@ -384,11 +384,12 @@ it: block `i` becomes itself XORed with FIPS 197's cipher of
 `aes_ctr32_block iv i` under `ks`, each in a block's byte order. -/
 @[step]
 theorem neon_ctr32_vpaes_spec (k : NeonKey) (ivec : Std.Array U8 16#usize) (blocks : Slice (Std.Array U8 16#usize))
-    (n : Nat) (ks : List (BitVec 128)) (hn : n = 9 ∨ n = 11 ∨ n = 13) (hk : vpaesKeys k = (n, vpaesSchedule n ks)) :
+    (n : Nat) (ks : List (BitVec 128)) (hn : n = 9 ∨ n = 11 ∨ n = 13) (hk : vpaesKeys k = (n, vpaesSchedule n ks))
+    (hlen : 16 * blocks.length < 2 ^ 32) :
     NeonKey.ctr32_vpaes k ivec blocks ⦃ r => r.length = blocks.length ∧
       ∀ i < blocks.length, loadBytes r.val[i]!.val = loadBytes blocks.val[i]!.val ^^^
         reverseBytesQuad32 (aesFipsCipher n (reverseBytesQuad32 (aesCtr32Block (loadBytes ivec.val) i)) ks) ⦄ :=
-  neon_ctr32_vpaes_spec_generated k ivec blocks n ks hn (keys_premises _ _ 2 _ hk).1 (keys_premises _ _ 2 _ hk).2
+  neon_ctr32_vpaes_spec_generated k ivec blocks n ks hlen hn (keys_premises _ _ 2 _ hk).1 (keys_premises _ _ 2 _ hk).2
 
 /-! ## As Vale's AES -/
 
@@ -433,12 +434,13 @@ theorem neon_encrypt_block_vale (alg : Algorithm) (kw : List (BitVec 32)) (k : N
 the counter blocks `inc32` counts from `J`. -/
 theorem neon_ctr32_bsaes_vale (alg : Algorithm) (kw : List (BitVec 32)) (k : NeonKey) (hk : NeonKeyed alg kw k)
     (J : Quad32) (ivec : Std.Array U8 16#usize) (hiv : loadBytes ivec.val = reverseBytesQuad32 J)
-    (blocks : Slice (Std.Array U8 16#usize)) (h8 : 8 ≤ blocks.length) :
+    (blocks : Slice (Std.Array U8 16#usize)) (h8 : 8 ≤ blocks.length)
+    (hlen : 16 * blocks.length < 2 ^ 32) :
     NeonKey.ctr32_bsaes k ivec blocks ⦃ r => r.length = blocks.length ∧
       ∀ i < blocks.length, loadBytes r.val[i]!.val =
         loadBytes blocks.val[i]!.val ^^^ aesEncrypt alg kw (reverseBytesQuad32 (inc32 J i)) ⦄ := by
   obtain ⟨ks, hks, -, hb⟩ := hk
-  apply WP.spec_mono (neon_ctr32_bsaes_spec k ivec blocks _ ks (nr_sub_one alg) (by rw [hb, nr_sub_one_add_one]) h8)
+  apply WP.spec_mono (neon_ctr32_bsaes_spec k ivec blocks _ ks (nr_sub_one alg) (by rw [hb, nr_sub_one_add_one]) h8 hlen)
   rintro r ⟨hl, hr⟩
   refine ⟨hl, fun i hi => ?_⟩
   rw [hr i hi, hiv, aesCtr32Block_rev, reverseBytesQuad32_involutive, aesFipsCipher_eq, hks, aesEncrypt]
@@ -447,12 +449,12 @@ theorem neon_ctr32_bsaes_vale (alg : Algorithm) (kw : List (BitVec 32)) (k : Neo
 the counter blocks `inc32` counts from `J`. -/
 theorem neon_ctr32_vpaes_vale (alg : Algorithm) (kw : List (BitVec 32)) (k : NeonKey) (hk : NeonKeyed alg kw k)
     (J : Quad32) (ivec : Std.Array U8 16#usize) (hiv : loadBytes ivec.val = reverseBytesQuad32 J)
-    (blocks : Slice (Std.Array U8 16#usize)) :
+    (blocks : Slice (Std.Array U8 16#usize)) (hlen : 16 * blocks.length < 2 ^ 32) :
     NeonKey.ctr32_vpaes k ivec blocks ⦃ r => r.length = blocks.length ∧
       ∀ i < blocks.length, loadBytes r.val[i]!.val =
         loadBytes blocks.val[i]!.val ^^^ aesEncrypt alg kw (reverseBytesQuad32 (inc32 J i)) ⦄ := by
   obtain ⟨ks, hks, hv, -⟩ := hk
-  apply WP.spec_mono (neon_ctr32_vpaes_spec k ivec blocks _ ks (nr_sub_one alg) hv)
+  apply WP.spec_mono (neon_ctr32_vpaes_spec k ivec blocks _ ks (nr_sub_one alg) hv hlen)
   rintro r ⟨hl, hr⟩
   refine ⟨hl, fun i hi => ?_⟩
   rw [hr i hi, hiv, aesCtr32Block_rev, reverseBytesQuad32_involutive, aesFipsCipher_eq, hks, aesEncrypt]
@@ -552,15 +554,16 @@ theorem neon_cbc_decrypt_bsaes_spec (k : NeonDecKey) (iv : Std.Array U8 16#usize
     (blocks : Slice (Std.Array U8 16#usize)) (n : Nat) (ks : List Quad32)
     (hn : n = 9 ∨ n = 11 ∨ n = 13) (hl : ks.length = n + 2)
     (hk : bsaesDecKeys k = (n + 1, bsaesSchedule n ks))
-    (_hbytes : 16 * blocks.length < 2 ^ 32) (hmin : 8 ≤ blocks.length)
-    (ht : blocks.length % 8 = 0 ∨ blocks.length % 8 = 6 ∨ blocks.length % 8 = 7) :
+    (hmin : 8 ≤ blocks.length)
+    (ht : blocks.length % 8 = 0 ∨ blocks.length % 8 = 6 ∨ blocks.length % 8 = 7)
+    (hlen : 16 * blocks.length < 2 ^ 32) :
     k.cbc_decrypt_bsaes iv blocks ⦃ r => r.2.length = blocks.length ∧
       loadBytes r.1.val = loadBytes blocks.val[blocks.length - 1]!.val ∧
       ∀ i < blocks.length, loadBytes r.2.val[i]!.val =
         aesv8Decrypt (ks.map reverseBytesQuad32) (loadBytes blocks.val[i]!.val) ^^^
           cbcPrev (loadBytes iv.val) blocks.val i ⦄ := by
   obtain ⟨hr, hq⟩ := keys_premises _ _ 1 _ hk
-  apply WP.spec_mono (neon_cbc_decrypt_bsaes_spec_generated k iv blocks n ks hn hl hmin ht hr
+  apply WP.spec_mono (neon_cbc_decrypt_bsaes_spec_generated k iv blocks n ks hlen hn hl hmin ht hr
     (fun j hj => hq j (by omega)))
   rintro r ⟨h, hp, hc⟩
   exact ⟨h, hc, hp⟩
@@ -609,14 +612,15 @@ theorem neon_decrypt_block_vale (alg : Algorithm) (kw : List (BitVec 32)) (k : N
 /-- The bitsliced prefix produces CBC plaintext and the next chaining value. -/
 theorem neon_cbc_decrypt_bsaes_vale (alg : Algorithm) (kw : List (BitVec 32)) (k : NeonDecKey)
     (hk : NeonDecKeyed alg kw k) (iv : Std.Array U8 16#usize) (blocks : Slice (Std.Array U8 16#usize))
-    (hbytes : 16 * blocks.length < 2 ^ 32) (hmin : 8 ≤ blocks.length)
-    (ht : blocks.length % 8 = 0 ∨ blocks.length % 8 = 6 ∨ blocks.length % 8 = 7) :
+    (hmin : 8 ≤ blocks.length)
+    (ht : blocks.length % 8 = 0 ∨ blocks.length % 8 = 6 ∨ blocks.length % 8 = 7)
+    (hlen : 16 * blocks.length < 2 ^ 32) :
     k.cbc_decrypt_bsaes iv blocks ⦃ r => r.2.length = blocks.length ∧
       loadBytes r.1.val = loadBytes blocks.val[blocks.length - 1]!.val ∧
       ∀ i < blocks.length, loadBytes r.2.val[i]!.val =
         aesDecrypt alg kw (loadBytes blocks.val[i]!.val) ^^^ cbcPrev (loadBytes iv.val) blocks.val i ⦄ := by
   obtain ⟨ks, hl, hs, -, hb⟩ := hk
   rw [← neon_dec_cipher_eq alg kw ks hl hs]
-  exact neon_cbc_decrypt_bsaes_spec k iv blocks _ ks (nr_sub_one alg) hl hb hbytes hmin ht
+  exact neon_cbc_decrypt_bsaes_spec k iv blocks _ ks (nr_sub_one alg) hl hb hmin ht hlen
 
 end rind.armv7

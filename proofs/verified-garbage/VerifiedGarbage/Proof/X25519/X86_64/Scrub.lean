@@ -2,10 +2,8 @@ module
 
 import VerifiedGarbage.Proof.Ed25519.X86_64.Ifma.CombLit
 import VerifiedGarbage.Proof.X25519.X86_64.Ifma.Lit
-import VerifiedGarbage.Proof.X25519.X86_64.Base.Lit
 import VerifiedGarbage.Proof.X25519.X86_64.Adx.Lit
 import VerifiedGarbage.Proof.X25519.X86_64.Base.Ifma
-import VerifiedGarbage.Proof.X25519.X86_64.Base.Adx
 public import VerifiedGarbage.Proof.X25519.X86_64.Base.Verified
 import VerifiedGarbage.Proof.X25519.X86_64.Exchange
 public import VerifiedGarbage.Impl.Xdh.X86_64
@@ -93,17 +91,6 @@ theorem exchangeIfma_spSafe : (Impl.Xdh.X86_64.Fn.exchangeEvex "vg_x25519_ifma" 
 theorem exchangeAdx_codeSp : (Impl.Xdh.X86_64.exchange "vg_x25519_adx" Impl.X25519.X86_64.x25519Adx 32).all (fun i => !VG.X86_64.isa.writesSp i) = true := by
   sp_safe
 
-/-- `vg_x25519_exchange_adx` as emitted (`Impl.Xdh.X86_64.Fn.exchange`), its cleanup included, meets its contract
-in constant time and returns without secret residue. -/
-theorem exchangeAdx_scrubbed [VG.Proof.X25519.X86_64.DivstepInv] :
-    VerifiedScrubbed X86_64.target (Impl.Xdh.X86_64.Fn.exchange "vg_x25519_adx" Impl.X25519.X86_64.x25519Adx 32)
-      (Spec.X25519.exchangeApi.contract X86_64.abi 24) 32 :=
-  X86_64.Scrub.verifiedScrubbedAll (api := Spec.X25519.exchangeApi)
-    { code := Impl.Xdh.X86_64.exchange "vg_x25519_adx" Impl.X25519.X86_64.x25519Adx 32
-      stack := 24
-      verified := Proof.X25519.X86_64.Exchange.exchange_adx
-      spSafe := exchangeAdx_codeSp } .sse (exchangeOut [] 24)
-
 theorem exchangeAdx_spSafe : (Impl.Xdh.X86_64.Fn.exchange "vg_x25519_adx" Impl.X25519.X86_64.x25519Adx 32).all (fun i => !VG.X86_64.isa.writesSp i) = true :=
   X86_64.Scrub.scrubKs_spSafe exchangeAdx_codeSp
 
@@ -140,40 +127,5 @@ theorem baseIfma_scrubbed [VG.Proof.X25519.X86_64.DivstepInv] :
 
 theorem baseIfma_spSafe : (Impl.X25519.X86_64.Base.Fn.x25519BaseIfma).all (fun i => !VG.X86_64.isa.writesSp i) = true :=
   X86_64.Scrub.scrubKs_spSafe baseIfma_codeSp
-
-theorem baseAdx_codeSp : (Impl.X25519.X86_64.Base.x25519BaseAdx).all (fun i => !VG.X86_64.isa.writesSp i) = true := by
-  sp_safe
-
-/-- `vg_x25519_base_adx` as emitted (`Impl.X25519.X86_64.Base.Fn.x25519BaseAdx`), its cleanup included, meets its contract
-in constant time and returns without secret residue. -/
-theorem baseAdx_scrubbed [VG.Proof.X25519.X86_64.DivstepInv] :
-    VerifiedScrubbed X86_64.target (Impl.X25519.X86_64.Base.Fn.x25519BaseAdx)
-      (Spec.X25519.x25519BaseApi.contract (X86_64.abi.withConsts Impl.Ed25519.X86_64.combConsts) 8) 0 :=
-  X86_64.Scrub.verifiedScrubbedAll (api := Spec.X25519.x25519BaseApi)
-    { code := Impl.X25519.X86_64.Base.x25519BaseAdx
-      stack := 8
-      verified := Proof.X25519.X86_64.Base.x25519BaseAdx_verified
-      spSafe := baseAdx_codeSp } .avx (baseOut Impl.Ed25519.X86_64.combConsts 8)
-
-theorem baseAdx_spSafe : (Impl.X25519.X86_64.Base.Fn.x25519BaseAdx).all (fun i => !VG.X86_64.isa.writesSp i) = true :=
-  X86_64.Scrub.scrubKs_spSafe baseAdx_codeSp
-
-theorem base_codeSp : (Impl.X25519.X86_64.Base.x25519Base Impl.X25519.X86_64.baseline).all (fun i => !VG.X86_64.isa.writesSp i) = true := by
-  sp_safe
-
-/-- `vg_x25519_base` as emitted (`Impl.X25519.X86_64.Base.Fn.x25519Base`), its cleanup included, meets its contract
-in constant time and returns without secret residue. -/
-theorem base_scrubbed [VG.Proof.X25519.X86_64.DivstepInv] :
-    VerifiedScrubbed X86_64.target (Impl.X25519.X86_64.Base.Fn.x25519Base)
-      (Spec.X25519.x25519BaseApi.contract (X86_64.abi.withConsts Impl.Ed25519.X86_64.combConsts) 8) 0 :=
-  X86_64.Scrub.verifiedScrubbedAll (api := Spec.X25519.x25519BaseApi)
-    { code := Impl.X25519.X86_64.Base.x25519Base Impl.X25519.X86_64.baseline
-      stack := 8
-      verified := Proof.X25519.X86_64.Base.x25519Base_verified (fld := Impl.X25519.X86_64.baseline)
-      spSafe := base_codeSp } .sse (baseOut Impl.Ed25519.X86_64.combConsts 8)
-
-theorem base_spSafe : (Impl.X25519.X86_64.Base.Fn.x25519Base).all (fun i => !VG.X86_64.isa.writesSp i) = true :=
-  X86_64.Scrub.scrubKs_spSafe base_codeSp
-
 
 end VG.Proof.X25519.X86_64.Scrub

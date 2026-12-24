@@ -66,7 +66,8 @@ public import VerifiedGarbage.Proof.Bignum.X86_64.Loop
 public import VerifiedGarbage.Proof.Bignum.X86_64.MulAdd
 public import VerifiedGarbage.Proof.Bignum.X86_64.PcCT
 public import VerifiedGarbage.Proof.Bignum.X86_64.PubFail
-public import VerifiedGarbage.Proof.Bignum.X86_64.PubVerified
+public import VerifiedGarbage.Proof.Bignum.X86_64.CrtEntry
+public import VerifiedGarbage.Proof.Framework.X86_64.StackScratch
 public import VerifiedGarbage.Proof.Bignum.X86_64.R2aStep
 public import VerifiedGarbage.Proof.Bignum.X86_64.R2aSub
 public import VerifiedGarbage.Proof.Bignum.X86_64.R2aWord
@@ -93,15 +94,7 @@ public import VerifiedGarbage.Proof.Framework.X86_64.RelCT
 public import VerifiedGarbage.Proof.Framework.X86_64.Sse
 public import VerifiedGarbage.Proof.Framework.X86_64.StraightY
 public import VerifiedGarbage.Proof.Poly1305.Limbs64
-import VerifiedGarbage.Proof.Rsa.X86_64.CTBase
-import VerifiedGarbage.Proof.Rsa.X86_64.CvCTCode
-import VerifiedGarbage.Proof.Rsa.X86_64.CvCTMain
-public import VerifiedGarbage.Proof.Rsa.X86_64.CvFail
 public import VerifiedGarbage.Proof.Rsa.X86_64.ExpCheck
-public import VerifiedGarbage.Proof.Rsa.X86_64.Pieces
-public import VerifiedGarbage.Proof.Rsa.X86_64.Loops
-public import VerifiedGarbage.Proof.Rsa.X86_64.PrivFrame
-public import VerifiedGarbage.Proof.Rsa.X86_64.CvCode
 public import VerifiedGarbage.Impl.Bignum.X86_64.AdxSquare
 public import VerifiedGarbage.Proof.Bignum.X86_64.AdxStep
 

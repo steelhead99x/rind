@@ -3,11 +3,10 @@ import all ForHumans.Specs.Constants
 import all ForHumans.Specs.Curves
 public import Rind.Exec.Montgomery
 public import Rind.SpecTest.Nist
-public import Rind.Curve448
 public import Rind.X25519Ladder
 @[expose] public section
 
-/-! The executable ladder specializes to each reference ladder on arbitrary
+/-! The executable ladder is the reference ladder on arbitrary
 projective states, including the zero denominator case at the final swap. -/
 
 namespace rind.spec
@@ -45,27 +44,5 @@ theorem rfcx25519C_eq (k u : Nat) : rfcx25519C k u = rfcx25519 k u := by
     rfl
   rw [rfcx25519_eq_ladder]
   exact eq 255
-
-private theorem ladder448_eq (u : ZMod p448) (k t : Nat)
-    (x z y w : ZMod p448) (swap : Bool) :
-    let r := ladderC (a24_448 : ZMod p448) u k t x z y w swap
-    r.1 * r.2⁻¹ = x448LadderLoop u k t x z y w swap := by
-  induction t generalizing x z y w swap with
-  | zero => cases swap <;> rfl
-  | succ t ih =>
-    rw [ladderC, x448LadderLoop]
-    cases h : swap ^^ k.testBit t <;>
-      simp only [x448Step, Bool.false_eq_true, ↓reduceIte, pow_two] <;> apply ih
-
-theorem rfcx448C_eq (k u : Nat) : rfcx448C k u = rfcx448 k u := by
-  let v : ZMod p448 := u
-  have eq (t : Nat) :
-      let r := ladderC (a24_448 : ZMod p448) v (curve448Clamp k) t 1 0 v 1 false
-      nist.mulInv p448 r.1.val r.2.val =
-        (x448LadderLoop v (curve448Clamp k) t 1 0 v 1 false).val := by
-    dsimp only
-    rw [affine_eq]
-    exact congrArg ZMod.val (ladder448_eq v (curve448Clamp k) t 1 0 v 1 false)
-  exact eq 448
 
 end rind.spec

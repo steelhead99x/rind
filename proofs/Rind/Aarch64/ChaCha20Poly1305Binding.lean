@@ -3,6 +3,7 @@ public import Rind.AssemblyAxiom
 public import Rind.BytesLayout
 public import Rind.Aarch64.ChaCha20.FunsExternal
 public import Rind.Aarch64.ChaCha20Poly1305Layout
+public import Rind.Aarch64.SailCallLayout
 public import VerifiedGarbage.TCB.AArch64.Target
 @[expose] public section
 

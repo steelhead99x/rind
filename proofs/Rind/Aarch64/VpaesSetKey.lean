@@ -209,10 +209,10 @@ private theorem key_image (kw : Words) (j : Nat) (hj : j+4 ≤ 8) :
   · rw [show (4*j+i)/4 = j+2 by omega]
   · rw [show (4*j+i)/4 = j+3 by omega]
 
-theorem key_witness (a : Algorithm) (kw : Words) : ∃ s, KeyPre a kw s := by
+theorem key_witness (a : Algorithm) (kw : Words) : ∃ s, KeyPre a kw s ∧ s.vg.syms consts = 1024 := by
   have n : nk a ≤ 8 := by cases a <;> decide
-  refine ⟨keyState a kw, ⟨?_, key_constants kw⟩, ?_, ?_, ?_, by cases a <;> rfl, ?_, fun i hi => key_image kw i (by omega),
-    ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨keyState a kw, ⟨⟨?_, key_constants kw⟩, ?_, ?_, ?_, by cases a <;> rfl, ?_,
+    fun i hi => key_image kw i (by omega), ?_, ?_, ?_, ?_, ?_, ?_⟩, rfl⟩
   all_goals try (cases a <;> simp only [keyState, baseKey, stackKey, src] <;> decide)
   all_goals
     intro x hx hy
@@ -225,7 +225,7 @@ theorem setKey_correct (d : Bool) (a : Algorithm) (kw : Words) :
     (∀ s, KeyPre a kw s → ∃ t v, Exec I (setKey d) s t v ∧ KeyPost d a kw s v) ∧
     ConstantTime I (fun _ => True) (taint.Agree [consts] ⟨7, false⟩) (setKey d) ∧
     ∃ s, KeyPre a kw s :=
-  ⟨fun _ => setKey_run d, setKey_constant_time d, key_witness a kw⟩
+  ⟨fun _ => setKey_run d, setKey_constant_time d, (key_witness a kw).imp fun _ => And.left⟩
 
 end rind.aarch64.vpaes
 

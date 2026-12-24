@@ -4,7 +4,6 @@ public import VerifiedGarbage.Proof.Bignum.X86_64.Ifma.Main
 public import VerifiedGarbage.Proof.Bignum.X86_64.CrtCTCode
 public import VerifiedGarbage.Impl.Rsa.X86_64.CrtIfma
 public import VerifiedGarbage.Proof.Bignum.X86_64.Ifma.Terms
-public import VerifiedGarbage.Proof.Rsa.Contract
 public import VerifiedGarbage.Proof.Bignum.X86_64.Ifma.CTMain
 import VerifiedGarbage.Proof.Bignum.X86_64.CrtCode
 import VerifiedGarbage.Proof.Bignum.X86_64.PubFail
@@ -21,7 +20,6 @@ meta import VerifiedGarbage.Proof.Bignum.X86_64.Ifma.Main
 meta import VerifiedGarbage.Proof.Bignum.X86_64.CrtCTCode
 meta import VerifiedGarbage.Impl.Rsa.X86_64.CrtIfma
 meta import VerifiedGarbage.Proof.Bignum.X86_64.Ifma.Terms
-meta import VerifiedGarbage.Proof.Rsa.Contract
 meta import VerifiedGarbage.Proof.Bignum.X86_64.Ifma.CTMain
 meta import VerifiedGarbage.Proof.Bignum.X86_64.CrtCode
 meta import VerifiedGarbage.Proof.Bignum.X86_64.PubFail

@@ -5,11 +5,8 @@ public import Rind.X86_64.Generated.S2nNist
 public import Rind.X86_64.Generated.Affine
 public import Rind.X86_64.Generated.Affinex
 public import Rind.Nist
+import Rind.X86_64.MixAddBridge
 import Rind.X86_64.MixAddSameX
-import Rind.X86_64.Generated.MixAddP256
-import Rind.X86_64.Generated.MixAddP256Alt
-import Rind.X86_64.Generated.MixAddP384
-import Rind.X86_64.Generated.MixAddP384Alt
 public import Rind.P256Group
 public import Rind.P384Group
 @[expose] public section
@@ -365,12 +362,12 @@ theorem p256_montjmixadd_same_x_spec (p3 p1 : Std.Array U64 12#usize) (p2 : Std.
     low.x86_64.p256_montjmixadd.p256_montjmixadd p3 p1 p2 ⦃ r =>
       ∀ P1 P2, p256Represents P1 (tripleNat p1.val) → p256Represents2 P2 (pairNat p2.val) →
         (P1 = P2 ∨ P1 = p256Neg P2 → (tripleNat r.val).2.2 = 0) ⦄ := by
-  refine WP.spec_mono (p256_montjmixadd_z_generated p3 p1 p2) fun r seen P Q hp hq he => ?_
+  refine WP.spec_mono (mixAdd.p256_z p3 p1 p2) fun r seen P Q hp hq he => ?_
   refine mixAdd.Seen.zero (a := p2) (n := 4) seen mixAdd.checked256 rfl (by decide)
     (by unfold p256RInv; decide) p256RInv_spec.1 hq.2.2 he ?_
   intro q R hx hy hR ne sum
   obtain ⟨u, hu, hz⟩ := WP.spec_exists (WP.spec_and (p256_montjmixadd_spec_generated p3 p1 q)
-    (p256_montjmixadd_z_generated p3 p1 q))
+    (mixAdd.p256_z p3 p1 q))
   have hr := hu P R ⟨hp, ⟨by rw [hx]; exact hq.1, hy, hR⟩, ne⟩
   have h := hr.2.2.2
   rw [show p256Add P R = none from sum] at h
@@ -394,12 +391,12 @@ theorem p256_montjmixadd_alt_same_x_spec (p3 p1 : Std.Array U64 12#usize) (p2 : 
     low.x86_64.p256_montjmixadd_alt.p256_montjmixadd_alt p3 p1 p2 ⦃ r =>
       ∀ P1 P2, p256Represents P1 (tripleNat p1.val) → p256Represents2 P2 (pairNat p2.val) →
         (P1 = P2 ∨ P1 = p256Neg P2 → (tripleNat r.val).2.2 = 0) ⦄ := by
-  refine WP.spec_mono (p256_montjmixadd_alt_z_generated p3 p1 p2) fun r seen P Q hp hq he => ?_
+  refine WP.spec_mono (mixAdd.p256_alt_z p3 p1 p2) fun r seen P Q hp hq he => ?_
   refine mixAdd.Seen.zero (a := p2) (n := 4) seen mixAdd.checked256Alt rfl (by decide)
     (by unfold p256RInv; decide) p256RInv_spec.1 hq.2.2 he ?_
   intro q R hx hy hR ne sum
   obtain ⟨u, hu, hz⟩ := WP.spec_exists (WP.spec_and (p256_montjmixadd_alt_spec_generated p3 p1 q)
-    (p256_montjmixadd_alt_z_generated p3 p1 q))
+    (mixAdd.p256_alt_z p3 p1 q))
   have hr := hu P R ⟨hp, ⟨by rw [hx]; exact hq.1, hy, hR⟩, ne⟩
   have h := hr.2.2.2
   rw [show p256Add P R = none from sum] at h
@@ -591,12 +588,12 @@ theorem p384_montjmixadd_same_x_spec (p3 p1 : Std.Array U64 18#usize) (p2 : Std.
     low.x86_64.p384_montjmixadd.p384_montjmixadd p3 p1 p2 ⦃ r =>
       ∀ P1 P2, p384Represents P1 (tripleNat6 p1.val) → p384Represents2 P2 (pairNat6 p2.val) →
         (P1 = P2 ∨ P1 = p384Neg P2 → (tripleNat6 r.val).2.2 = 0) ⦄ := by
-  refine WP.spec_mono (p384_montjmixadd_z_generated p3 p1 p2) fun r seen P Q hp hq he => ?_
+  refine WP.spec_mono (mixAdd.p384_z p3 p1 p2) fun r seen P Q hp hq he => ?_
   refine mixAdd.Seen.zero (a := p2) (n := 6) seen mixAdd.checked384 rfl (by decide)
     (by unfold p384RInv; decide) p384RInv_spec.1 hq.2.2 he ?_
   intro q R hx hy hR ne sum
   obtain ⟨u, hu, hz⟩ := WP.spec_exists (WP.spec_and (p384_montjmixadd_spec_generated p3 p1 q)
-    (p384_montjmixadd_z_generated p3 p1 q))
+    (mixAdd.p384_z p3 p1 q))
   have hr := hu P R ⟨hp, ⟨by rw [hx]; exact hq.1, hy, hR⟩, ne⟩
   have h := hr.2.2.2
   rw [show p384Add P R = none from sum] at h
@@ -620,12 +617,12 @@ theorem p384_montjmixadd_alt_same_x_spec (p3 p1 : Std.Array U64 18#usize) (p2 : 
     low.x86_64.p384_montjmixadd_alt.p384_montjmixadd_alt p3 p1 p2 ⦃ r =>
       ∀ P1 P2, p384Represents P1 (tripleNat6 p1.val) → p384Represents2 P2 (pairNat6 p2.val) →
         (P1 = P2 ∨ P1 = p384Neg P2 → (tripleNat6 r.val).2.2 = 0) ⦄ := by
-  refine WP.spec_mono (p384_montjmixadd_alt_z_generated p3 p1 p2) fun r seen P Q hp hq he => ?_
+  refine WP.spec_mono (mixAdd.p384_alt_z p3 p1 p2) fun r seen P Q hp hq he => ?_
   refine mixAdd.Seen.zero (a := p2) (n := 6) seen mixAdd.checked384Alt rfl (by decide)
     (by unfold p384RInv; decide) p384RInv_spec.1 hq.2.2 he ?_
   intro q R hx hy hR ne sum
   obtain ⟨u, hu, hz⟩ := WP.spec_exists (WP.spec_and (p384_montjmixadd_alt_spec_generated p3 p1 q)
-    (p384_montjmixadd_alt_z_generated p3 p1 q))
+    (mixAdd.p384_alt_z p3 p1 q))
   have hr := hu P R ⟨hp, ⟨by rw [hx]; exact hq.1, hy, hR⟩, ne⟩
   have h := hr.2.2.2
   rw [show p384Add P R = none from sum] at h

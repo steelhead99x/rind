@@ -3,9 +3,10 @@ public import VerifiedGarbage.Proof.Weierstrass.PrimeOrder
 public import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJacState
 public import VerifiedGarbage.Impl.P256.X86_64.DoubleHalfPublic
 
-import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJac
+import VerifiedGarbage.Proof.Weierstrass.X86_64.WinJacDbls
+import VerifiedGarbage.Proof.Weierstrass.Window5
+import VerifiedGarbage.Impl.Weierstrass.Layout.Point
 import VerifiedGarbage.Proof.P256.X86_64.DoubleHalfPublic
-import VerifiedGarbage.Proof.Weierstrass.PointContract
 
 /-!
 # P-256 on x86-64: the Jacobian window method with the doubling by halving

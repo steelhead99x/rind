@@ -132,12 +132,7 @@ theorem p256EcdsaFromScalar (h : Runs) (hv : RunsP256) (held : rind.x86_64.Held)
 theorem p256EcdsaSign (h : Runs) (hv : RunsP256) (hs : Sha256Checks) (hf : getrandom.Returns 16#usize) :
     hypotheses_of% p256_ecdsa_sign := by
   obtain ⟨kp, hkp⟩ := p256KeyPair
-  have hd := drbg_spec (sha256_hashSpec (sha256Blocks hs))
-    (fun k hk => hmac_key_fallback_spec (sha256_hashSpec (sha256Blocks hs)) k hk rfl) (by decide)
-    ⟨⟨.SHA256, Array.repeat 64#usize 0#u8⟩, by
-      simp [high.hash.Sha256.Insts.RindHighHashHashSha256ContextSha256State.ALGORITHM,
-        high.digest.SHA256, high.digest.Digest.zeroed]⟩ 32#usize (by decide)
-  exact ⟨h, hv, hd, hf, (sha256Blocks hs), kp, 1, hkp, emptyBytes, emptyBound, trivial⟩
+  exact ⟨h, hv, hf, sha256Blocks hs, kp, 1, hkp, emptyBytes, emptyBound, trivial⟩
 
 theorem p384EcdsaGenerate (h : Runs) (hv : RunsP384) (held : rind.x86_64.Held)
     (hf : getrandom.Returns 48#usize) : hypotheses_of% p384_ecdsa_generate :=
@@ -150,12 +145,7 @@ theorem p384EcdsaFromScalar (h : Runs) (hv : RunsP384) (held : rind.x86_64.Held)
 theorem p384EcdsaSign (h : Runs) (hv : RunsP384) (hs : RunsHmac512) (hf : getrandom.Returns 16#usize) :
     hypotheses_of% p384_ecdsa_sign := by
   obtain ⟨kp, hkp⟩ := p384KeyPair
-  have hd := drbg_spec (sha384_hashSpec hs.sha512)
-    (key_sha384_spec hs) (by decide)
-    ⟨⟨.SHA384, Array.repeat 64#usize 0#u8⟩, by
-      simp [high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.ALGORITHM,
-        high.digest.SHA384, high.digest.Digest.zeroed]⟩ 48#usize (by decide)
-  exact ⟨h, hv, hd, hf, hs.sha512, kp, 1, hkp, emptyBytes, emptyBound, trivial⟩
+  exact ⟨h, hv, hf, hs, kp, 1, hkp, emptyBytes, emptyBound, trivial⟩
 
 theorem p521EcdsaGenerate (h : Runs) (held : rind.x86_64.Held)
     (hf : getrandom.Returns 66#usize) : hypotheses_of% p521_ecdsa_generate :=

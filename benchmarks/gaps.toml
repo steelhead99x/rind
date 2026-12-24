@@ -110,11 +110,6 @@ on = ["desktop E-cores"]
 reason = "The AES-128 mask took 4.73 and 4.74 ns against aws-lc-rs's 4.28 ns in two runs, up from 4.72 against 4.32 ns. The difference on the E-cores is under half a nanosecond and the same code takes 2.05 against 3.82 ns on the P-cores. Keep one path for threads that can move between cores."
 
 [[gap]]
-operations = ["x448-ecdh"]
-on = ["desktop E-cores", "mini"]
-reason = "These measurements use the ladder for public keys. With the [portable Ed448 comb](https://github.com/kixel-ai/rind/blob/main/benchmarks/x448.md), the exchange took 228 µs against OpenSSL’s 332 µs on Arrow Lake E-cores and 79 µs against 86 µs on M5 Pro. Retire this entry at the next refresh."
-
-[[gap]]
 operations = ["sha256/64B"]
 on = ["azure-arm"]
 reason = "At 64 B, SHA-256 took 80.2 ns against Graviola's 68.7 ns (1.17×). The other quiet run of the same commit took 77.9 ns against RustCrypto's 70.9 ns (1.099×), with Graviola at 74.9 ns. Rind trailed by 9.9% to 16.8%, with only one run over the 10% threshold. Recheck at the next refresh."

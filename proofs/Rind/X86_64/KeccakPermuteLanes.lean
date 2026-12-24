@@ -1,6 +1,7 @@
 module
 -- SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 public import RindIsa.X86_64.KeccakPermute
+public import Rind.X86_64.KeccakPermuteLayout
 public import Mathlib.Tactic.IntervalCases
 public import VerifiedGarbage.Proof.Framework.X86_64.Sse
 @[expose] public section
@@ -17,9 +18,6 @@ terms and what each operation does to the 128-bit halves VG's state keeps.
 open VG VG.X86_64
 
 namespace rind.x86_64.keccakPermute
-
-/-- Four 64-bit elements as a YMM register holds them, element 0 lowest. -/
-def pack (f : Nat → BitVec 64) : BitVec 256 := (f 3 ++ f 2) ++ (f 1 ++ f 0)
 
 theorem pack_lo (f : Nat → BitVec 64) : (pack f).extractLsb' 0 128 = f 1 ++ f 0 :=
   BitVec.extractLsb'_append_eq_right

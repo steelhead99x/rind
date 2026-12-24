@@ -222,7 +222,8 @@ theorem verify_spec (hb : Sha256Blocks) (h512 : RunsSha512) (h3 : RunsSha3)
     (hent : ∃ e, low.entry.Entry.new_public = ok e)
     {X PK SK : Type} (inst : mid.slhdsa.Params X PK SK) (P : Params) (hP : P ∈ all)
     (hc : Consts inst P) (hg : Glue) (pk pre message signature : Slice U8)
-    (hmsg : pre.length + message.length ≤ maxInput - 96) :
+    (hmsg : pre.length + message.length ≤ maxInput - 96)
+    /- armv7: (h32 : pre.length < 2 ^ 32 ∧ message.length < 2 ^ 32) -/ :
     mid.slhdsa.verify inst pk pre message signature ⦃ r =>
       r = if verifyInternal P (bv pre.val ++ bv message.val) (bv signature.val) (bv pk.val)
         then .Ok () else .Err .BadSignature ⦄ := by
@@ -283,7 +284,7 @@ theorem verify_spec (hb : Sha256Blocks) (h512 : RunsSha512) (h3 : RunsSha3)
       step with core.slice.Slice.split_at.spec signature n hsigl2 as ⟨r, sig1, hrl, hsig1l, hr, hsig1⟩
       step with hash_message_spec hb h512 h3 inst P hM n k a hz hp hN hn hK hk hA ha hHz hhz hHP hhp hS
         r pk_seed pk_root pre message (by rw [hrl, hn]) (by rw [hpsl, hn])
-        (by rw [hprl, hpkl', hn]; omega) hmsg as ⟨md, tree, idx_leaf, hmd, htree, hleaf⟩
+        (by rw [hprl, hpkl', hn]; omega) hmsg /- armv7: h32 -/ as ⟨md, tree, idx_leaf, hmd, htree, hleaf⟩
       step with SlhDsaAddress.new_spec as ⟨fa, hfa⟩
       have hfa' : bytes fa = adrs 0 0 3 0 0 0 := by
         rw [hfa, adrs0_eq, setTypeAndClear_adrs]
@@ -437,7 +438,8 @@ theorem api_verify_spec (hb : Sha256Blocks) (h512 : RunsSha512) (h3 : RunsSha3)
     (P : Params) (hP : P ∈ all) (hc : Consts inst.midslhdsaParamsInst P) (hg : Glue)
     (hpk : IsBytes inst.midslhdsaParamsInst.utilByteArrayPublicKeyInst)
     (pk : Std.Array U8 mp) (ctx message signature : Slice U8)
-    (hmsg : ctx.length ≤ 255 → 2 + ctx.length + message.length ≤ maxInput - 96) :
+    (hmsg : ctx.length ≤ 255 → 2 + ctx.length + message.length ≤ maxInput - 96)
+    /- armv7: (h32 : message.length < 2 ^ 32) -/ :
     high.signature.slh_dsa.PublicKey.verify inst pk ctx message signature ⦃ r =>
       r = if rind.spec.slhdsa.verify P (bv message.val) (bv signature.val) (bv ctx.val) (bv pk.val)
         then .Ok () else .Err .BadSignature ⦄ := by
@@ -453,7 +455,7 @@ theorem api_verify_spec (hb : Sha256Blocks) (h512 : RunsSha512) (h3 : RunsSha3)
       Array.Insts.CoreConvertAsRefSlice, Array.Insts.CoreConvertAsRefSlice.as_ref, bind_ok]
     step with prefix_slice_spec ctx p e hctx he hp as ⟨pre, hpre, hbytes⟩
     refine WP.spec_mono (verify_spec hb h512 h3 hent inst.midslhdsaParamsInst P hP hc hg _ pre message
-      signature (by rw [hpre]; exact hmsg hctx)) fun r hr => ?_
+      signature (by rw [hpre]; exact hmsg hctx) /- armv7: ⟨by omega, h32⟩ -/) fun r hr => ?_
     simp [hr, hbytes, pureMessage_append, rind.spec.slhdsa.verify, hlen,
       Nat.not_lt.mpr hctx]
   · simp only [hctx, ↓reduceIte] at ho

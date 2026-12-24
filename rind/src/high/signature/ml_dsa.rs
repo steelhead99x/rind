@@ -55,7 +55,9 @@ pub struct Algorithm {
 /// It keeps its encoding's expansion on the heap from its second
 /// verification on, so a key used once never holds it: 20 KiB for
 /// ML-DSA-44, 36 KiB for ML-DSA-65, and 64 KiB for ML-DSA-87. A clone keeps
-/// its own.
+/// its own. On a target without compare-and-swap, such as
+/// `thumbv6m-none-eabi`, it keeps none and expands for each verification
+/// (docs/platforms.md).
 pub struct PublicKey<P: ParameterSet>(mldsa::PublicKey<P>);
 
 impl<P: ParameterSet> PublicKey<P> {

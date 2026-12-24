@@ -1,7 +1,6 @@
 module
 public import VerifiedGarbage.Proof.Framework.AArch64.StackScratch
 
-import VerifiedGarbage.Proof.Framework.AArch64.StackScratchWipe
 import VerifiedGarbage.Proof.Framework.Offset
 import VerifiedGarbage.Proof.Framework.AArch64.Reduce
 
@@ -224,111 +223,6 @@ theorem withStackScratchK_run {c : Prog isa} (hk : (sig.words abi.ptrBits).lengt
   · rfl
   · show (s₃.v q).extractLsb' 0 64 = (s.v q).extractLsb' 0 64
     exact ha.2.2 q hq
-
-/-- Code verified for a function whose last argument, in a register, is a
-scratch buffer, and which reads the tables `c₀ :: cs`, is verified for the
-function without it (`Verified.stackScratchWiped`, under
-`abi.withConsts (c₀ :: cs)`). -/
-theorem Verified.stackScratchWipedC {c : Prog isa}
-    (h : Verified target c (Sig.scratchContract (abi.withConsts (c₀ :: cs)) sig nm e n pre post wa stack))
-    (hk : (sig.words abi.ptrBits).length < 8)
-    (hb : 0 < bytes ∧ bytes < 4096 ∧ bytes % 16 = 0 ∧ n * e.size ≤ bytes)
-    (hw : 8 * words ≤ n * e.size)
-    (hpost : ∀ vs m m₁ m₂ r, vs.length = (sig.words abi.ptrBits).length →
-      (∀ b ∈ Sig.bufs sig.params vs, ∀ a, b.1.Contains a 1 → m₁ a = m₂ a) →
-      Curry.apply (sig.words abi.ptrBits) post vs m m₁ r →
-        Curry.apply (sig.words abi.ptrBits) post vs m m₂ r)
-    (hsat : ∃ s, (sig.contract (abi.withConsts (c₀ :: cs)) pre post wa (stack + bytes)).pre s) :
-    Verified target
-      (withStackScratchWiped bytes (argRegs.getD (sig.words abi.ptrBits).length .x0) words c)
-      (sig.contract (abi.withConsts (c₀ :: cs)) pre post wa (stack + bytes)) := by
-  obtain ⟨hcor, hct, -⟩ := h
-  have hlen := regArgs_length sig
-  -- The buffer, below the stack the contract without it reserves, so apart
-  -- from its buffers.
-  have hdisj : ∀ s, (sig.contract (abi.withConsts (c₀ :: cs)) pre post wa (stack + bytes)).pre s →
-      ∀ b ∈ Sig.bufs sig.params (regArgs sig s),
-        b.1.Disjoint ⟨s.sp - BitVec.ofNat 64 bytes, n * e.size⟩ := by
-    intro s hs b hb'
-    have h0 := sp_of_preK hk hb.1 hs
-    have hs' := (pre_regs (by omega_arith)).mp (pre_consts.mp hs).1
-    obtain ⟨-, -, -, -, hres, -, -⟩ := hs'
-    simp only [stripConsts_sp] at hres
-    have hbelow : below s.sp (stack + bytes) ∈ stackBelow s.sp (stack + bytes) := by
-      rw [stackBelow_pos _ (by omega_arith)]; simp
-    have hscrSub : Region.Sub ⟨s.sp - BitVec.ofNat 64 bytes, n * e.size⟩ (below s.sp (stack + bytes)) :=
-      Offset.sub_below _ (by omega_arith) (by have := hb.2.2.2; omega_arith)
-    exact (Region.Disjoint.symm (hres _ hbelow b (List.mem_append_left _ hb'))).sub_right hscrSub
-  -- So is the whole frame, whose bytes the `free` loses.
-  have hdisjF : ∀ s, (sig.contract (abi.withConsts (c₀ :: cs)) pre post wa (stack + bytes)).pre s →
-      ∀ b ∈ Sig.bufs sig.params (regArgs sig s),
-        b.1.Disjoint ⟨s.sp - BitVec.ofNat 64 bytes, bytes⟩ := by
-    intro s hs b hb'
-    have hs' := (pre_regs (by omega_arith)).mp (pre_consts.mp hs).1
-    obtain ⟨-, -, -, -, hres, -, -⟩ := hs'
-    simp only [stripConsts_sp] at hres
-    have hbelow : below s.sp (stack + bytes) ∈ stackBelow s.sp (stack + bytes) := by
-      rw [stackBelow_pos _ (by omega_arith)]; simp
-    exact (Region.Disjoint.symm (hres _ hbelow b (List.mem_append_left _ hb'))).sub_right
-      (frame_sub (stack := stack) s)
-  -- Every run is the code's run from `narrow`, then the wipe.
-  have hrun : ∀ s, (sig.contract (abi.withConsts (c₀ :: cs)) pre post wa (stack + bytes)).pre s → ∃ t s₃ s₄,
-      Exec isa c (narrow sig e n bytes s) t s₃ ∧
-      (Sig.scratchContract (abi.withConsts (c₀ :: cs)) sig nm e n pre post wa stack).post
-        (narrow sig e n bytes s) s₃ ∧
-      Frame [⟨s.sp - BitVec.ofNat 64 bytes, n * e.size⟩] s₃.mem s₄.mem ∧
-      s₃.sp = s.sp - BitVec.ofNat 64 bytes ∧
-      Exec isa (withStackScratchWiped bytes (argRegs.getD (sig.words abi.ptrBits).length .x0) words c) s
-        (t ++ wipeTrace s₃.sp words) (popState bytes s s₄) ∧
-      abiPreserved s (popState bytes s s₄) ∧
-      Frame [⟨s.sp - BitVec.ofNat 64 bytes, bytes⟩] s₄.mem (popState bytes s s₄).mem ∧
-      (popState bytes s s₄).gpr .x0 = s₃.gpr .x0 := by
-    intro s hs
-    obtain ⟨t, s₃, he, ha, hq⟩ := hcor _ (narrowK_pre hk hb hs)
-    have hsp₃ : s₃.sp = s.sp - BitVec.ofNat 64 bytes := ha.2.1.trans (narrow_sp s)
-    have hwr₃ : s₃.wr = (narrow sig e n bytes s).wr := (Exec.rdwr he).2.1
-    have h0 := sp_of_preK hk hb.1 hs
-    obtain ⟨u', hblk, ⟨g, m', rfl, hg⟩, hfr⟩ := wipe_run ⟨s.sp - BitVec.ofNat 64 bytes, n * e.size⟩ s₃ words
-      (by rw [hwr₃, narrow_wr]; simp) (by have := hb.2.2.2; omega_arith)
-      (fun k hk' => by
-        rw [hsp₃]; exact Offset.contains_base _ (by omega_arith) (by have := hb.2.2.2; omega_arith))
-    have he' := Exec.seq he (Exec.block hblk)
-    have ha' : abiPreserved (narrow sig e n bytes s) { s₃ with gpr := g, mem := m' } := by
-      refine ⟨fun q hq => ?_, ha.2.1, ha.2.2⟩
-      have h16 : q ≠ .x16 := by rintro rfl; simp [preserved] at hq
-      have h17 : q ≠ .x17 := by rintro rfl; simp [preserved] at hq
-      exact (hg q h16 h17).trans (ha.1 q hq)
-    obtain ⟨hex, habi, hm, hgp⟩ := withStackScratchK_run hk hb h0 he' ha'
-    refine ⟨t, s₃, _, he, hq, hfr, hsp₃, hex, habi, hm, ?_⟩
-    rw [hgp]; exact hg .x0 (by decide) (by decide)
-  refine ⟨fun s hs => ?_, fun s₁ s₂ t₁ t₂ s₁' s₂' h₁ h₂ hp e₁ e₂ => ?_, hsat⟩
-  · obtain ⟨t, s₃, s₄, -, hq, hfr, -, hex, ha, hm, hx0⟩ := hrun s hs
-    refine ⟨_, _, hex, ha, ?_⟩
-    refine post_consts.mpr ((post_regs (by omega_arith)).mpr ?_)
-    have hq' := (post_regs (sig := sig.withScratch nm e n)
-      (pre := Curry.withScratch abi.ptrBits nm e n sig.params pre)
-      (post := Curry.withScratch abi.ptrBits nm e n sig.params post)
-      (by rw [Sig.words_withScratch, List.length_append, List.length_singleton]; omega_arith)).mp (post_consts.mp hq)
-    rw [narrow_regArgs hk] at hq'
-    rw [hx0]
-    have h₃ := Eq.mp (congrFun (congrFun (congrFun (Curry.apply_withScratch abi.ptrBits nm e n sig.params
-      post _ _ (hlen s (by omega_arith))) s.mem) s₃.mem) _) hq'
-    -- The memory on return: after the wipe, which writes only the buffer,
-    -- and the `free`, which loses only the frame.
-    refine hpost _ _ _ _ _ (hlen s (by omega_arith)) (fun b hb' a ha' => ?_) h₃
-    exact ((hm a fun r hr => by
-      simp only [List.mem_singleton] at hr; subst hr
-      exact hdisjF s hs b hb' a ha').trans (hfr a fun r hr => by
-      simp only [List.mem_singleton] at hr; subst hr
-      exact hdisj s hs b hb' a ha')).symm
-  · obtain ⟨u₁, _, _, f₁, _, _, p₁, x₁, _⟩ := hrun s₁ h₁
-    obtain ⟨u₂, _, _, f₂, _, _, p₂, x₂, _⟩ := hrun s₂ h₂
-    rw [(Exec.det e₁ x₁).1, (Exec.det e₂ x₂).1, p₁, p₂]
-    obtain ⟨hp', hsy⟩ := pub_consts.mp hp
-    have hsp₁₂ : s₁.sp = s₂.sp := ((pub_regs (by omega_arith)).mp hp').1.1.1
-    rw [hct _ _ _ _ _ _ (narrowK_pre hk hb h₁) (narrowK_pre hk hb h₂)
-      (pub_consts.mpr ⟨narrow_pub hk hp', fun c hc => hsy c hc⟩) f₁ f₂, hsp₁₂]
-
 
 /-- `Verified.stackScratch` (with any leak, no wipe) for code that reads the
 tables `c₀ :: cs`, under `abi.withConsts (c₀ :: cs)`: the run is
