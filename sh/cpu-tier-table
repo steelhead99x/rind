@@ -1,6 +1,7 @@
-# rind's CPU feature denial tiers, in one place: the `RIND_CPU_DISABLE_*` and
-# `RIND_TEST_*` assignments each tier sets. sh/cpu-tiers.sh reads its host's
-# tiers, and sh/cpu-tier.sh prints a named tier for the workflows.
+# CPU feature denial tiers shared by sh/cpu-tiers.sh, sh/fuzz-replay.sh,
+# ctgrind.yml, and bench.yml (`admin/coverage` and ctgrind.yml's
+# `aarch64-portable` job keep their own native sets). sh/cpu-tiers.sh reads its
+# host's tiers, and sh/cpu-tier.sh prints a named tier or list.
 #
 # One tier per line: LIST NAME ASSIGNMENTS. LIST is `cpu-tiers-x86_64` or
 # `cpu-tiers-aarch64` for sh/cpu-tiers.sh, in the order it runs them, or
