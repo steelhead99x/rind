@@ -1,0 +1,461 @@
+rind-remote-prove: remote log host:~/rind-runs/wt-aead.1798156197-3023902.log
+rind-remote-prove: host host (host) commit ad4dcd2b7d95f74e0246f95fc4eced200dc89c62 (head 33bd71d149) cmd: sh/prove.sh lean Rind.X86_64.VgAesGcm Rind.X86_64.AesGcmVaes Rind.LazyBoxTest  env: '' 
+warning: ignoring untrusted flake configuration setting 'extra-substituters'.
+Pass '--accept-flake-config' to trust it
+warning: ignoring untrusted flake configuration setting 'extra-trusted-public-keys'.
+Pass '--accept-flake-config' to trust it
+admin/prove: building Rind.X86_64.VgAesGcm Rind.X86_64.AesGcmVaes Rind.LazyBoxTest, translating X86_64 X86_64.MlDsa X86_64.SlhDsa X86_64.Rsa X86_64.AesOps X86_64.Aes X86_64.ChaCha20 Der ReuseCache Argon2
+admin/prove: no ~/.config/artifact-cache/url, so translations stay on this host
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking    Blocking waiting for file lock on package cache
+ waiting for file lock on package cache
+    Blocking    Blocking waiting for file lock on package cache
+ waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking    Blocking waiting for file lock on build directory
+    Blocking waiting for file lock on build directory
+    Blocking waiting for file lock on build directory
+    Blocking    Blocking waiting for file lock on build directory
+    Blocking waiting for file lock on build directory
+ waiting for file lock on build directory
+ waiting for file lock on build directory
+    Blocking    Blocking    Blocking waiting for file lock on build directory
+   Compiling waiting for file lock on build directory
+ rind v0.6.0 (~/rind-runs/wt-aead/rind)
+ waiting for file lock on build directory
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.08s
+   Compiling rind v0.6.0 (~/rind-runs/wt-aead/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.84s
+   Compiling rind v0.6.0 (~/rind-runs/wt-aead/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.28s
+   Compiling rind v0.6.0 (~/rind-runs/wt-aead/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 15.86s
+   Compiling rind v0.6.0 (~/rind-runs/wt-aead/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 18.90s
+   Compiling rind v0.6.0 (~/rind-runs/wt-aead/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 22.08s
+   Compiling rind v0.6.0 (~/rind-runs/wt-aead/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 25.13s
+   Compiling rind v0.6.0 (~/rind-runs/wt-aead/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 28.18s
+   Compiling rind v0.6.0 (~/rind-runs/wt-aead/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 31.10s
+   Compiling rind v0.6.0 (~/rind-runs/wt-aead/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 33.97s
+   Compiling rind v0.6.0 (~/rind-runs/wt-aead/rind)
+    Blocking waiting for file lock on build directory
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 36.97s
+   Compiling rind v0.6.0 (~/rind-runs/wt-aead/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.22s
+admin/prove: the run may prove for 240 minutes from now
+All targets up-to-date (18829 jobs).
+⚠ [4761/5335] Replayed Rind.X86_64.Aes.Funs
+warning: Rind/X86_64/Aes/Funs.lean:33:4: The declaration 'core.core_arch.x86.__m128i.Insts.CoreCloneClone' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+warning: Rind/X86_64/Aes/Funs.lean:1005:4: The declaration 'P.Insts.CoreOpsFunctionFnMutTuple__m128iArrayU816.call_mut' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+warning: Rind/X86_64/Aes/Funs.lean:1016:4: The declaration 'P.Insts.CoreOpsFunctionFnOnceTuple__m128iArrayU816.call_once' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+warning: Rind/X86_64/Aes/Funs.lean:1026:4: The declaration 'P.Insts.CoreOpsFunctionFnOnceTuple__m128iArrayU816' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+warning: Rind/X86_64/Aes/Funs.lean:1035:4: The declaration 'P.Insts.CoreOpsFunctionFnMutTuple__m128iArrayU816' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+warning: Rind/X86_64/Aes/Funs.lean:1772:2: The declaration 'low.x86_64.aes.AesKey256.inverse.closure.Insts.CoreOpsFunctionFnMutTupleArrayU816__m128i.call_mut' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+warning: Rind/X86_64/Aes/Funs.lean:1784:2: The declaration 'low.x86_64.aes.AesKey256.inverse.closure.Insts.CoreOpsFunctionFnOnceTupleArrayU816__m128i.call_once' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+warning: Rind/X86_64/Aes/Funs.lean:1797:2: The declaration 'low.x86_64.aes.AesKey256.inverse.closure.Insts.CoreOpsFunctionFnOnceTupleArrayU816__m128i' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+warning: Rind/X86_64/Aes/Funs.lean:1808:2: The declaration 'low.x86_64.aes.AesKey256.inverse.closure.Insts.CoreOpsFunctionFnMutTupleArrayU816__m128i' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+warning: Rind/X86_64/Aes/Funs.lean:1834:2: The declaration 'low.x86_64.aes.AesKey192.inverse.closure.Insts.CoreOpsFunctionFnMutTupleArrayU816__m128i.call_mut' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+warning: Rind/X86_64/Aes/Funs.lean:1846:2: The declaration 'low.x86_64.aes.AesKey192.inverse.closure.Insts.CoreOpsFunctionFnOnceTupleArrayU816__m128i.call_once' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+warning: Rind/X86_64/Aes/Funs.lean:1859:2: The declaration 'low.x86_64.aes.AesKey192.inverse.closure.Insts.CoreOpsFunctionFnOnceTupleArrayU816__m128i' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+warning: Rind/X86_64/Aes/Funs.lean:1870:2: The declaration 'low.x86_64.aes.AesKey192.inverse.closure.Insts.CoreOpsFunctionFnMutTupleArrayU816__m128i' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+warning: Rind/X86_64/Aes/Funs.lean:1897:2: The declaration 'low.x86_64.aes.AesKey128.inverse.closure.Insts.CoreOpsFunctionFnMutTupleArrayU816__m128i.call_mut' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+warning: Rind/X86_64/Aes/Funs.lean:1909:2: The declaration 'low.x86_64.aes.AesKey128.inverse.closure.Insts.CoreOpsFunctionFnOnceTupleArrayU816__m128i.call_once' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+warning: Rind/X86_64/Aes/Funs.lean:1922:2: The declaration 'low.x86_64.aes.AesKey128.inverse.closure.Insts.CoreOpsFunctionFnOnceTupleArrayU816__m128i' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+warning: Rind/X86_64/Aes/Funs.lean:1933:2: The declaration 'low.x86_64.aes.AesKey128.inverse.closure.Insts.CoreOpsFunctionFnMutTupleArrayU816__m128i' contains '__', which does not follow the mathlib naming conventions. Consider using single underscores instead.
+
+Note: This linter can be disabled with `set_option linter.style.nameCheck false`
+⚠ [5771/6271] Replayed Rind.X86_64.GhashClmul
+warning: Rind/X86_64/GhashClmul.lean:61:4: The namespace `x86_64` is duplicated in the declaration `rind.x86_64.low.x86_64.aes_gcm_vaes.VaesKernel.lowPowers`.
+
+Note: This linter can be disabled with `set_option linter.dupNamespace false`
+⚠ [8146/8283] Replayed Rind.X86_64.GhashDispatch
+warning: Rind/X86_64/GhashDispatch.lean:24:18: The namespace `x86_64` is duplicated in the declaration `rind.x86_64.low.x86_64.ghash.Ghash.poly`.
+
+Note: This linter can be disabled with `set_option linter.dupNamespace false`
+⚠ [8148/8283] Replayed Rind.X86_64.AesGcmGlue
+warning: Rind/X86_64/AesGcmGlue.lean:20:53: Variable name `hn` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _hn
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+⚠ [8244/8283] Replayed Rind.X86_64.AesGcmClmul
+warning: Rind/X86_64/AesGcmClmul.lean:403:55: This simp argument is unused:
+  bind_ok
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [low.x86_64.aes_gcm.cipher, low.x86_64.aes_gcm.VAES_AVX2_MINIMUM_CIPHER_LEN, ite_eq_right h]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmClmul.lean:824:4: Unused tactic linter: `all_goals` can be removed.
+
+Note: This linter can be disabled with `set_option linter.unusedTactic false`
+⚠ [8248/8283] Replayed Rind.X86_64.Lanes512
+warning: Rind/X86_64/Lanes512.lean:50:32: This simp argument is unused:
+  BitVec.getLsbD_zero
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_xor, hk, decide_true,
+    Bool.true_and, Bool.false_or, Bool.or_false]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/Lanes512.lean:50:53: This simp argument is unused:
+  Bool.false_or
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_xor, hk, decide_true,
+    Bool.true_and, BitVec.getLsbD_zero, Bool.or_false]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/Lanes512.lean:50:68: This simp argument is unused:
+  Bool.or_false
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_xor, hk, decide_true,
+    Bool.true_and, BitVec.getLsbD_zero, Bool.false_or]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+⚠ [8250/8283] Replayed Rind.X86_64.GhashAvx512
+warning: Rind/X86_64/GhashAvx512.lean:395:44: This simp argument is unused:
+  List.getElem?_take
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [List.getElem!_eq_getElem?_getD, hm']
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/GhashAvx512.lean:412:4: This simp argument is unused:
+  List.map_append
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [List.range_succ, List.range_zero, List.map_cons, List.map_nil, List.nil_append, List.cons_append,
+    List.sum_append, List.sum_cons, List.sum_nil, Nat.add_zero]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/GhashAvx512.lean:412:21: This simp argument is unused:
+  List.sum_append
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [List.range_succ, List.range_zero, List.map_cons, List.map_nil, List.nil_append, List.cons_append,
+    List.map_append, List.sum_cons, List.sum_nil, Nat.add_zero]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+⚠ [8252/8283] Replayed Rind.X86_64.AesGcmAvx512
+warning: Rind/X86_64/AesGcmAvx512.lean:196:28: This simp argument is unused:
+  List.take_append
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [List.drop_append, l, load_bytes, List.take_of_length_le]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:338:12: This simp argument is unused:
+  List.getElem?_take
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [yb, List.getElem?_drop, hi]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:372:17: This simp argument is unused:
+  BitVec.getLsbD_extractLsb'
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [lane128, hk]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:374:44: Variable name `hk` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _hk
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: Rind/X86_64/AesGcmAvx512.lean:480:29: This simp argument is unused:
+  List.length_replicate
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [List.getElem?_take, List.getElem?_drop, List.getElem?_append, List.length_take, List.length_drop,
+    List.getElem?_replicate]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:540:12: This simp argument is unused:
+  List.getElem?_take
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [List.getElem?_drop, List.getElem?_append, hk, h1, show k < 16 by omega]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:545:14: This simp argument is unused:
+  List.getElem?_take
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [List.getElem?_drop, List.getElem?_append, List.getElem?_replicate, hk, hk', h1, h2, h3]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:545:76: This simp argument is unused:
+  List.getElem?_replicate
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [List.getElem?_take, List.getElem?_drop, List.getElem?_append, hk, hk', h1, h2, h3]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:548:14: This simp argument is unused:
+  List.getElem?_take
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [List.getElem?_drop, List.getElem?_append, List.getElem?_replicate, hk, hk', h3]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:548:34: This simp argument is unused:
+  List.getElem?_drop
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [List.getElem?_take, List.getElem?_append, List.getElem?_replicate, hk, hk', h3]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:548:76: This simp argument is unused:
+  List.getElem?_replicate
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [List.getElem?_take, List.getElem?_drop, List.getElem?_append, hk, hk', h3]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:536:4: Unused tactic linter: `congr 1` does not change the goal.
+
+Note: This linter can be disabled with `set_option linter.unusedTactic false`
+warning: Rind/X86_64/AesGcmAvx512.lean:557:10: This simp argument is unused:
+  List.getElem?_take
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [List.getElem?_drop, List.getElem?_append, hk, h1, show k < 16 by omega]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:562:12: This simp argument is unused:
+  List.getElem?_take
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [List.getElem?_drop, List.getElem?_append, List.getElem?_replicate, hk, hk', h1, h2, h3]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:562:74: This simp argument is unused:
+  List.getElem?_replicate
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [List.getElem?_take, List.getElem?_drop, List.getElem?_append, hk, hk', h1, h2, h3]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:565:12: This simp argument is unused:
+  List.getElem?_take
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [List.getElem?_drop, List.getElem?_append, List.getElem?_replicate, hk, hk', h3]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:565:32: This simp argument is unused:
+  List.getElem?_drop
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [List.getElem?_take, List.getElem?_append, List.getElem?_replicate, hk, hk', h3]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:565:74: This simp argument is unused:
+  List.getElem?_replicate
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [List.getElem?_take, List.getElem?_drop, List.getElem?_append, hk, hk', h3]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:809:10: This simp argument is unused:
+  xor_zero'
+
+Hint: Omit it from the simp argument list.
+  [apply] simp
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:874:57: This simp argument is unused:
+  List.map_append
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [List.mapM_cons, List.mapM_nil, rounds512_eq, bind_tc_ok, pure_bind, List.range_succ,
+    List.range_zero, List.nil_append, List.map_cons, List.map_nil, List.cons_append]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesGcmAvx512.lean:877:94: Unused tactic linter: `<;>` can be replaced with `;`.
+
+Note: This linter can be disabled with `set_option linter.unusedTactic false`
+warning: Rind/X86_64/AesGcmAvx512.lean:879:39: Unused tactic linter: `<;>` can be replaced with `;`.
+
+Note: This linter can be disabled with `set_option linter.unusedTactic false`
+warning: Rind/X86_64/AesGcmAvx512.lean:877:94: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice
+
+Note: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`
+warning: Rind/X86_64/AesGcmAvx512.lean:879:39: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice
+
+Note: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`
+⚠ [8260/8283] Replayed Rind.X86_64.AesKw
+warning: Rind/X86_64/AesKw.lean:261:47: Variable name `hb` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _hb
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: Rind/X86_64/AesKw.lean:569:4: Unused tactic linter: there are no goals left for `done`.
+
+Note: This linter can be disabled with `set_option linter.unusedTactic false`
+warning: Rind/X86_64/AesKw.lean:679:4: Unused tactic linter: `try` can be removed.
+
+Note: This linter can be disabled with `set_option linter.unusedTactic false`
+warning: Rind/X86_64/AesKw.lean:687:8: Unused tactic linter: `simp only [lift, bind_ok]` does not change the goal.
+
+Note: This linter can be disabled with `set_option linter.unusedTactic false`
+warning: Rind/X86_64/AesKw.lean:878:29: Unused tactic linter: `<;>` can be replaced with `;`.
+
+Note: This linter can be disabled with `set_option linter.unusedTactic false`
+warning: Rind/X86_64/AesKw.lean:878:29: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice
+
+Note: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`
+⚠ [8262/8283] Replayed Rind.X86_64.VaesKey
+warning: Rind/X86_64/VaesKey.lean:160:34: This simp argument is unused:
+  decodeKeyBlock
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [VaesKernel.decodedPowers, loadBytes, Std.Array.make_val, List.flatMap]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/VaesKey.lean:160:61: This simp argument is unused:
+  Std.Array.make_val
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [VaesKernel.decodedPowers, decodeKeyBlock, loadBytes, List.flatMap]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/VaesKey.lean:168:19: This simp argument is unused:
+  List.flatten
+
+Hint: Omit it from the simp argument list.
+  [apply] simp
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/VaesKey.lean:170:41: This simp argument is unused:
+  List.cons_append
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [List.map, List.flatten]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+⚠ [8274/8283] Built Rind.X86_64.VgAesGcm (3.6s)
+warning: Rind/X86_64/VgAesGcm.lean:170:39: Unused tactic linter: `erw [BitVec.getLsbD_append]` is never executed.
+
+Note: This linter can be disabled with `set_option linter.unusedTactic false`
+warning: Rind/X86_64/VgAesGcm.lean:170:39: this tactic is never executed
+
+Note: This linter can be disabled with `set_option linter.unreachableTactic false`
+warning: Rind/X86_64/VgAesGcm.lean:191:50: Unused tactic linter: `simp [core.num.U128.from_le_bytes]` is never executed.
+
+Note: This linter can be disabled with `set_option linter.unusedTactic false`
+warning: Rind/X86_64/VgAesGcm.lean:191:50: this tactic is never executed
+
+Note: This linter can be disabled with `set_option linter.unreachableTactic false`
+warning: Rind/X86_64/VgAesGcm.lean:239:73: Unused tactic linter: `simpa using ha` is never executed.
+
+Note: This linter can be disabled with `set_option linter.unusedTactic false`
+warning: Rind/X86_64/VgAesGcm.lean:239:73: this tactic is never executed
+
+Note: This linter can be disabled with `set_option linter.unreachableTactic false`
+warning: Rind/X86_64/VgAesGcm.lean:369:22: Unused tactic linter: `simpa using h` is never executed.
+
+Note: This linter can be disabled with `set_option linter.unusedTactic false`
+warning: Rind/X86_64/VgAesGcm.lean:369:22: this tactic is never executed
+
+Note: This linter can be disabled with `set_option linter.unreachableTactic false`
+warning: Rind/X86_64/VgAesGcm.lean:475:55: Unused tactic linter: `simp [UScalar.eq_equiv_bv_eq]` is never executed.
+
+Note: This linter can be disabled with `set_option linter.unusedTactic false`
+warning: Rind/X86_64/VgAesGcm.lean:475:55: this tactic is never executed
+
+Note: This linter can be disabled with `set_option linter.unreachableTactic false`
+✔ [8276/8283] Built Rind.LazyBoxTest (1.6s)
+⚠ [8278/8283] Built Rind.X86_64.VaesCipher (1.0s)
+warning: Rind/X86_64/VaesCipher.lean:152:15: This simp argument is unused:
+  bind_ok
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [uncurry_apply_pair, dite_eq_left hbound, WP.spec_ok]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+✔ [8280/8283] Built Rind.X86_64.VaesUpdate (1.8s)
+✔ [8282/8283] Built Rind.X86_64.AesGcmVaes (1.7s)
+Build completed successfully (8283 jobs).
+admin/prove: scoped build complete (partial Lean check)
+REMOTE_RC=0
