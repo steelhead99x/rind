@@ -4,6 +4,8 @@ set -euo pipefail
 export TMPDIR=$OUT/build/tmp
 locked() { if [ -n "$LOCK" ]; then flock "$LOCK" "$@"; else "$@"; fi; }
 mkdir -p "$OUT"/{bin,logs,raw}
+# Lets the optimised builds honour RIND_CPU_DISABLE_*, which rows.py sets for the narrower ML-KEM rows.
+export RUSTFLAGS="--cfg rind_cpu_disable"
 # The shell's own Cargo: a host's caching shim would write outside OUT.
 cargo=$(type -aP cargo | grep -m1 '^/nix/store/')
 sys=/sys/devices/system/cpu/cpu$CPU

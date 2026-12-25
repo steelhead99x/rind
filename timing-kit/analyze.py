@@ -42,10 +42,10 @@ for m in dict.fromkeys(v[0] for v in ROWS.values() if v[1]):
     L.append("")
 for row,(m,n,_) in ROWS.items():
     if n is None and row in D:
-        q=D[row]; med={s:st.median(x[s] for x in q) for s in q[0]}; a,c,l=rel(q,"sym","base"),rel(q,"base-copy","base"),rel(q,"always","base")
-        js[row]=dict(median_ns=med,sym_vs_base=a,base_copy=c,relinked=l,pairs=len(q))
-        L+=[f"## {m}","","| base | `sym` (no VG encapsulation) vs base | base copy vs base | relinked (`always`) vs base | pairs |","|--:|--:|--:|--:|--:|",
-            f"| {med['base']:.0f} ns | {p(a)} | {p(c)} | {p(l)} | {len(q)} |",""]
+        q=D[row]; med={s:st.median(x[s] for x in q) for s in q[0]}; a,o,c,l,h=(rel(q,s,"base") for s in ("sym","own","base-copy","always","nohash"))
+        js[row]=dict(median_ns=med,sym_vs_base=a,base_copy=c,relinked=l,own_vs_base=o,nohash_vs_base=h,pairs=len(q))
+        L+=[f"## {m}","","| base | `sym` (no VG encapsulation) vs base | `own` (no VG at all) vs base | `nohash` (VG hashes the key again) vs base | base copy vs base | relinked (`always`) vs base | pairs |","|--:|--:|--:|--:|--:|--:|--:|",
+            f"| {med['base']:.0f} ns | {p(a)} | {p(o)} | {p(h)} | {p(c)} | {p(l)} | {len(q)} |",""]
 L.append(f"{len(files)} runs; {busy} busy blocks discarded; {dropped} dropped by time window.")
 with open(f"{out}/results.md","w") as f: f.write("\n".join(L)+"\n")
 with open(f"{out}/results.json","w") as f: json.dump(js,f,indent=1)

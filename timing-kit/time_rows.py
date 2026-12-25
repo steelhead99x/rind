@@ -5,9 +5,9 @@ block (one row's reps) during which the SMT sibling or the rest of the machine w
 Each rep runs fresh in-memory copies of the builds: which physical pages hold a binary can move a row by several
 percent for as long as they hold it, and one copy per build would pass that off as a difference between builds."""
 import os,sys,subprocess,statistics as st,time,json,random
-from rows import ROWS
+from rows import ROWS,PART,env_of
 out,dst,cpu=sys.argv[1],sys.argv[2],int(sys.argv[3])
-REPS,N,TARGET,TRIES=(10 if len(ROWS)>1 else 40),12,4e6,8        # 12 samples of ~4 ms a process, the first 2 dropped
+REPS,N,TARGET,TRIES=(10 if PART!="mlkem" else 40),12,4e6,8        # 12 samples of ~4 ms a process, the first 2 dropped
 SIB_MAX,ALL_MAX=float(os.environ.get("MAX_SIBLING",25)),float(os.environ.get("MAX_BUSY",30))
 sib=set()
 for p in open(f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list").read().split(","):
@@ -30,7 +30,7 @@ def fresh(side):
     while v: v=v[os.write(fd,v):]
     ro=os.open(f"/proc/self/fd/{fd}",os.O_RDONLY); os.close(fd); return ro   # a file open for writing can't be run
 def run(fd,row,it,n=N):
-    env=dict(os.environ,SWOLE_PROTOCOL="2",SWOLE_TIME="1",SWOLE_BENCH=row)
+    env=env_of(row)
     p=subprocess.run([f"/proc/self/fd/{fd}"],pass_fds=[fd],input=f"{it}\n"*n,env=env,text=True,capture_output=True,timeout=120)
     s=[float(l.split()[2])/it for l in p.stdout.splitlines() if l.startswith("swole sample ")]
     assert p.returncode==0 and len(s)==n,(row,p.returncode,p.stdout[:300],p.stderr[:300])

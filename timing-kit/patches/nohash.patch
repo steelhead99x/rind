@@ -1,0 +1,13 @@
+diff --git a/rind/src/low/x86_64/mlkem768_vg.rs b/rind/src/low/x86_64/mlkem768_vg.rs
+index 0e77e3edc5..94ede9ba96 100644
+--- a/rind/src/low/x86_64/mlkem768_vg.rs
++++ b/rind/src/low/x86_64/mlkem768_vg.rs
+@@ -59,7 +59,7 @@ impl Encaps {
+         h: Option<&[u8; 32]>,
+         m: &[u8; 32],
+     ) -> Option<([u8; 32], [u8; 1088])> {
+-        encaps(Width::best(), ek, h, m)
++        encaps(Width::best(), ek, h.and(None), m)
+     }
+ }
+ 

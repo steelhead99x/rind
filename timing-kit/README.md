@@ -7,6 +7,10 @@ Two measurements of rind on one x86_64 Linux CPU:
   `VG_MIN_BLOCKS` = 4 (the base), always VG, and never VG.
 - **ML-KEM half** (any x86_64 CPU): encapsulation to a key pair's own ML-KEM-768 key, whose hash rind already
   holds, with VG's routine (the base) and with rind's own arithmetic (`sym`).
+  A third build, `nohash`, runs VG's other routine, which hashes the key again. There is one row for each width VG
+  has: `avx2`, `avx` and `base` on any CPU with AVX2, since the builds honour `RIND_CPU_DISABLE_*` and the kit denies
+  the features above the row's width, and `avx512` where the CPU has it. With AVX-512 a key pair holds no decoded key,
+  so `sym` decodes it on each call there; `own` generates the pair with rind's arithmetic too, which keeps it.
 
 ## Run it
 

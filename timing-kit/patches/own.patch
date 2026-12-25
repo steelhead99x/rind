@@ -1,0 +1,22 @@
+diff --git a/rind/src/low/x86_64/mlkem768_vg.rs b/rind/src/low/x86_64/mlkem768_vg.rs
+index 0e77e3edc5..4693d585fd 100644
+--- a/rind/src/low/x86_64/mlkem768_vg.rs
++++ b/rind/src/low/x86_64/mlkem768_vg.rs
+@@ -40,7 +40,7 @@ pub(crate) struct Encaps(());
+ 
+ impl Encaps {
+     pub(crate) fn check() -> Option<Self> {
+-        Some(Self(()))
++        None
+     }
+ 
+     /// FIPS 203's encapsulation key check (section 7.2): whether every
+@@ -174,7 +174,7 @@ pub(crate) struct KeyPair(HaveAvx512ForVgMlKem);
+ 
+ impl KeyPair {
+     pub(crate) fn check() -> Option<Self> {
+-        HaveAvx512ForVgMlKem::check().map(Self)
++        None
+     }
+ 
+     /// `ML-KEM.KeyGen_internal(d, z)` (FIPS 203 Algorithm 16), from the
