@@ -1,0 +1,403 @@
+warning: ignoring untrusted flake configuration setting 'extra-substituters'.
+Pass '--accept-flake-config' to trust it
+warning: ignoring untrusted flake configuration setting 'extra-trusted-public-keys'.
+Pass '--accept-flake-config' to trust it
+swole: kernel.perf_event_paranoid: 2
+swole: CAP_PERFMON: no
+swole: PMUs: amd_df amd_iommu_0 amd_l3 amd_umc_0 amd_umc_1 breakpoint cpu ibs_fetch ibs_op kprobe msr power power_core software tracepoint uprobe
+swole: PMU: cpu on CPUs 0-3,12-15
+swole: perf: instructions:u cycles:u branches:u branch-misses:u cache-misses:u
+swole: building 9c38ec9b1 (9c38ec9b1dfe) in ~/.cache/swole/wt-avx512-e381920d3f65/
+swole: building benchmarks in ~/.cache/swole/wt-avx512-e381920d3f65/
+   Compiling rind-bench v0.1.0 (~/.cache/swole/wt-avx512-e381920d3f65/rind-bench)
+    Finished `bench` profile [optimized + debuginfo] target(s) in 1.90s
+     Running benches/aead_sealer.rs (target/release/build/rind-bench/ffdf5071730edea3/out/aead_sealer-ffdf5071730edea3)
+swole: building the working tree
+swole: building benchmarks in .
+   Compiling rind-bench v0.1.0 (~/grok-quest/rin31-x470/wt-avx512/rind-bench)
+    Finished `bench` profile [optimized + debuginfo] target(s) in 1.79s
+     Running benches/aead_sealer.rs (target/release/build/rind-bench/ffdf5071730edea3/out/aead_sealer-ffdf5071730edea3)
+swole: timing on CPU 15, holding /dev/shm/swole-bench.lock against other swole runs, which other processes may still share; governor performance
+swole: [1/15] rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B]: +0.07% (-0.20% to +0.30%), 0.2s
+swole: [2/15] rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B]: +0.80% (+0.21% to +1.74%), 2.3s
+swole: [3/15] rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB]: +0.09% (-0.68% to +0.47%), 0.2s
+swole: [4/15] rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B]: +0.56% (+0.20% to +0.65%), 0.2s
+swole: [5/15] rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B]: +0.04% (-0.09% to +0.24%), 0.2s
+swole: [6/15] rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B]: -0.13% (-0.35% to +0.26%), 0.3s
+swole: [7/15] rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B]: +0.64% (+0.07% to +1.93%), 0.3s
+swole: [8/15] rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB]: +0.19% (-0.50% to +0.72%), 0.2s
+swole: [9/15] rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B]: -0.06% (-0.39% to +0.28%), 0.2s
+swole: [10/15] rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B]: +0.82% (+0.32% to +1.59%), 0.3s
+swole: [11/15] rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B]: -0.01% (-0.13% to +0.11%), 0.2s
+swole: [12/15] rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B]: -0.12% (-0.50% to +0.42%), 0.2s
+swole: [13/15] rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB]: -0.10% (-0.76% to +0.32%), 0.3s
+swole: [14/15] rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B]: +0.15% (-0.03% to +0.40%), 0.2s
+swole: [15/15] rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B]: +0.14% (-0.10% to +0.30%), 0.2s
+fingerprint: x86_64-4d094c04f2d0
+
+| benchmark | base | head | change | 95% interval |
+|---|---:|---:|---:|---:|
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | 8.788 µs | 8.887 µs | +0.82% (unchanged) | +0.32% to +1.59% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | 26.19 µs | 26.56 µs | +0.80% (unchanged) | +0.21% to +1.74% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | 29.25 µs | 29.43 µs | +0.64% (unchanged) | +0.07% to +1.93% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | 2.552 µs | 2.565 µs | +0.56% (unchanged) | +0.20% to +0.65% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | 1.502 µs | 1.505 µs | +0.19% (unchanged) | -0.50% to +0.72% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | 10.67 µs | 10.68 µs | +0.15% (unchanged) | -0.03% to +0.40% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | 19.84 µs | 19.86 µs | +0.14% (unchanged) | -0.10% to +0.30% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | 2.118 µs | 2.117 µs | -0.13% (unchanged) | -0.35% to +0.26% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | 23.71 µs | 23.70 µs | -0.12% (unchanged) | -0.50% to +0.42% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | 3.760 µs | 3.763 µs | -0.10% (unchanged) | -0.76% to +0.32% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | 1.272 µs | 1.273 µs | +0.09% (unchanged) | -0.68% to +0.47% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | 1.834 µs | 1.836 µs | +0.07% (unchanged) | -0.20% to +0.30% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | 2.749 µs | 2.740 µs | -0.06% (unchanged) | -0.39% to +0.28% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | 8.088 µs | 8.085 µs | +0.04% (unchanged) | -0.09% to +0.24% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | 6.288 µs | 6.287 µs | -0.01% (unchanged) | -0.13% to +0.11% |
+
+| benchmark | measure | base | head | change |
+|---|---|---:|---:|---:|
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | instructions:u | 170206.2 | 170206.2 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | cycles:u | 45734.9 | 46925.6 | +2.60% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | branches:u | 14702.1 | 14702.1 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | branch-misses:u | 1.078 | 1.094 | +1.45% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | cache-misses:u | 0.086 | 0.180 | +109.09% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | IPC:u | 3.722 | 3.627 | -2.54% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | alloc_count | 0 allocations | 0 allocations | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | alloc_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | peak_live_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | retained_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | setup_bytes | 16447 bytes | 16447 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | user time | ~8773.9 ns (7625 ns to 9039.1 ns) | ~8813.6 ns (5554.7 ns to 9062.5 ns) | ~+0.45% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | system time | ~49.219 ns (0 ns to 1148.4 ns) | ~92.871 ns (0 ns to 3492.2 ns) | ~+43.652 (-1148.438 to +3492.188) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | max RSS | 6819840 bytes | 6623232 bytes | -2.88% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | minor faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | major faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | voluntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | involuntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | kernel time share | ~0.56% (0.00% to 13.09%) | ~1.04% (0.00% to 38.60%) | ~+0.48 pp (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | CPUs busy | ~0.997 CPUs (0.989 CPUs to 0.999 CPUs) | ~0.997 CPUs (0.988 CPUs to 0.999 CPUs) | ~-0.00% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | cache MPKI:u | 0.001 | 0.001 | +109.09% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | branch MPKI:u | 0.006 | 0.006 | +1.45% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[64B] | branch miss rate:u | 0.01% | 0.01% | +0.00 pp |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | instructions:u | 371402.4 | 371402.4 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | cycles:u | 139005.7 | 136952.1 | -1.48% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | branches:u | 44138.1 | 44138.1 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | branch-misses:u | 1.250 | 1.188 | -5.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | cache-misses:u | 0.094 | 0.234 | +150.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | IPC:u | 2.672 | 2.712 | +1.50% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | alloc_count | 0 allocations | 0 allocations | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | alloc_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | peak_live_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | retained_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | setup_bytes | 16447 bytes | 16447 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | user time | ~26040.7 ns (9921.9 ns to 26843.8 ns) | ~26404.4 ns (10062.5 ns to 27343.8 ns) | ~+1.40% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | system time | ~46.289 ns (0 ns to 16265.6 ns) | ~67.261 ns (0 ns to 15906.2 ns) | ~+20.972 (-16265.625 to +15906.250) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | max RSS | 6623232 bytes | 6623232 bytes | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | minor faults | ~7.32e-5 faults (0 faults to 0.031 faults) | ~4.88e-5 faults (0 faults to 0.031 faults) | ~-2.44e-5 (-0.031 to +0.031) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | major faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | voluntary switches | 4.88e-5 switches | 2.44e-5 switches | -50.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | involuntary switches | 1.71e-4 switches | 4.88e-5 switches | -71.43% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | kernel time share | ~0.18% (0.00% to 62.11%) | ~0.25% (0.00% to 61.25%) | ~+0.08 pp (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | CPUs busy | ~0.997 CPUs (0.944 CPUs to 1.000 CPUs) | ~0.997 CPUs (0.980 CPUs to 1.000 CPUs) | ~+0.03% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | cache MPKI:u | 0.000 | 0.001 | +150.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | branch MPKI:u | 0.003 | 0.003 | -5.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16B] | branch miss rate:u | 0.00% | 0.00% | -0.00 pp |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | instructions:u | 391902.4 | 391902.4 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | cycles:u | 152874.1 | 155806.8 | +1.92% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | branches:u | 48238.2 | 48238.2 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | branch-misses:u | 1.281 | 1.266 | -1.22% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | cache-misses:u | 0.031 | 0.172 | +450.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | IPC:u | 2.564 | 2.515 | -1.88% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | alloc_count | 0 allocations | 0 allocations | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | alloc_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | peak_live_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | retained_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | setup_bytes | 16447 bytes | 16447 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | user time | ~29087.1 ns (27734.4 ns to 29312.5 ns) | ~29382.0 ns (28562.5 ns to 30125 ns) | ~+1.01% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | system time | ~102.3 ns (0 ns to 1421.9 ns) | ~133.6 ns (0 ns to 1656.2 ns) | ~+31.250 (-1421.875 to +1656.250) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | max RSS | 6623232 bytes | 6623232 bytes | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | minor faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | major faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | voluntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | involuntary switches | 7.81e-4 switches | 7.81e-4 switches | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | kernel time share | ~0.35% (0.00% to 4.88%) | ~0.45% (0.00% to 5.48%) | ~+0.10 pp (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | CPUs busy | ~0.997 CPUs (0.973 CPUs to 0.999 CPUs) | ~0.997 CPUs (0.991 CPUs to 0.999 CPUs) | ~+0.07% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | cache MPKI:u | 0.000 | 0.000 | +450.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | branch MPKI:u | 0.003 | 0.003 | -1.22% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16B] | branch miss rate:u | 0.00% | 0.00% | -0.00 pp |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | instructions:u | 38538.1 | 38538.1 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | cycles:u | 13249.5 | 13257.5 | +0.06% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | branches:u | 2922.0 | 2922.0 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | branch-misses:u | 1.035 | 1.045 | +0.94% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | cache-misses:u | 0.027 | 0.039 | +42.86% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | IPC:u | 2.909 | 2.907 | -0.06% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | alloc_count | 0 allocations | 0 allocations | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | alloc_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | peak_live_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | retained_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | setup_bytes | 16447 bytes | 16447 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | user time | ~2542.3 ns (2472.7 ns to 2572.3 ns) | ~2533.7 ns (1619.1 ns to 2574.2 ns) | ~-0.34% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | system time | ~3.564 ns (0 ns to 66.406 ns) | ~23.145 ns (0 ns to 925.8 ns) | ~+19.580 (-66.406 to +925.781) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | max RSS | 6819840 bytes | 6623232 bytes | -2.88% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | minor faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | major faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | voluntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | involuntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | kernel time share | ~0.14% (0.00% to 2.62%) | ~0.91% (0.00% to 36.38%) | ~+0.77 pp (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | CPUs busy | ~0.996 CPUs (0.985 CPUs to 0.999 CPUs) | ~0.997 CPUs (0.981 CPUs to 0.999 CPUs) | ~+0.03% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | cache MPKI:u | 0.001 | 0.001 | +42.86% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | branch MPKI:u | 0.027 | 0.027 | +0.94% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[256B] | branch miss rate:u | 0.04% | 0.04% | +0.00 pp |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | instructions:u | 17451.0 | 17451.0 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | cycles:u | 7723.2 | 7788.2 | +0.84% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | branches:u | 552.0 | 552.0 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | branch-misses:u | 1.016 | 1.027 | +1.15% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | cache-misses:u | 0.004 | 0.034 | +775.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | IPC:u | 2.260 | 2.241 | -0.83% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | alloc_count | 0 allocations | 0 allocations | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | alloc_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | peak_live_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | retained_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | setup_bytes | 16447 bytes | 16447 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | user time | ~1487.5 ns (1258.8 ns to 1516.6 ns) | ~1501.7 ns (1478.5 ns to 1515.6 ns) | ~+0.96% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | system time | ~13.013 ns (0 ns to 233.4 ns) | ~0.732 ns (0 ns to 29.297 ns) | ~-12.280 (-233.398 to +29.297) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | max RSS | 6819840 bytes | 6623232 bytes | -2.88% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | minor faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | major faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | voluntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | involuntary switches | 0 switches | 2.44e-5 switches | +2.44e-5 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | kernel time share | ~0.87% (0.00% to 15.64%) | ~0.05% (0.00% to 1.94%) | ~-0.82 pp (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | CPUs busy | ~0.997 CPUs (0.990 CPUs to 0.999 CPUs) | ~0.997 CPUs (0.983 CPUs to 0.999 CPUs) | ~-0.00% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | cache MPKI:u | 0.000 | 0.002 | +775.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | branch MPKI:u | 0.058 | 0.059 | +1.15% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[16KB] | branch miss rate:u | 0.18% | 0.19% | +0.00 pp |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | instructions:u | 138518.2 | 138518.2 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | cycles:u | 55887.2 | 55736.8 | -0.27% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | branches:u | 7698.1 | 7698.1 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | branch-misses:u | 1.125 | 1.242 | +10.42% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | cache-misses:u | 0.039 | 0.109 | +180.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | IPC:u | 2.479 | 2.485 | +0.27% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | alloc_count | 0 allocations | 0 allocations | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | alloc_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | peak_live_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | retained_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | setup_bytes | 16447 bytes | 16447 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | user time | ~10369.1 ns (8320.3 ns to 10671.9 ns) | ~10649.0 ns (10281.2 ns to 10679.7 ns) | ~+2.70% (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | system time | ~275.8 ns (0 ns to 2343.8 ns) | ~15.039 ns (0 ns to 398.4 ns) | ~-260.742 (-2343.750 to +398.438) (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | max RSS | 6725632 bytes | 6725632 bytes | +0.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | minor faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | major faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | voluntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | involuntary switches | 0 switches | 1.95e-4 switches | +1.95e-4 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | kernel time share | ~2.59% (0.00% to 21.98%) | ~0.14% (0.00% to 3.73%) | ~-2.45 pp (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | CPUs busy | ~0.997 CPUs (0.984 CPUs to 0.999 CPUs) | ~0.998 CPUs (0.991 CPUs to 0.999 CPUs) | ~+0.02% (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | cache MPKI:u | 0.000 | 0.001 | +180.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | branch MPKI:u | 0.008 | 0.009 | +10.42% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[256B] | branch miss rate:u | 0.01% | 0.02% | +0.00 pp |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | instructions:u | 428886.4 | 428886.4 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | cycles:u | 103553.2 | 103621.3 | +0.07% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | branches:u | 12434.1 | 12434.2 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | branch-misses:u | 1.266 | 1.156 | -8.64% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | cache-misses:u | 0.234 | 0 | -100.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | IPC:u | 4.142 | 4.139 | -0.07% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | alloc_count | 0 allocations | 0 allocations | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | alloc_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | peak_live_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | retained_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | setup_bytes | 16447 bytes | 16447 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | user time | ~19669.5 ns (17671.9 ns to 21437.5 ns) | ~19803.1 ns (19500 ns to 20093.8 ns) | ~+0.68% (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | system time | ~174.2 ns (0 ns to 2109.4 ns) | ~21.484 ns (0 ns to 375 ns) | ~-152.734 (-2109.375 to +375) (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | max RSS | 6623232 bytes | 6623232 bytes | +0.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | minor faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | major faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | voluntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | involuntary switches | 3.91e-4 switches | 0 switches | -100.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | kernel time share | ~0.88% (0.00% to 10.66%) | ~0.11% (0.00% to 1.89%) | ~-0.77 pp (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | CPUs busy | ~0.997 CPUs (0.991 CPUs to 0.999 CPUs) | ~0.997 CPUs (0.986 CPUs to 0.999 CPUs) | ~-0.06% (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | cache MPKI:u | 0.001 | 0.000 | -100.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | branch MPKI:u | 0.003 | 0.003 | -8.64% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[64B] | branch miss rate:u | 0.01% | 0.01% | -0.00 pp |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | instructions:u | 27701.1 | 27701.1 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | cycles:u | 10982.2 | 10967.2 | -0.14% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | branches:u | 1678.0 | 1678.0 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | branch-misses:u | 2.031 | 1.379 | -32.12% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | cache-misses:u | 0.021 | 0.006 | -72.73% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | IPC:u | 2.522 | 2.526 | +0.14% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | alloc_count | 0 allocations | 0 allocations | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | alloc_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | peak_live_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | retained_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | setup_bytes | 16447 bytes | 16447 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | user time | ~2101.4 ns (1839.8 ns to 2203.1 ns) | ~2107.3 ns (1978.5 ns to 2144.5 ns) | ~+0.28% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | system time | ~14.575 ns (0 ns to 281.2 ns) | ~5.762 ns (0 ns to 119.1 ns) | ~-8.813 (-281.250 to +119.141) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | max RSS | 6623232 bytes | 6623232 bytes | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | minor faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | major faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | voluntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | involuntary switches | 2.44e-5 switches | 2.44e-5 switches | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | kernel time share | ~0.69% (0.00% to 13.26%) | ~0.27% (0.00% to 5.68%) | ~-0.42 pp (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | CPUs busy | ~0.997 CPUs (0.984 CPUs to 1.000 CPUs) | ~0.997 CPUs (0.988 CPUs to 0.999 CPUs) | ~-0.01% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | cache MPKI:u | 0.001 | 0.000 | -72.73% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | branch MPKI:u | 0.073 | 0.050 | -32.12% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[1350B] | branch miss rate:u | 0.12% | 0.08% | -0.04 pp |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | instructions:u | 547158.4 | 547158.4 | -0.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | cycles:u | 123940.3 | 122606.6 | -1.08% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | branches:u | 33170.2 | 33170.1 | -0.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | branch-misses:u | 1.500 | 1.359 | -9.38% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | cache-misses:u | 0.047 | 0.109 | +133.33% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | IPC:u | 4.415 | 4.463 | +1.09% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | alloc_count | 0 allocations | 0 allocations | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | alloc_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | peak_live_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | retained_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | setup_bytes | 16447 bytes | 16447 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | user time | ~23659.4 ns (23515.6 ns to 23921.9 ns) | ~23648.4 ns (23515.6 ns to 24093.8 ns) | ~-0.05% (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | system time | ~0 ns (0 ns to 0 ns) | ~0 ns (0 ns to 0 ns) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | max RSS | 6623232 bytes | 6623232 bytes | +0.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | minor faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | major faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | voluntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | involuntary switches | 3.91e-4 switches | 0 switches | -100.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | kernel time share | ~0.00% (0.00% to 0.00%) | ~0.00% (0.00% to 0.00%) | ~+0.00 pp (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | CPUs busy | ~0.996 CPUs (0.974 CPUs to 0.999 CPUs) | ~0.997 CPUs (0.990 CPUs to 0.999 CPUs) | ~+0.07% (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | cache MPKI:u | 0.000 | 0.000 | +133.33% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | branch MPKI:u | 0.003 | 0.002 | -9.37% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16B] | branch miss rate:u | 0.00% | 0.00% | -0.00 pp |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | instructions:u | 29898.1 | 29898.1 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | cycles:u | 19661.7 | 19601.5 | -0.31% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | branches:u | 542.0 | 542.0 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | branch-misses:u | 1.062 | 1.113 | +4.78% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | cache-misses:u | 0.064 | 0.061 | -6.06% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | IPC:u | 1.521 | 1.525 | +0.31% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | alloc_count | 0 allocations | 0 allocations | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | alloc_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | peak_live_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | retained_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | setup_bytes | 16447 bytes | 16447 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | user time | ~3736.1 ns (3546.9 ns to 3814.5 ns) | ~3745.9 ns (3662.1 ns to 3814.5 ns) | ~+0.26% (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | system time | ~19.922 ns (0 ns to 207.0 ns) | ~8.398 ns (0 ns to 117.2 ns) | ~-11.523 (-207.031 to +117.188) (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | max RSS | 6623232 bytes | 6623232 bytes | +0.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | minor faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | major faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | voluntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | involuntary switches | 0 switches | 4.88e-5 switches | +4.88e-5 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | kernel time share | ~0.53% (0.00% to 5.49%) | ~0.22% (0.00% to 3.10%) | ~-0.31 pp (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | CPUs busy | ~0.997 CPUs (0.989 CPUs to 0.999 CPUs) | ~0.997 CPUs (0.989 CPUs to 0.999 CPUs) | ~+0.05% (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | cache MPKI:u | 0.002 | 0.002 | -6.06% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | branch MPKI:u | 0.036 | 0.037 | +4.78% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[16KB] | branch miss rate:u | 0.20% | 0.21% | +0.01 pp |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | instructions:u | 14999.0 | 14999.0 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | cycles:u | 6637.7 | 6579.1 | -0.88% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | branches:u | 484.0 | 484.0 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | branch-misses:u | 1.018 | 1.030 | +1.25% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | cache-misses:u | 0.010 | 0.019 | +90.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | IPC:u | 2.260 | 2.280 | +0.89% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | alloc_count | 0 allocations | 0 allocations | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | alloc_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | peak_live_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | retained_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | setup_bytes | 16447 bytes | 16447 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | user time | ~1261.9 ns (1118.2 ns to 1287.1 ns) | ~1254.8 ns (1094.7 ns to 1277.3 ns) | ~-0.56% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | system time | ~7.861 ns (0 ns to 147.5 ns) | ~14.966 ns (0 ns to 171.9 ns) | ~+7.104 (-147.461 to +171.875) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | max RSS | 6623232 bytes | 6623232 bytes | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | minor faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | major faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | voluntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | involuntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | kernel time share | ~0.62% (0.00% to 11.65%) | ~1.18% (0.00% to 13.57%) | ~+0.56 pp (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | CPUs busy | ~0.997 CPUs (0.988 CPUs to 0.999 CPUs) | ~0.997 CPUs (0.991 CPUs to 1.000 CPUs) | ~+0.03% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | cache MPKI:u | 0.001 | 0.001 | +90.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | branch MPKI:u | 0.068 | 0.069 | +1.25% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[16KB] | branch miss rate:u | 0.21% | 0.21% | +0.00 pp |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | instructions:u | 24693.1 | 24693.1 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | cycles:u | 9588.1 | 9566.1 | -0.23% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | branches:u | 1524.0 | 1524.0 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | branch-misses:u | 1.033 | 1.346 | +30.25% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | cache-misses:u | 0.010 | 0.021 | +120.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | IPC:u | 2.575 | 2.581 | +0.23% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | alloc_count | 0 allocations | 0 allocations | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | alloc_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | peak_live_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | retained_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | setup_bytes | 16447 bytes | 16447 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | user time | ~1823.5 ns (1250 ns to 1861.3 ns) | ~1833.1 ns (1818.4 ns to 1851.6 ns) | ~+0.52% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | system time | ~9.717 ns (0 ns to 578.1 ns) | ~0 ns (0 ns to 0 ns) | ~-9.717 (-578.125 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | max RSS | 6602752 bytes | 6627328 bytes | +0.37% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | minor faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | major faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | voluntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | involuntary switches | 2.44e-5 switches | 2.44e-5 switches | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | kernel time share | ~0.53% (0.00% to 31.62%) | ~0.00% (0.00% to 0.00%) | ~-0.53 pp (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | CPUs busy | ~0.997 CPUs (0.912 CPUs to 1.000 CPUs) | ~0.997 CPUs (0.981 CPUs to 1.000 CPUs) | ~+0.02% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | cache MPKI:u | 0.000 | 0.001 | +120.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | branch MPKI:u | 0.042 | 0.054 | +30.25% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[1350B] | branch miss rate:u | 0.07% | 0.09% | +0.02 pp |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | instructions:u | 40990.1 | 40990.1 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | cycles:u | 14287.8 | 14290.4 | +0.02% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | branches:u | 2990.0 | 2990.0 | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | branch-misses:u | 1.035 | 1.031 | -0.38% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | cache-misses:u | 0.023 | 0.045 | +91.67% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | IPC:u | 2.869 | 2.868 | -0.02% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | alloc_count | 0 allocations | 0 allocations | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | alloc_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | peak_live_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | retained_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | setup_bytes | 16447 bytes | 16447 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | user time | ~2732.7 ns (2589.8 ns to 2759.8 ns) | ~2693.8 ns (1207.0 ns to 2826.2 ns) | ~-1.42% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | system time | ~7.715 ns (0 ns to 158.2 ns) | ~43.457 ns (0 ns to 1519.5 ns) | ~+35.742 (-158.203 to +1519.531) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | max RSS | 6623232 bytes | 6623232 bytes | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | minor faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | major faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | voluntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | involuntary switches | 4.88e-5 switches | 0 switches | -100.00% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | kernel time share | ~0.28% (0.00% to 5.76%) | ~1.59% (0.00% to 55.73%) | ~+1.31 pp (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | CPUs busy | ~0.997 CPUs (0.989 CPUs to 0.999 CPUs) | ~0.996 CPUs (0.986 CPUs to 0.999 CPUs) | ~-0.10% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | cache MPKI:u | 0.001 | 0.001 | +91.67% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | branch MPKI:u | 0.025 | 0.025 | -0.38% |
+| rind-bench/benches/aead_sealer.rs::aes256_gcm_sealer::rind[256B] | branch miss rate:u | 0.03% | 0.03% | -0.00 pp |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | instructions:u | 159946.2 | 159946.2 | -0.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | cycles:u | 41940.1 | 41933.3 | -0.02% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | branches:u | 13674.1 | 13674.1 | -0.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | branch-misses:u | 1.180 | 1.344 | +13.91% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | cache-misses:u | 0 | 0.359 | +0.359 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | IPC:u | 3.814 | 3.814 | +0.02% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | alloc_count | 0 allocations | 0 allocations | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | alloc_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | peak_live_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | retained_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | setup_bytes | 16447 bytes | 16447 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | user time | ~7966.3 ns (85.938 ns to 8578.1 ns) | ~8098.5 ns (7515.6 ns to 8625 ns) | ~+1.66% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | system time | ~135.2 ns (0 ns to 8070.3 ns) | ~54.883 ns (0 ns to 554.7 ns) | ~-80.273 (-8070.312 to +554.688) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | max RSS | 6623232 bytes | 6623232 bytes | +0.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | minor faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | major faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | voluntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | involuntary switches | 1.95e-4 switches | 0 switches | -100.00% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | kernel time share | ~1.67% (0.00% to 98.95%) | ~0.67% (0.00% to 6.87%) | ~-1.00 pp (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | CPUs busy | ~0.997 CPUs (0.984 CPUs to 0.999 CPUs) | ~0.998 CPUs (0.984 CPUs to 1.000 CPUs) | ~+0.04% (within spread) |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | cache MPKI:u | 0.000 | 0.002 | +0.002 |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | branch MPKI:u | 0.007 | 0.008 | +13.91% |
+| rind-bench/benches/aead_sealer.rs::aes128_gcm_sealer::rind[64B] | branch miss rate:u | 0.01% | 0.01% | +0.00 pp |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | instructions:u | 61859.1 | 61859.1 | -0.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | cycles:u | 32888.1 | 32885.9 | -0.01% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | branches:u | 2776.0 | 2776.0 | -0.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | branch-misses:u | 6.574 | 7.297 | +10.99% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | cache-misses:u | 0.035 | 0.148 | +322.22% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | IPC:u | 1.881 | 1.881 | +0.01% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | alloc_count | 0 allocations | 0 allocations | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | alloc_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | peak_live_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | retained_bytes | 0 bytes | 0 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | setup_bytes | 16447 bytes | 16447 bytes | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | user time | ~6261.2 ns (5789.1 ns to 6605.5 ns) | ~6164.6 ns (5207.0 ns to 6296.9 ns) | ~-1.54% (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | system time | ~25.098 ns (0 ns to 488.3 ns) | ~110.5 ns (0 ns to 1078.1 ns) | ~+85.449 (-488.281 to +1078.125) (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | max RSS | 6623232 bytes | 6623232 bytes | +0.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | minor faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | major faults | ~0 faults (0 faults to 0 faults) | ~0 faults (0 faults to 0 faults) | ~+0 (+0 to +0) (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | voluntary switches | 0 switches | 0 switches | +0 |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | involuntary switches | 1.95e-4 switches | 0 switches | -100.00% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | kernel time share | ~0.40% (0.00% to 7.78%) | ~1.76% (0.00% to 17.15%) | ~+1.36 pp (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | CPUs busy | ~0.998 CPUs (0.993 CPUs to 0.999 CPUs) | ~0.997 CPUs (0.990 CPUs to 1.000 CPUs) | ~-0.08% (within spread) |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | cache MPKI:u | 0.001 | 0.002 | +322.22% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | branch MPKI:u | 0.106 | 0.118 | +10.99% |
+| rind-bench/benches/aead_sealer.rs::chacha20poly1305_sealer::rind[1350B] | branch miss rate:u | 0.24% | 0.26% | +0.03 pp |
+swole: wrote ../logs-avx512/aead_sealer.json

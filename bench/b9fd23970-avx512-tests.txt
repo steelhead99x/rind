@@ -1,0 +1,47 @@
+== lib
+   Compiling crc32fast v1.5.4
+     Running unittests src/lib.rs (target/debug/deps/rind-3b999ecc10caf639)
+test low::x86_64::aes_gcm::test::ct_sde_aes128_gcm ... ignored, admin/ct-sde runs it under Intel SDE
+test low::x86_64::aes_gcm::test::ct_sde_aes192_gcm ... ignored, admin/ct-sde runs it under Intel SDE
+test low::x86_64::aes_gcm::test::ct_sde_aes256_gcm ... ignored, admin/ct-sde runs it under Intel SDE
+test low::x86_64::aes_gcm::test::ct_sde_aes_gcm_vaes_avx2 ... ignored, admin/ct-sde runs it under Intel SDE
+test low::x86_64::aes_gcm::test::ct_sde_aes_gcm_vg ... ignored, admin/ct-sde runs it under Intel SDE
+test low::generic::lazy_box::tests::keeps_the_first_value ... ok
+test low::x86_64::aes_gcm_vg::tests::ct_binsec_aes_gcm_prepared ... ignored, admin/ct-binsec runs it under BINSEC
+test low::x86_64::aes_gcm_vg::tests::clone_copies_the_context ... ok
+test low::x86_64::aes_gcm_vg::tests::wipe_empties_the_cell ... ok
+test low::x86_64::aes_gcm_vg::tests::loser_returns_the_winners_context ... ok
+test test::binsec::ct_binsec_aes_gcm ... ignored, admin/ct-binsec runs it under BINSEC
+test low::x86_64::cpu::tests::avx512_aes_gcm_requires_bmi2 ... ok
+test low::generic::lazy_box::tests::shared_across_threads ... ok
+test low::x86_64::aes_gcm_avx::tests::setup_matches_vale ... ok
+test low::guard_pages::aes_gcm_any_iv_and_tag ... ok
+test low::x86_64::aes_gcm::test::paths_match_192 ... ok
+test low::x86_64::aes_gcm::test::paths_match_256 ... ok
+test low::x86_64::aes_gcm::test::paths_match_128 ... ok
+test low::x86_64::aes_gcm::test::counter_wraps ... ok
+test result: ok. 12 passed; 0 failed; 7 ignored; 0 measured; 725 filtered out; finished in 0.23s
+rc1 0
+== rind-tests
+     Running tests/crosschecks_curves.rs (target/debug/deps/crosschecks_curves-39e9858d676e0d22)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 58 filtered out; finished in 0.00s
+     Running tests/crosschecks_hpke.rs (target/debug/deps/crosschecks_hpke-bd13b069dd5ee75c)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+     Running tests/crosschecks_pq.rs (target/debug/deps/crosschecks_pq-525ef8e8c9eb6a04)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.00s
+     Running tests/crosschecks_rsa.rs (target/debug/deps/crosschecks_rsa-2cf49da337c9c0ef)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s
+     Running tests/crosschecks_symmetric.rs (target/debug/deps/crosschecks_symmetric-b451237e75dc0ce2)
+test aead::aes_gcm ... ok
+test aead::aes_gcm_any_iv ... ok
+test aead::aes_gcm_every_length ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.34s
+     Running tests/heap_scratch.rs (target/debug/deps/heap_scratch-06e4f10dc3620dd7)
+test detects_a_leak_in_key_generation_through_assert_zeroed - should panic ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s
+     Running tests/it/main.rs (target/debug/deps/it-bf5ffef62188d6da)
+test wycheproof::test_aes_gcm ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 148 filtered out; finished in 0.02s
+     Running tests/zeroing.rs (target/debug/deps/zeroing-f1042a9717d430ac)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s
+rc2 0
