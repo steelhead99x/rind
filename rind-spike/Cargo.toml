@@ -1,0 +1,11 @@
+[package]
+name = "rind-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rind = { path = "../rind" }
+aws-lc-rs = { version = "1.19", features = ["non-fips"], default-features = false, optional = true }
+
+[workspace]

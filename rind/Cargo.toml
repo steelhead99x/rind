@@ -102,6 +102,7 @@ unexpected_cfgs = { level = "warn", check-cfg = [
   "cfg(rind_vartime_planted)",
   # Forces the portable backend, for testing it on x86_64 (see build.rs).
   "cfg(rind_portable)",
+  "cfg(rind_fiat25519)",
   # Parser harnesses and inline assembly exclusions in sh/kani.sh.
   "cfg(kani)",
   # Builds `low::ReuseCache` over loom's atomics in admin/loom.

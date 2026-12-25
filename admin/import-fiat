@@ -56,7 +56,7 @@ REV = "67316f05d771f7f2db62beede59e9b56406a9efd"
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "rind", "src", "low", "generic", "fiat")
 
-MODULES = ["p256", "p256_scalar", "p384", "p384_scalar", "p521"]
+MODULES = ["p256", "p256_scalar", "p384", "p384_scalar", "p521", "curve25519", "curve25519_scalar"]
 
 # SHA-256 of fiat-rust/src/<name>.rs at REV, before any edits.
 PROVEN_SOURCES = {

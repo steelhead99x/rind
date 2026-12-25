@@ -4,9 +4,13 @@
 //! masks the point's top bit as RFC7748 requires. dalek's precomputed Edwards
 //! table serves the fixed base.
 
+#[cfg(rind_fiat25519)]
+pub(crate) use crate::low::generic::curve25519_fiat::{curve25519_x25519, curve25519_x25519base};
+#[cfg(not(rind_fiat25519))]
 use curve25519_dalek::montgomery::MontgomeryPoint;
 
 /// res := X25519(scalar, point), in little-endian words.
+#[cfg(not(rind_fiat25519))]
 pub(crate) fn curve25519_x25519(res: &mut [u64; 4], scalar: &[u64; 4], point: &[u64; 4]) {
     *res = from_bytes(
         &MontgomeryPoint(to_bytes(point))
@@ -16,6 +20,7 @@ pub(crate) fn curve25519_x25519(res: &mut [u64; 4], scalar: &[u64; 4], point: &[
 }
 
 /// res := X25519(scalar, 9), in little-endian words.
+#[cfg(not(rind_fiat25519))]
 pub(crate) fn curve25519_x25519base(res: &mut [u64; 4], scalar: &[u64; 4]) {
     *res = from_bytes(&MontgomeryPoint::mul_base_clamped(to_bytes(scalar)).0);
 }

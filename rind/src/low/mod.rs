@@ -101,6 +101,15 @@ mod generic {
     // aarch64 runs this one.
     #[cfg(any(rind_backend = "x86_64", rind_backend = "aarch64"))]
     pub(crate) mod edwards25519_msm;
+    #[cfg(all(rind_fiat25519, any(rind_backend = "arm", rind_backend = "portable")))]
+    #[allow(clippy::all, trivial_numeric_casts, clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "prototype")]
+    pub(crate) mod curve25519_fiat;
+    #[cfg(all(rind_fiat25519, any(rind_backend = "arm", rind_backend = "portable")))]
+    #[path = "../aarch64/curve25519_ifma.rs"]
+    pub(crate) mod curve25519_ifma;
+    #[cfg(all(rind_fiat25519, any(rind_backend = "arm", rind_backend = "portable")))]
+    #[path = "../aarch64/curve25519_avx_ifma.rs"]
+    pub(crate) mod curve25519_avx_ifma;
     #[cfg(test)]
     pub(crate) mod ghash;
     // The register barrier MD5's steps and the 26-bit Poly1305 pass values
@@ -444,8 +453,19 @@ pub(crate) use generic::{
     order::{bignum_demont, bignum_modadd, bignum_modinv, bignum_montmul},
 };
 #[cfg(any(rind_backend = "arm", rind_backend = "portable"))]
+pub(crate) use portable::curve25519::curve25519_x25519base;
+#[cfg(all(rind_fiat25519, any(rind_backend = "arm", rind_backend = "portable")))]
+pub(crate) use generic::{
+    curve25519_avx_ifma::Curve25519AvxIfma,
+    curve25519_fiat::{
+        bignum_madd_n25519, bignum_mod_n25519, bignum_mul_p25519, bignum_neg_p25519,
+        edwards25519_decode, edwards25519_msm, edwards25519_scalarmulbase,
+    },
+    curve25519_ifma::Curve25519Ifma,
+};
+#[cfg(any(rind_backend = "arm", rind_backend = "portable"))]
 pub(crate) use portable::{
-    aes::AesKey as PortableAesKey, bignum_eq::bignum_eq, curve25519::curve25519_x25519base,
+    aes::AesKey as PortableAesKey, bignum_eq::bignum_eq,
     ghash_nohw::NohwTable,
 };
 
