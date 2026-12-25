@@ -2,6 +2,7 @@
 
 module
 public import RindIsa.X86_64.GhashClmul
+public import RindIsa.X86_64.Vpaes
 @[expose] public section
 
 /-!
@@ -18,7 +19,8 @@ the counter, then each round key and each block of data.
 
 namespace Rind.X86_64.AesCtr
 open VG VG.X86_64
-open Rind.X86_64.GhashClmul (m x alu)
+open Rind.X86_64.GhashClmul (x alu)
+open Rind.X86_64.Vpaes (m)
 
 /-- The register of block `i`, below 8. -/
 def lane : Nat → XReg

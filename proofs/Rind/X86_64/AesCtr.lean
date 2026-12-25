@@ -16,7 +16,8 @@ of round keys alone.
 
 open VG VG.X86_64 rind.vale rind.x86_64.asm rind.x86_64.hashBlocks rind.x86_64.aesNi
 open rind.x86_64.taint hiding step
-open Rind.X86_64.GhashClmul (m x)
+open Rind.X86_64.GhashClmul (x)
+open Rind.X86_64.Vpaes (m)
 open Rind.X86_64.AesCtr (lane load each counts outputs)
 
 namespace rind.x86_64.aesCtr
