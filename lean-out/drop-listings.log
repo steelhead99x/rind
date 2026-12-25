@@ -1,0 +1,24 @@
+rind-remote-prove: remote log host:~/rind-runs/wt-aead.1798157273-3090716.log
+rind-remote-prove: host host (host) commit 617a7691aade6f7aaec031a56cde71afbe75b404 (head 617a7691aa) cmd: sh/prove.sh drop-listings  env: '' 
+warning: ignoring untrusted flake configuration setting 'extra-substituters'.
+Pass '--accept-flake-config' to trust it
+warning: ignoring untrusted flake configuration setting 'extra-trusted-public-keys'.
+Pass '--accept-flake-config' to trust it
+proofs/Rind/Drop/X86_64Listing.lean: the code of aead_key, gcm_key, hpke_recipient, hpke_sender changed
+✔ [1825/1852] Built RindIsa.Drop (3.5s)
+✔ [1827/1852] Built Rind.Drop.Heap (1.1s)
+✔ [1829/1852] Built Rind.Drop.Blocks (246ms)
+✔ [1831/1852] Built Rind.Drop.Explore (455ms)
+✔ [1833/1852] Built Rind.Drop.Tagged (377ms)
+✔ [1835/1852] Built Rind.Drop.X86_64Ops (1.2s)
+✔ [1837/1852] Built Rind.Drop.X86_64 (3.9s)
+✔ [1839/1852] Built Rind.Drop.X86_64Zero (1.1s)
+✔ [1841/1852] Built Rind.Drop.X86_64Listing (1.5s)
+✔ [1843/1852] Built Rind.Drop.X86_64Entries (286ms)
+✔ [1845/1852] Built Rind.Drop.Aarch64Ops (9.0s)
+✔ [1847/1852] Built Rind.Drop.Aarch64 (7.1s)
+✔ [1849/1852] Built Rind.Drop.Aarch64Listing (1.5s)
+✔ [1851/1852] Built Rind.Drop.Aarch64Entries (725ms)
+Build completed successfully (1852 jobs).
+proofs/verified-garbage/RindIsa/Drop.lean: rewrote 4 certificates: x86_64 aead_key, x86_64 gcm_key, x86_64 hpke_recipient, x86_64 hpke_sender
+REMOTE_RC=0

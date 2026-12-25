@@ -1,0 +1,72 @@
+diff --git a/proofs/Rind/Drop/X86_64Listing.lean b/proofs/Rind/Drop/X86_64Listing.lean
+index 16b7fbdad..8ab02cbae 100644
+--- a/proofs/Rind/Drop/X86_64Listing.lean
++++ b/proofs/Rind/Drop/X86_64Listing.lean
+@@ -618,7 +618,7 @@ def plainCode : List Fun :=
+      body := [.zero, .cmp .rdi 0 18, .lea .rcx .rdi 1, .cmove, .ret] },
+    { name := "<rind::aead::Inner as core::ops::drop::Drop>::drop",
+      body := [.push .r14, .push .rbx, .push .rax, .cmp .rdi 0 0, .jne (.here 3), .cmp .rdi 448 5, .jne (.here 3),
+-       .cmp .rdi 384 0, .je (.here 3), .get .rbx .rdi 392, .clear .rdi 392, .testq .rbx, .je (.here 3),
++       .cmp .rdi 384 0, .je (.here 3), .get .rbx .rdi 392, .testq .rbx, .je (.here 3), .clear .rdi 392,
+        .load features, .test, .je (.here 7), .label 0, .mov .r14 .rdi, .not, .imm .rsi 1088, .mov .rdi .rbx,
+        .mask 0x1003d0, .jne (.here 1), .call avx2, .jmp (.here 2), .label 1, .call sse2, .label 2, .imm .rsi 1088,
+        .imm .rdx 64, .mov .rdi .rbx, .callGot dealloc, .mov .rdi .r14, .label 3, .load features, .test, .je (.here 6),
+@@ -728,7 +728,7 @@ def plainCode : List Fun :=
+        .jmp (.sym avx2), .label 1, .push .rbx, .mov .rbx .rdi, .call detect, .mov .rdi .rbx, .pop .rbx, .jmp (.here 0)] },
+    { name := "<rind::aead::gcm::Key as core::ops::drop::Drop>::drop",
+      body := [.push .r14, .push .rbx, .push .rax, .cmp .rdi 0 0, .jne (.here 3), .cmp .rdi 448 5, .jne (.here 3),
+-       .cmp .rdi 384 0, .je (.here 3), .get .rbx .rdi 392, .clear .rdi 392, .testq .rbx, .je (.here 3),
++       .cmp .rdi 384 0, .je (.here 3), .get .rbx .rdi 392, .testq .rbx, .je (.here 3), .clear .rdi 392,
+        .load features, .test, .je (.here 7), .label 0, .mov .r14 .rdi, .not, .imm .rsi 1088, .mov .rdi .rbx,
+        .mask 0x1003d0, .jne (.here 1), .call avx2, .jmp (.here 2), .label 1, .call sse2, .label 2, .imm .rsi 1088,
+        .imm .rdx 64, .mov .rdi .rbx, .callGot dealloc, .mov .rdi .r14, .label 3, .load features, .test, .je (.here 6),
+@@ -749,7 +749,7 @@ def plainCode : List Fun :=
+        .jmp (.sym avx2), .label 1, .push .rbx, .mov .rbx .rdi, .call detect, .mov .rdi .rbx, .pop .rbx, .jmp (.here 0)] },
+    { name := "<rind::high::hpke::Recipient as core::ops::drop::Drop>::drop",
+      body := [.push .r14, .push .rbx, .push .rax, .cmp .rdi 0 0, .jne (.here 3), .cmp .rdi 448 5, .jne (.here 3),
+-       .cmp .rdi 384 0, .je (.here 3), .get .rbx .rdi 392, .clear .rdi 392, .testq .rbx, .je (.here 3),
++       .cmp .rdi 384 0, .je (.here 3), .get .rbx .rdi 392, .testq .rbx, .je (.here 3), .clear .rdi 392,
+        .load features, .test, .je (.here 7), .label 0, .mov .r14 .rdi, .not, .imm .rsi 1088, .mov .rdi .rbx,
+        .mask 0x1003d0, .jne (.here 1), .call avx2, .jmp (.here 2), .label 1, .call sse2, .label 2, .imm .rsi 1088,
+        .imm .rdx 64, .mov .rdi .rbx, .callGot dealloc, .mov .rdi .r14, .label 3, .load features, .test, .je (.here 6),
+@@ -758,7 +758,7 @@ def plainCode : List Fun :=
+        .jmp (.here 4), .label 7, .mov .r14 .rdi, .call detect, .mov .rdi .r14, .jmp (.here 0)] },
+    { name := "<rind::high::hpke::Sender as core::ops::drop::Drop>::drop",
+      body := [.push .r14, .push .rbx, .push .rax, .cmp .rdi 0 0, .jne (.here 3), .cmp .rdi 448 5, .jne (.here 3),
+-       .cmp .rdi 384 0, .je (.here 3), .get .rbx .rdi 392, .clear .rdi 392, .testq .rbx, .je (.here 3),
++       .cmp .rdi 384 0, .je (.here 3), .get .rbx .rdi 392, .testq .rbx, .je (.here 3), .clear .rdi 392,
+        .load features, .test, .je (.here 7), .label 0, .mov .r14 .rdi, .not, .imm .rsi 1088, .mov .rdi .rbx,
+        .mask 0x1003d0, .jne (.here 1), .call avx2, .jmp (.here 2), .label 1, .call sse2, .label 2, .imm .rsi 1088,
+        .imm .rdx 64, .mov .rdi .rbx, .callGot dealloc, .mov .rdi .r14, .label 3, .load features, .test, .je (.here 6),
+diff --git a/proofs/verified-garbage/RindIsa/Drop.lean b/proofs/verified-garbage/RindIsa/Drop.lean
+index febafd88b..aa9ebbb42 100644
+--- a/proofs/verified-garbage/RindIsa/Drop.lean
++++ b/proofs/verified-garbage/RindIsa/Drop.lean
+@@ -585,7 +585,6 @@ example : (pair [(0, 1, [.wipe [] 4 (.const 4), .wipe [8] 0 (.const 32), .free [
+ def x86_64 : List Glue :=
+   [⟨"aead_key", 896, .whole,
+      [[.wipe [] 0 (.const 896)],
+-      [.wipe [] 392 (.const 8), .wipe [] 0 (.const 896)],
+       [.wipe [] 392 (.const 8), .wipe [392] 0 (.const 1088), .free [392] (.const 1088), .wipe [] 0 (.const 896)]]⟩,
+    ⟨"aead_randomized_nonce_key", 32, .whole,
+      [[.wipe [] 0 (.const 32)]]⟩,
+@@ -682,7 +681,6 @@ def x86_64 : List Glue :=
+      [[.wipe [] 0 (.const 32)]]⟩,
+    ⟨"gcm_key", 960, .whole,
+      [[.wipe [] 0 (.const 960)],
+-      [.wipe [] 392 (.const 8), .wipe [] 0 (.const 960)],
+       [.wipe [] 392 (.const 8), .wipe [392] 0 (.const 1088), .free [392] (.const 1088), .wipe [] 0 (.const 960)]]⟩,
+    ⟨"hkdf_prk", 160, .whole,
+      [[.wipe [] 0 (.const 160)]]⟩,
+@@ -703,11 +701,9 @@ def x86_64 : List Glue :=
+      [[.wipe [] 0 (.const 80)]]⟩,
+    ⟨"hpke_recipient", 1152, .whole,
+      [[.wipe [] 0 (.const 1152), .wipe [] 0 (.const 896), .wipe [] 960 (.const 176), .wipe [] 960 (.const 160)],
+-      [.wipe [] 392 (.const 8), .wipe [] 0 (.const 1152), .wipe [] 0 (.const 896), .wipe [] 960 (.const 176), .wipe [] 960 (.const 160)],
+       [.wipe [] 392 (.const 8), .wipe [392] 0 (.const 1088), .free [392] (.const 1088), .wipe [] 0 (.const 1152), .wipe [] 0 (.const 896), .wipe [] 960 (.const 176), .wipe [] 960 (.const 160)]]⟩,
+    ⟨"hpke_sender", 1152, .whole,
+      [[.wipe [] 0 (.const 1152), .wipe [] 0 (.const 896), .wipe [] 960 (.const 176), .wipe [] 960 (.const 160)],
+-      [.wipe [] 392 (.const 8), .wipe [] 0 (.const 1152), .wipe [] 0 (.const 896), .wipe [] 960 (.const 176), .wipe [] 960 (.const 160)],
+       [.wipe [] 392 (.const 8), .wipe [392] 0 (.const 1088), .free [392] (.const 1088), .wipe [] 0 (.const 1152), .wipe [] 0 (.const 896), .wipe [] 960 (.const 176), .wipe [] 960 (.const 160)]]⟩,
+    ⟨"kem_decapsulation_key_1024", 4872, .whole,
+      [[.wipe [] 0 (.const 72), .wipe [] 3240 (.const 8), .wipe [3240] 8192 (.const 2048), .wipe [3240] 0 (.const 8192), .free [3240] (.const 10240), .wipe [] 72 (.const 3184), .wipe [] 4856 (.const 8), .wipe [] 3256 (.const 1616)],
