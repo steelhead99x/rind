@@ -1,0 +1,120 @@
+diff --git a/rind-bench/Cargo.toml b/rind-bench/Cargo.toml
+index 0509a5573..4fdd10cd9 100644
+--- a/rind-bench/Cargo.toml
++++ b/rind-bench/Cargo.toml
+@@ -200,3 +200,7 @@ harness = false
+ [[bench]]
+ name = "hpke"
+ harness = false
++
++[[bench]]
++name = "ctr_threshold"
++harness = false
+diff --git a/rind-bench/benches/ctr_threshold.rs b/rind-bench/benches/ctr_threshold.rs
+new file mode 100644
+index 000000000..f6ef90f1e
+--- /dev/null
++++ b/rind-bench/benches/ctr_threshold.rs
+@@ -0,0 +1,102 @@
++//! TEMPORARY, from the VG_MIN_BLOCKS kit: AES-CTR over whole messages of a few blocks, `aead::Sealer` over 64
++//! pieces of as many, and encapsulation to a key pair's own ML-KEM-768 public key, whose H(ek) rind holds.
++use std::hint::black_box;
++
++use rind_bench_common::{Buf, Size};
++
++macro_rules! sizes {
++    ($($n:literal $name:literal),*) => { [$(Size::new(16 * $n, $name)),*] };
++}
++const BLOCKS: [Size; 34] = sizes!(
++    2 "02", 3 "03", 4 "04", 5 "05", 6 "06", 7 "07", 8 "08", 9 "09", 10 "10", 11 "11", 12 "12", 13 "13", 14 "14",
++    15 "15", 16 "16", 17 "17", 18 "18", 19 "19", 20 "20", 21 "21", 22 "22", 23 "23", 24 "24", 25 "25", 26 "26",
++    27 "27", 28 "28", 29 "29", 30 "30", 31 "31", 32 "32", 39 "39", 47 "47", 63 "63"
++);
++const FEW: [Size; 6] = sizes!(2 "02", 4 "04", 6 "06", 8 "08", 12 "12", 16 "16");
++const PIECES: usize = 64;
++
++struct Ctr {
++    key: rind::cipher::AesCtr,
++    buf: Buf,
++}
++
++macro_rules! ctr {
++    ($module:ident, $alg:ident, $len:literal, $sizes:ident) => {
++        mod $module {
++            use swole::bench;
++
++            use super::*;
++
++            fn setup(size: Size) -> Ctr {
++                Ctr {
++                    key: rind::cipher::AesCtr::new(&rind::cipher::$alg, &[0; $len], 128).unwrap(),
++                    buf: size.zeros(),
++                }
++            }
++
++            #[bench(args = $sizes, setup = setup)]
++            fn rind(c: &mut Ctr) {
++                c.key.apply_keystream(&[0; 16], &mut c.buf).unwrap();
++            }
++        }
++    };
++}
++ctr!(aes128_ctr, AES_128, 16, BLOCKS);
++ctr!(aes192_ctr, AES_192, 24, FEW);
++ctr!(aes256_ctr, AES_256, 32, BLOCKS);
++
++struct Seal {
++    key: rind::aead::Key,
++    buf: Buf,
++    piece: usize,
++}
++
++macro_rules! sealer {
++    ($module:ident, $alg:ident, $len:literal) => {
++        mod $module {
++            use swole::bench;
++
++            use super::*;
++
++            fn setup(piece: Size) -> Seal {
++                Seal {
++                    key: rind::aead::Key::new(&rind::aead::$alg, &[0; $len]).unwrap(),
++                    buf: Buf::zeros(PIECES * piece.len),
++                    piece: piece.len,
++                }
++            }
++
++            #[bench(args = BLOCKS, setup = setup)]
++            fn rind(s: &mut Seal) {
++                let nonce = rind::aead::Nonce::assume_unique_for_key(*black_box(&[0; 12]));
++                let mut sealer = rind::aead::Sealer::new(&s.key, nonce, &[0; 16]).unwrap();
++                for piece in s.buf.chunks_mut(s.piece) {
++                    sealer.update(piece).unwrap();
++                }
++                black_box(sealer.finish());
++            }
++        }
++    };
++}
++sealer!(aes128_gcm_sealer, AES_128_GCM, 16);
++sealer!(aes256_gcm_sealer, AES_256_GCM, 32);
++
++mod mlkem768_encaps_prehashed {
++    use rind::kem::*;
++    use swole::bench;
++
++    use super::*;
++
++    fn pair() -> DecapsulationKey<MlKem768> {
++        DecapsulationKey::<MlKem768>::generate().unwrap()
++    }
++
++    #[bench(setup = pair)]
++    fn rind(pair: &DecapsulationKey<MlKem768>) {
++        black_box(pair.public_key().encapsulate().unwrap());
++    }
++}
++
++fn main() {
++    swole::main();
++}

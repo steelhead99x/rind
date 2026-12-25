@@ -1,0 +1,41 @@
+diff --git a/rind/src/low/x86_64/chacha20.rs b/rind/src/low/x86_64/chacha20.rs
+index 3e02eb40e..6100497be 100644
+--- a/rind/src/low/x86_64/chacha20.rs
++++ b/rind/src/low/x86_64/chacha20.rs
+@@ -46,9 +46,7 @@ impl ChaCha20 {
+             key: words(key),
+             counter_nonce: words(nonce),
+             vg: match (HaveAvx512Vl::check(), HaveAvx2::check()) {
+-                (Some(t), _) => Some(Vg::Avx512Vl(t)),
+-                (None, Some(t)) => Some(Vg::Avx2(t)),
+-                (None, None) => None,
++                _ => None,
+             },
+             ssse3: HaveSsse3::check(),
+         }
+diff --git a/rind/src/low/x86_64/cpu.rs b/rind/src/low/x86_64/cpu.rs
+index 40709a99b..a26159033 100644
+--- a/rind/src/low/x86_64/cpu.rs
++++ b/rind/src/low/x86_64/cpu.rs
+@@ -259,7 +259,7 @@ pub(crate) struct HaveVaesForVgAesCtr(());
+ 
+ impl HaveVaesForVgAesCtr {
+     pub(crate) fn check() -> Option<Self> {
+-        has(AVX | SSSE3 | AES | AVX2 | VAES).then_some(Self(()))
++        None
+     }
+ }
+ 
+diff --git a/rind/src/low/x86_64/mlkem768_vg.rs b/rind/src/low/x86_64/mlkem768_vg.rs
+index 0e77e3edc..8305bbb15 100644
+--- a/rind/src/low/x86_64/mlkem768_vg.rs
++++ b/rind/src/low/x86_64/mlkem768_vg.rs
+@@ -40,7 +40,7 @@ pub(crate) struct Encaps(());
+ 
+ impl Encaps {
+     pub(crate) fn check() -> Option<Self> {
+-        Some(Self(()))
++        None
+     }
+ 
+     /// FIPS 203's encapsulation key check (section 7.2): whether every

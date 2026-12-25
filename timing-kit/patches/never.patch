@@ -1,0 +1,13 @@
+diff --git a/rind/src/low/x86_64/aes_ctr.rs b/rind/src/low/x86_64/aes_ctr.rs
+index 77ab3b63c..594a1bf19 100644
+--- a/rind/src/low/x86_64/aes_ctr.rs
++++ b/rind/src/low/x86_64/aes_ctr.rs
+@@ -24,7 +24,7 @@ pub(crate) fn apply(key: &AesKey, nonce: &[u8; 12], counter: u32, inout: &mut [u
+ /// routine, with less to set up, is faster. On Arrow Lake, AES-128 over two
+ /// blocks took 7.7 ns by aws-lc's and 10.8 ns by VG's, and over four 15.5 ns
+ /// and 12.5 ns.
+-const VG_MIN_BLOCKS: usize = 4;
++const VG_MIN_BLOCKS: usize = usize::MAX;
+ 
+ impl Ctr32 for HwKey {
+     fn ctr32(&self, ivec: &[u8; 16], blocks: &mut [[u8; 16]]) {
