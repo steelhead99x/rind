@@ -1,0 +1,57 @@
+diff --git a/proofs/Rind/X86_64/AesKey.lean b/proofs/Rind/X86_64/AesKey.lean
+index 0d3a5290ba..132dc1efe5 100644
+--- a/proofs/Rind/X86_64/AesKey.lean
++++ b/proofs/Rind/X86_64/AesKey.lean
+@@ -19,7 +19,8 @@ theorem first_keys {N : Usize} (hN : N.val ≤ 15) (s : Std.Array (Std.Array U8
+     core.slice.Slice.first_chunk N (Std.Array.to_slice s) =
+       ok (some (Std.Array.from (s.val.take N.val) (by simp; omega))) := by
+   rw [core.slice.Slice.first_chunk, dite_eq_left (by simp [Std.Array.to_slice, Slice.length]; omega)]
+-  rfl
++  congr 3
++  simp
+ 
+ /-- The first `nr alg + 1` round keys are the whole of Vale's schedule. -/
+ theorem schedule_eq (alg : Algorithm) (kw : List (BitVec 32)) (s : Std.Array (Std.Array U8 16#usize) 15#usize)
+@@ -41,9 +42,11 @@ theorem aes128_new_spec (key : Std.Array U8 16#usize) (hw : low.x86_64.cpu.HaveA
+   simp only [lift, bind_ok]
+   apply WP.spec_bind (expand_spec .AES_128 _ (Std.Array.to_slice key) (by simp [Std.Array.to_slice, Slice.length, nk]) hw)
+   intro s hs
+-  simp only [first_keys (N := 11#usize) (by decide), bind_ok, core.option.Option.unwrap]
++  rw [Std.Array.val_to_slice] at hs
++  simp only [first_keys (N := 11#usize) (by decide), bind_ok, core.option.Option.unwrap, ofOption]
+   rw [WP.spec_ok]
+-  exact ⟨(congrArg (List.map decodeKeyBlock) (Std.Array.from_val _ _)).trans (schedule_eq .AES_128 _ s hs), rfl⟩
++  exact ⟨(congrArg (List.map decodeKeyBlock) (Std.Array.from_val (s.val.take 11) (by simp))).trans
++    (schedule_eq .AES_128 _ s hs), rfl⟩
+ 
+ theorem aes192_new_spec (key : Std.Array U8 24#usize) (hw : low.x86_64.cpu.HaveAesHardware) :
+     low.x86_64.aes.AesKey192.new key hw ⦃ k =>
+@@ -53,9 +56,11 @@ theorem aes192_new_spec (key : Std.Array U8 24#usize) (hw : low.x86_64.cpu.HaveA
+   simp only [lift, bind_ok]
+   apply WP.spec_bind (expand_spec .AES_192 _ (Std.Array.to_slice key) (by simp [Std.Array.to_slice, Slice.length, nk]) hw)
+   intro s hs
+-  simp only [first_keys (N := 13#usize) (by decide), bind_ok, core.option.Option.unwrap]
++  rw [Std.Array.val_to_slice] at hs
++  simp only [first_keys (N := 13#usize) (by decide), bind_ok, core.option.Option.unwrap, ofOption]
+   rw [WP.spec_ok]
+-  exact ⟨(congrArg (List.map decodeKeyBlock) (Std.Array.from_val _ _)).trans (schedule_eq .AES_192 _ s hs), rfl⟩
++  exact ⟨(congrArg (List.map decodeKeyBlock) (Std.Array.from_val (s.val.take 13) (by simp))).trans
++    (schedule_eq .AES_192 _ s hs), rfl⟩
+ 
+ theorem aes256_new_spec (key : Std.Array U8 32#usize) (hw : low.x86_64.cpu.HaveAesHardware) :
+     low.x86_64.aes.AesKey256.new key hw ⦃ k =>
+@@ -65,10 +70,11 @@ theorem aes256_new_spec (key : Std.Array U8 32#usize) (hw : low.x86_64.cpu.HaveA
+   simp only [lift, bind_ok]
+   apply WP.spec_bind (expand_spec .AES_256 _ (Std.Array.to_slice key) (by simp [Std.Array.to_slice, Slice.length, nk]) hw)
+   intro s hs
+-  rw [WP.spec_ok]
+-  refine ⟨?_, rfl⟩
++  rw [Std.Array.val_to_slice] at hs
+   have := schedule_eq .AES_256 _ s hs
+-  rwa [List.take_of_length_le (by simp [nr])] at this
++  rw [List.take_of_length_le (by simp [nr])] at this
++  rw [WP.spec_ok]
++  exact ⟨this, rfl⟩
+ 
+ /-! ## The block cipher -/
+ 
