@@ -1,0 +1,3 @@
+base mlkem768_encaps_prehashed::rind {'vg_mlkem768_encaps_h': 1.0} ok
+always mlkem768_encaps_prehashed::rind {'vg_mlkem768_encaps_h': 1.0} ok
+sym mlkem768_encaps_prehashed::rind {} ok
