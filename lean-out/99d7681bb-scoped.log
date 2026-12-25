@@ -1,0 +1,440 @@
+rind-remote-prove: remote log host:~/rind-runs/wt-rsa4096.1798159682-3185353.log
+rind-remote-prove: host host (host) commit 99d7681bbadd8ee661e5785d7bf3b0e374ab1124 (head 99d7681bba) cmd: sh/prove.sh lean Rind.X86_64.AesNi Rind.X86_64.AesNiBridge Rind.X86_64.AesKeySchedule Rind.X86_64.AesKey Rind.X86_64.VgAesKeyAudit Rind.X86_64.VgAesKeyCt Rind.X86_64.AssemblyBoundary Rind.X86_64.AesModesSpec Rind.SpecTest.ModelCheck  env: '' 
+warning: ignoring untrusted flake configuration setting 'extra-substituters'.
+Pass '--accept-flake-config' to trust it
+warning: ignoring untrusted flake configuration setting 'extra-trusted-public-keys'.
+Pass '--accept-flake-config' to trust it
+admin/prove: building Rind.X86_64.AesNi Rind.X86_64.AesNiBridge Rind.X86_64.AesKeySchedule Rind.X86_64.AesKey Rind.X86_64.VgAesKeyAudit Rind.X86_64.VgAesKeyCt Rind.X86_64.AssemblyBoundary Rind.X86_64.AesModesSpec Rind.SpecTest.ModelCheck, translating X86_64 X86_64.MlDsa X86_64.SlhDsa X86_64.Rsa X86_64.AesOps X86_64.Aes X86_64.ChaCha20 X86_64.Symmetric Der ReuseCache Argon2
+admin/prove: no ~/.config/artifact-cache/url, so translations stay on this host
+    Blocking waiting for file lock on package cache
+    Blocking    Blocking waiting for file lock on package cache
+ waiting for file lock on package cache
+    Blocking    Blocking waiting for file lock on package cache
+ waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+    Blocking    Blocking waiting for file lock on build directory
+    Blocking waiting for file lock on build directory
+ waiting for file lock on build directory
+    Blocking    Blocking    Blocking    Blocking    Blocking    Blocking waiting for file lock on build directory
+    Blocking waiting for file lock on build directory
+ waiting for file lock on build directory
+ waiting for file lock on build directory
+ waiting for file lock on build directory
+ waiting for file lock on build directory
+ waiting for file lock on build directory
+   Compiling rind v0.6.0 (~/rind-runs/wt-rsa4096/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.36s
+   Compiling rind v0.6.0 (~/rind-runs/wt-rsa4096/rind)
+[[92mInfo[39m ] Imported: .tmp/prove/x86_64-aesops.llbc
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.29s
+   Compiling rind v0.6.0 (~/rind-runs/wt-rsa4096/rind)
+    Blocking waiting for file lock on build directory
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 10.51s
+   Compiling rind v0.6.0 (~/rind-runs/wt-rsa4096/rind)
+[[92mInfo[39m ] Imported: .tmp/prove/x86_64-aes.llbc
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.39s
+   Compiling rind v0.6.0 (~/rind-runs/wt-rsa4096/rind)
+[[93mWarn[39m ] When retrieving the builtin information for trait decl 'core::iter::range::Step', could not find the information for item 'forward_overflowing'. The model defined in the Lean library seems to be missing the corresponding field.
+Source: '/rustc/library/core/src/iter/range.rs', lines 34:0-34:64
+Compiler source: extract/Extract.ml, line 2867
+
+[[93mWarn[39m ] When retrieving the builtin information for trait decl 'core::iter::range::Step', could not find the information for item 'backward_overflowing'. The model defined in the Lean library seems to be missing the corresponding field.
+Source: '/rustc/library/core/src/iter/range.rs', lines 34:0-34:64
+Compiler source: extract/Extract.ml, line 2867
+
+[[92mInfo[39m ] Creating missing directory: .tmp/prove/lean-x86_64-aesops/Rind/X86_64/AesOps
+[[92mInfo[39m ] Generated: .tmp/prove/lean-x86_64-aesops/Rind/X86_64/AesOps/TypesExternal_Template.lean
+[[92mInfo[39m ] Generated: .tmp/prove/lean-x86_64-aesops/Rind/X86_64/AesOps/Types.lean
+[[92mInfo[39m ] Generated: .tmp/prove/lean-x86_64-aesops/Rind/X86_64/AesOps/FunsExternal_Template.lean
+[[92mInfo[39m ] Generated: .tmp/prove/lean-x86_64-aesops/Rind/X86_64/AesOps/Funs.lean
+[[92mInfo[39m ] Total execution time: 11.350978 seconds
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 16.48s
+   Compiling rind v0.6.0 (~/rind-runs/wt-rsa4096/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 19.62s
+   Compiling rind v0.6.0 (~/rind-runs/wt-rsa4096/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 22.59s
+   Compiling rind v0.6.0 (~/rind-runs/wt-rsa4096/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 25.33s
+   Compiling rind v0.6.0 (~/rind-runs/wt-rsa4096/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 28.06s
+   Compiling rind v0.6.0 (~/rind-runs/wt-rsa4096/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 31.09s
+   Compiling rind v0.6.0 (~/rind-runs/wt-rsa4096/rind)
+[[93mWarn[39m ] When retrieving the builtin information for trait decl 'core::iter::traits::iterator::Iterator', could not find the information for item 'chain'. The model defined in the Lean library seems to be missing the corresponding field.
+Source: '/rustc/library/core/src/iter/traits/iterator.rs', lines 42:0-42:24
+Compiler source: extract/Extract.ml, line 2867
+
+[[93mWarn[39m ] When retrieving the builtin information for trait decl 'core::iter::range::Step', could not find the information for item 'forward_overflowing'. The model defined in the Lean library seems to be missing the corresponding field.
+Source: '/rustc/library/core/src/iter/range.rs', lines 34:0-34:64
+Compiler source: extract/Extract.ml, line 2867
+
+[[93mWarn[39m ] When retrieving the builtin information for trait decl 'core::iter::range::Step', could not find the information for item 'backward_overflowing'. The model defined in the Lean library seems to be missing the corresponding field.
+Source: '/rustc/library/core/src/iter/range.rs', lines 34:0-34:64
+Compiler source: extract/Extract.ml, line 2867
+
+[[92mInfo[39m ] Creating missing directory: .tmp/prove/lean-x86_64-aes/Rind/X86_64/Aes
+[[92mInfo[39m ] Generated: .tmp/prove/lean-x86_64-aes/Rind/X86_64/Aes/TypesExternal_Template.lean
+[[92mInfo[39m ] Generated: .tmp/prove/lean-x86_64-aes/Rind/X86_64/Aes/Types.lean
+[[92mInfo[39m ] Generated: .tmp/prove/lean-x86_64-aes/Rind/X86_64/Aes/FunsExternal_Template.lean
+[[92mInfo[39m ] Generated: .tmp/prove/lean-x86_64-aes/Rind/X86_64/Aes/Funs.lean
+[[92mInfo[39m ] Total execution time: 22.985976 seconds
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 35.57s
+   Compiling rind v0.6.0 (~/rind-runs/wt-rsa4096/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 40.17s
+   Compiling rind v0.6.0 (~/rind-runs/wt-rsa4096/rind)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 34.10s
+admin/prove: waiting for another local Lean proof: both slots are taken
+admin/prove: took Lean slot 2 after waiting 557 s
+admin/prove: the run may prove for 240 minutes from now
+All targets up-to-date (18829 jobs).
+✔ [9388/9515] Built Rind.X86_64.AesOps.AssemblyExternal (1.2s)
+✖ [9390/9515] Building Rind.VgLeakage (1.8s)
+trace: .> LEAN_PATH=~/rind-runs/wt-rsa4096/proofs/.lake/packages/Cli/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/batteries/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/Qq/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/aesop/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/proofwidgets/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/importGraph/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/LeanSearchClient/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/plausible/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/mathlib/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/verified-garbage/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/elliptic-curve/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/Kraken/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/aeneas/backends/lean/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/build/lib/lean ~/.elan/toolchains/leanprover--lean4---v4.36.0/bin/lean ~/rind-runs/wt-rsa4096/proofs/Rind/VgLeakage.lean -o ~/rind-runs/wt-rsa4096/proofs/.lake/build/lib/lean/Rind/VgLeakage.olean -i ~/rind-runs/wt-rsa4096/proofs/.lake/build/lib/lean/Rind/VgLeakage.ilean -c ~/rind-runs/wt-rsa4096/proofs/.lake/build/ir/Rind/VgLeakage.c --setup ~/rind-runs/wt-rsa4096/proofs/.lake/build/ir/Rind/VgLeakage.setup.json --json
+error: Rind/VgLeakage.lean:53:0: Not a definitional equality: the left-hand side
+  aesExpandKeyContract A stack
+is not definitionally equal to the right-hand side
+  project (Spec.Aes.expandKeyContract A stack)
+error: Rind/VgLeakage.lean:54:86: Type mismatch
+  rfl
+has type
+  ?m.6 = ?m.6
+but is expected to have type
+  aesExpandKeyContract A stack = project (Spec.Aes.expandKeyContract A stack)
+✔ [9394/9515] Built Rind.X86_64.AesNi (2.3s)
+✔ [9396/9515] Built Rind.X86_64.GhashSsse3Binding (1.3s)
+✔ [9398/9515] Built Rind.X86_64.GhashModel (1.5s)
+✔ [9400/9515] Built Rind.X86_64.Generated.VgLinked (1.6s)
+✔ [9402/9515] Built Rind.X86_64.AesOps.FunsExternal (1.2s)
+✔ [9404/9515] Built Rind.X86_64.Generated.VgAesKey (1.2s)
+✔ [9406/9515] Built Rind.X86_64.VgAesKeyAudit (1.2s)
+✔ [9408/9515] Built Rind.X86_64.AesOps.Funs (3.5s)
+✔ [9410/9515] Built Rind.X86_64.GhashNohw (1.5s)
+✔ [9412/9515] Built Rind.X86_64.Generated.AssemblyLinked (7.9s)
+✔ [9414/9515] Built Rind.X86_64.AesGcmModel (1.7s)
+✔ [9416/9515] Built Rind.X86_64.Abi (1.3s)
+✔ [9418/9515] Built Rind.X86_64.Aes.FunsExternal (1.3s)
+✔ [9420/9515] Built Rind.X86_64.VgAesGcmModel (1.3s)
+✔ [9422/9515] Built Rind.X86_64.CtEqual (1.9s)
+✔ [9424/9515] Built Rind.X86_64.GhashFold (4.9s)
+✔ [9426/9515] Built Rind.X86_64.Aes.Funs (4.6s)
+✔ [9428/9515] Built Rind.X86_64.Symmetric.FunsExternal (1.2s)
+✔ [9430/9515] Built Rind.X86_64.Generated.VgAesGcm (1.3s)
+✔ [9432/9515] Built Rind.X86_64.ValeAesGcm (1.4s)
+✔ [9434/9515] Built Rind.SpecTest.ModelCheck (1.8s)
+✔ [9436/9515] Built Rind.X86_64.Ghash (2.5s)
+✔ [9438/9515] Built Rind.X86_64.Symmetric.Funs (1.3s)
+✔ [9440/9515] Built Rind.X86_64.VpaesFfi (1.4s)
+✔ [9442/9515] Built Rind.X86_64.AeadDispatch (1.5s)
+⚠ [9444/9515] Built Rind.X86_64.GhashClmul (2.5s)
+warning: Rind/X86_64/GhashClmul.lean:61:4: The namespace `x86_64` is duplicated in the declaration `rind.x86_64.low.x86_64.aes_gcm_vaes.VaesKernel.lowPowers`.
+
+Note: This linter can be disabled with `set_option linter.dupNamespace false`
+⚠ [9446/9515] Built Rind.X86_64.Lanes512 (1.8s)
+warning: Rind/X86_64/Lanes512.lean:50:32: This simp argument is unused:
+  BitVec.getLsbD_zero
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_xor, hk, decide_true,
+    Bool.true_and, Bool.false_or, Bool.or_false]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/Lanes512.lean:50:53: This simp argument is unused:
+  Bool.false_or
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_xor, hk, decide_true,
+    Bool.true_and, BitVec.getLsbD_zero, Bool.or_false]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/Lanes512.lean:50:68: This simp argument is unused:
+  Bool.or_false
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_xor, hk, decide_true,
+    Bool.true_and, BitVec.getLsbD_zero, Bool.false_or]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+✔ [9448/9515] Built Rind.X86_64.AesNohw (11s)
+✔ [9450/9515] Built Rind.X86_64.HashBlocksBridge (6.6s)
+✔ [9452/9515] Built Rind.X86_64.AesNohwRound (1.5s)
+✔ [9454/9515] Built Rind.X86_64.AesKeySchedule (1.7s)
+✖ [9456/9515] Building Rind.X86_64.AesNiBridge (2.5s)
+trace: .> LEAN_PATH=~/rind-runs/wt-rsa4096/proofs/.lake/packages/Cli/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/batteries/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/Qq/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/aesop/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/proofwidgets/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/importGraph/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/LeanSearchClient/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/plausible/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/mathlib/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/verified-garbage/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/elliptic-curve/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/Kraken/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/packages/aeneas/backends/lean/.lake/build/lib/lean:~/rind-runs/wt-rsa4096/proofs/.lake/build/lib/lean ~/.elan/toolchains/leanprover--lean4---v4.36.0/bin/lean ~/rind-runs/wt-rsa4096/proofs/Rind/X86_64/AesNiBridge.lean -o ~/rind-runs/wt-rsa4096/proofs/.lake/build/lib/lean/Rind/X86_64/AesNiBridge.olean -i ~/rind-runs/wt-rsa4096/proofs/.lake/build/lib/lean/Rind/X86_64/AesNiBridge.ilean -c ~/rind-runs/wt-rsa4096/proofs/.lake/build/ir/Rind/X86_64/AesNiBridge.c --setup ~/rind-runs/wt-rsa4096/proofs/.lake/build/ir/Rind/X86_64/AesNiBridge.setup.json --json
+error: Rind/X86_64/AesNiBridge.lean:60:2: unsolved goals
+case pos
+b : Std.Array U8 16#usize
+x : Quad32
+i : ℕ
+hi : i < 64 + 64
+h : i < 64
+⊢ (BitVec.setWidth 64 (BitVec.cast ⋯ x >>> 64) ++ BitVec.setWidth 64 x)[i] = x[i]
+error: Rind/X86_64/AesNiBridge.lean:61:2: unsolved goals
+case neg
+b : Std.Array U8 16#usize
+x : Quad32
+i : ℕ
+hi : i < 64 + 64
+h : ¬i < 64
+⊢ (BitVec.setWidth 64 (BitVec.cast ⋯ x >>> 64) ++ BitVec.setWidth 64 x).getLsbD i = BitVec.getLsbD x i
+warning: Rind/X86_64/AesNiBridge.lean:60:10: This simp argument is unused:
+  BitVec.getLsbD_append
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [h, hi]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesNiBridge.lean:60:33: This simp argument is unused:
+  h
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [BitVec.getLsbD_append, hi]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesNiBridge.lean:61:10: This simp argument is unused:
+  BitVec.getLsbD_append
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [h, show i - 64 < 64 by omega, show 64 + (i - 64) = i by omega]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesNiBridge.lean:61:33: This simp argument is unused:
+  h
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [BitVec.getLsbD_append, show i - 64 < 64 by omega, show 64 + (i - 64) = i by omega]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesNiBridge.lean:61:36: This simp argument is unused:
+  show i - 64 < 64 by omega
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [BitVec.getLsbD_append, h, show 64 + (i - 64) = i by omega]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesNiBridge.lean:61:63: This simp argument is unused:
+  show 64 + (i - 64) = i by omega
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [BitVec.getLsbD_append, h, show i - 64 < 64 by omega]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+error: Rind/X86_64/AesNiBridge.lean:91:21: Insufficient number of fields for `⟨...⟩` constructor: Constructor `rind.x86_64.sysv.Frame.mk` has 6 explicit field, but only 2 were provided
+error: Rind/X86_64/AesNiBridge.lean:69:112: unsolved goals
+n : ℕ
+N : Usize
+hN : ↑N = n + 1
+small : ↑N ≤ 15
+step last : BitVec 128 → BitVec 128 → BitVec 128
+code : Prog asm.I
+correct : ∀ (s : asm.S), Pre n s → ∃ t u, Exec asm.I code s t u ∧ Post step last n s u
+out b : Std.Array U8 16#usize
+rk : Std.Array (Std.Array U8 16#usize) N
+rust : Result (Std.Array U8 16#usize)
+sound : Sound (CallDesc.call rust code (blockDesc small out b rk))
+s : asm.I.State
+x✝ : (CallDesc.call rust code (blockDesc small out b rk)).entry s
+owned✝ : List.Pairwise Region.Disjoint ((blockDesc small out b rk).owned s.vg.gpr (s.vg.gpr X86_64.Reg.rsp))
+shared✝ :
+  ∀ r ∈ refs (blockDesc small out b rk).args s.vg.gpr,
+    ∀ w ∈ (blockDesc small out b rk).owned s.vg.gpr (s.vg.gpr X86_64.Reg.rsp), r.Disjoint w
+stack✝ : BitVec.toNat s.lo + (blockDesc small out b rk).stack ≤ (s.vg.gpr X86_64.Reg.rsp).toNat
+rd : s.vg.rd = refs (blockDesc small out b rk).args s.vg.gpr
+wr :
+  s.vg.wr =
+    (if (blockDesc small out b rk).stack = 0 then [] else [{ base := s.vg.gpr X86_64.Reg.rsp, len := 0 }]) ++
+      refMuts (blockDesc small out b rk).args s.vg.gpr
+lo : s.vg.gpr X86_64.Reg.rax = BitVec.setWidth 64 (BitVec.fromLEBytes (bytes b))
+hi : s.vg.gpr X86_64.Reg.rcx = BitVec.setWidth 64 (BitVec.fromLEBytes (bytes b) >>> 64)
+keys : memoryBytes s.vg.mem (s.vg.gpr X86_64.Reg.rdx) (bytes rk).length = bytes rk
+pre : Pre n s
+t : List Leak
+u : asm.I.State
+run : Exec asm.I code s t u
+post : Post step last n s u
+len : (↑rk).length = n + 1
+key : ∀ i ≤ n, row s.vg.mem (s.vg.gpr X86_64.Reg.rdx) i = (List.map decodeKeyBlock ↑rk)[i]!
+same :
+  ∀ (x : BitVec 128),
+    ∀ k ≤ n,
+      rounds step (row s.vg.mem (s.vg.gpr X86_64.Reg.rdx)) x k =
+        rounds step (fun i => (List.map decodeKeyBlock ↑rk)[i]!) x k
+⊢ ∃ t u,
+    Exec asm.I (CallDesc.call rust code (blockDesc small out b rk)).code s t u ∧
+      (CallDesc.call rust code (blockDesc small out b rk)).frame s u ∧
+        ∀ (r : Std.Array U8 16#usize),
+          (CallDesc.call rust code (blockDesc small out b rk)).output s u r →
+            r = storeBytes (cipher step last n (fun i => (List.map decodeKeyBlock ↑rk)[i]!) (loadBytes ↑b))
+error: Rind/X86_64/AesNiBridge.lean:131:21: Insufficient number of fields for `⟨...⟩` constructor: Constructor `rind.x86_64.sysv.Frame.mk` has 6 explicit field, but only 2 were provided
+error: Rind/X86_64/AesNiBridge.lean:113:102: unsolved goals
+n : ℕ
+N : Usize
+hN : ↑N = n + 1
+small : ↑N ≤ 15
+code : Prog asm.I
+correct : ∀ (s : asm.S), InvertPre n s → ∃ t u, Exec asm.I code s t u ∧ InvertPost n s u
+out rk : Std.Array (Std.Array U8 16#usize) N
+rust : Result (Std.Array (Std.Array U8 16#usize) N)
+sound : Sound (CallDesc.call rust code (invertDesc small out rk))
+s : asm.I.State
+x✝ : (CallDesc.call rust code (invertDesc small out rk)).entry s
+owned✝ : List.Pairwise Region.Disjoint ((invertDesc small out rk).owned s.vg.gpr (s.vg.gpr X86_64.Reg.rsp))
+shared :
+  ∀ r ∈ refs (invertDesc small out rk).args s.vg.gpr,
+    ∀ w ∈ (invertDesc small out rk).owned s.vg.gpr (s.vg.gpr X86_64.Reg.rsp), r.Disjoint w
+stack✝ : BitVec.toNat s.lo + (invertDesc small out rk).stack ≤ (s.vg.gpr X86_64.Reg.rsp).toNat
+rd : s.vg.rd = refs (invertDesc small out rk).args s.vg.gpr
+wr :
+  s.vg.wr =
+    (if (invertDesc small out rk).stack = 0 then [] else [{ base := s.vg.gpr X86_64.Reg.rsp, len := 0 }]) ++
+      refMuts (invertDesc small out rk).args s.vg.gpr
+keys : memoryBytes s.vg.mem (s.vg.gpr X86_64.Reg.rsi) (bytes rk).length = bytes rk
+size : ∀ (x : Std.Array (Std.Array U8 16#usize) N), (bytes x).length = 16 * (n + 1)
+pre : InvertPre n s
+t : List Leak
+u : asm.I.State
+run : Exec asm.I code s t u
+post : InvertPost n s u
+len : ∀ (x : Std.Array (Std.Array U8 16#usize) N), (↑x).length = n + 1
+key : ∀ i ≤ n, row s.vg.mem (s.vg.gpr X86_64.Reg.rsi) i = (List.map decodeKeyBlock ↑rk)[i]!
+⊢ ∃ t u,
+    Exec asm.I (CallDesc.call rust code (invertDesc small out rk)).code s t u ∧
+      (CallDesc.call rust code (invertDesc small out rk)).frame s u ∧
+        ∀ (r : Std.Array (Std.Array U8 16#usize) N),
+          (CallDesc.call rust code (invertDesc small out rk)).output s u r →
+            ∀ i ≤ n, (List.map decodeKeyBlock ↑r)[i]! = invKey (List.map decodeKeyBlock ↑rk) n i
+warning: Rind/X86_64/AesNiBridge.lean:125:55: This simp argument is unused:
+  hN
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [invertDesc, refs, size]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/AesNiBridge.lean:125:115: This simp argument is unused:
+  hN
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [invertDesc, Operands.owned, refMuts, size]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+✔ [9458/9515] Built Rind.X86_64.PartialBlock (13s)
+⚠ [9460/9515] Built Rind.X86_64.GhashDispatch (2.5s)
+warning: Rind/X86_64/GhashDispatch.lean:24:18: The namespace `x86_64` is duplicated in the declaration `rind.x86_64.low.x86_64.ghash.Ghash.poly`.
+
+Note: This linter can be disabled with `set_option linter.dupNamespace false`
+✔ [9462/9515] Built Rind.X86_64.AesNohwLanes (6.6s)
+✔ [9464/9515] Built Rind.X86_64.AesNohwCipher (2.1s)
+⚠ [9466/9515] Built Rind.X86_64.GhashAvx512 (3.7s)
+warning: Rind/X86_64/GhashAvx512.lean:395:44: This simp argument is unused:
+  List.getElem?_take
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [List.getElem!_eq_getElem?_getD, hm']
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/GhashAvx512.lean:412:4: This simp argument is unused:
+  List.map_append
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [List.range_succ, List.range_zero, List.map_cons, List.map_nil, List.nil_append, List.cons_append,
+    List.sum_append, List.sum_cons, List.sum_nil, Nat.add_zero]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/GhashAvx512.lean:412:21: This simp argument is unused:
+  List.sum_append
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [List.range_succ, List.range_zero, List.map_cons, List.map_nil, List.nil_append, List.cons_append,
+    List.map_append, List.sum_cons, List.sum_nil, Nat.add_zero]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+⚠ [9468/9515] Built Rind.X86_64.VaesKey (2.7s)
+warning: Rind/X86_64/VaesKey.lean:160:34: This simp argument is unused:
+  decodeKeyBlock
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [VaesKernel.decodedPowers, loadBytes, Std.Array.make_val, List.flatMap]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/VaesKey.lean:160:61: This simp argument is unused:
+  Std.Array.make_val
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [VaesKernel.decodedPowers, decodeKeyBlock, loadBytes, List.flatMap]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/VaesKey.lean:168:19: This simp argument is unused:
+  List.flatten
+
+Hint: Omit it from the simp argument list.
+  [apply] simp
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: Rind/X86_64/VaesKey.lean:170:41: This simp argument is unused:
+  List.cons_append
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [List.map, List.flatten]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+⚠ [9470/9515] Built Rind.X86_64.AesGcmGlue (11s)
+warning: Rind/X86_64/AesGcmGlue.lean:20:53: Variable name `hn` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _hn
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+✔ [9472/9515] Built Rind.X86_64.AesNohwKey (6.1s)
+✔ [9498/9515] Built Rind.X86_64.AesGcmAvx512Tail (5.8s)
+✔ [9500/9515] Built Rind.X86_64.AesGcmAvx512Full (9.0s)
+✔ [9502/9515] Built Rind.X86_64.AesGcmAvx512Rest (5.9s)
+✔ [9504/9515] Built Rind.X86_64.AesGcmAvx512Bulk (17s)
+✔ [9506/9515] Built Rind.X86_64.AesGcmAvx512Loop (4.4s)
+✔ [9508/9515] Built Rind.X86_64.AesGcmAvx512Passes (2.4s)
+✔ [9510/9515] Built Rind.X86_64.AesGcmAvx512Main (5.4s)
+✔ [9512/9515] Built Rind.X86_64.AesGcmAvx512Update (5.0s)
+Some required targets logged failures:
+- Rind.VgLeakage
+- Rind.X86_64.AesNiBridge
+error: build failed
+REMOTE_RC=1
