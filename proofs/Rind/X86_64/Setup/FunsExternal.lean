@@ -16,8 +16,8 @@ representation erases the allocation and drop, as in the agreement model.
 Only the calls through those tables and agreement's parser and scalar
 dispatch are modelled here. See UPSTREAM.md, "Aeneas cannot translate several
 kinds of Rust". The quotes check source drift, not the model's correctness.
-`Dispatch` already quotes the agreement tables, `SignatureBuffer` the encoding
-callback and `EcdsaDispatch` the SEC 1 decompression callback.
+`Dispatch` already quotes the agreement tables, and `EcdsaDispatch` the SEC 1
+decompression callback.
 
 ```rust
 macro_rules! handles {
@@ -256,18 +256,18 @@ def high.agreement.PublicKey.new (a : high.agreement.Algorithm) (b : Slice U8) :
   | .ECDH_P384 => parseNist a 97#usize mid.p384.PublicKey.decompress mid.p384.PublicKey.from_x962_uncompressed b
   | .ECDH_P521 => parseNist a 133#usize mid.p521.PublicKey.decompress mid.p521.PublicKey.from_x962_uncompressed b
 
-/-- The quoted scalar callback selects the translated encoder on the key's variant. -/
+/-- `PrivateKey::to_scalar` selects the translated encoder on the key's variant. -/
 def high.agreement.PrivateKey.to_scalar (k : high.agreement.PrivateKey) : Result high.agreement.Scalar := do
   let _ ← low.entry.Entry.new_secret
-  let r ← high.signature.Buffer.write 66#usize fun out => do
-    let _ ← low.entry.Entry.assert_secret_held
-    match k.private with
+  let _ ← low.entry.Entry.assert_secret_held
+  let out := (Array.repeat 66#usize 0#u8).to_slice
+  let (r, _) ← match k.private with
     | .X25519 x => high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey.encode_scalar x.key out
     | .P256 x => high.curve.P256.Insts.RindHighAgreementAgreePrivateKey.encode_scalar x.key out
     | .P384 x => high.curve.P384.Insts.RindHighAgreementAgreePrivateKey.encode_scalar x.key out
     | .P521 x => high.curve.P521.Insts.RindHighAgreementAgreePrivateKey.encode_scalar x.key out
   match r with
-  | .Ok b => ok b
+  | .Ok bytes => high.signature.Buffer.from_slice 66#usize bytes
   | .Err _ => fail .panic
 
 /-- PrivateOps expects a retained seed, then copies it into the fixed-size buffer. -/

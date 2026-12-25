@@ -138,7 +138,7 @@ variable {Self C S : Type} {inst : high.hash.Hash Self C S} {H : List Byte → L
 
 theorem HashSpec.hash_spec (hs : HashSpec inst H B L max Abs CAbs) (m : Slice U8)
     (hm : m.length ≤ max) /- armv7: (hm32 : m.length < 2 ^ 32) -/ :
-    inst.hash m ⦃ d => outLen d.algorithm = L ∧ digestBytes d = H (bv m.val) ⦄ := by
+    inst.hash m ⦃ d => outLen d.id = L ∧ digestBytes d = H (bv m.val) ⦄ := by
   rw [hs.hash_default]
   unfold high.hash.Hash.hash.default
   apply WP.spec_bind hs.initial
@@ -280,7 +280,7 @@ theorem hmac_sign_spec (hs : HashSpec inst H B L max Abs CAbs) (key : List Byte)
     (k : high.hmac.HmacKey Self C S) (hk : HmacKeyed Abs H B key k) (m : Slice U8)
     (hm : B + m.length ≤ max) /- armv7: (hm32 : m.length < 2 ^ 32) -/ :
     high.hmac.HmacKey.sign inst k m ⦃ d =>
-      outLen d.algorithm = L ∧ digestBytes d = hmac H B key (bv m.val) ⦄ := by
+      outLen d.id = L ∧ digestBytes d = hmac H B key (bv m.val) ⦄ := by
   obtain ⟨ki, ko, hi, ho, hbi, hbo⟩ := hk
   obtain ⟨hLB, hL64, -, hBmax, -⟩ := hs.out
   have hkil : ki.length = B := by
@@ -351,7 +351,7 @@ theorem hmac_update_spec (hs : HashSpec inst H B L max Abs CAbs) (key : List Byt
 theorem hmac_finish_spec (hs : HashSpec inst H B L max Abs CAbs) (key : List Byte) (p : List U8)
     (h : high.hmac.Hmac Self C S) (hh : HmacCtx CAbs Abs H B key p h) (hm : B + p.length ≤ max) :
     high.hmac.Hmac.finish inst h ⦃ d =>
-      outLen d.algorithm = L ∧ digestBytes d = hmac H B key (bv p) ⦄ := by
+      outLen d.id = L ∧ digestBytes d = hmac H B key (bv p) ⦄ := by
   obtain ⟨ki, ko, hi, -, ho, hkil, hkol, hbi, hbo⟩ := hh
   obtain ⟨hLB, hL64, -, hBmax, -⟩ := hs.out
   unfold high.hmac.Hmac.finish
@@ -383,7 +383,7 @@ theorem hmac_ctx_sign_spec (hs : HashSpec inst H B L max Abs CAbs) (key : List B
     (p : List U8) (h : high.hmac.Hmac Self C S) (hh : HmacCtx CAbs Abs H B key p h)
     (hm : B + p.length ≤ max) :
     high.hmac.Hmac.sign inst h ⦃ r =>
-      outLen r.1.algorithm = L ∧ digestBytes r.1 = hmac H B key (bv p) ∧
+      outLen r.1.id = L ∧ digestBytes r.1 = hmac H B key (bv p) ∧
         HmacCtx CAbs Abs H B key [] r.2 ⦄ := by
   have hf := hmac_finish_spec hs key p h hh hm
   obtain ⟨ki, ko, -, hki, ho, hkil, hkol, hbi, hbo⟩ := hh

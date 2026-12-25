@@ -174,9 +174,10 @@ proof but not in any statement.
 
 On AArch64 with the crypto extension, `Rind/Aarch64/AesBlock.lean`
 proves the six single-block programs store the round fold used by
-`AesKey.lean` and the three in-place inverse schedule programs write
-`eqInvRoundKeys` in reverse. It proves that the three forward expansions
-write all 11, 13 or 15 keys of Vale's `keyToRoundKeys`.
+`AesKey.lean`. It proves that the three forward expansions write all 11, 13
+or 15 keys of Vale's `keyToRoundKeys`, and that the three for decryption,
+which invert each round key as they make it, write `eqInvRoundKeys` in
+reverse.
 
 The CTR by-eight crypto-extension path uses three fixed-size assembly
 programs, one for each key size, each looping over every 128-byte chunk.
@@ -188,8 +189,9 @@ half of the counter's register holds.
 `Rind/Aarch64/AesCbc.lean` proves exact stores and register preservation
 for all six CBC kernels. Encryption keeps the chain without the last key
 XOR in v31 and cancels it against the adjusted first key. Decryption
-reloads the preceding ciphertext before overwriting it and passes the
-last ciphertext to the next eight-block group or scalar tail.
+runs each of eight blocks through all its rounds in turn, reloads the
+preceding ciphertext before overwriting it, and passes the last ciphertext
+to the next eight-block group or the tail, one unrolled copy per block left.
 
 `Rind/Aarch64/AesSail.lean` lifts all 21 programs through RET to paired
 runs of their loaded words on Arm's Sail model, and shows that two calls

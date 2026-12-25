@@ -67,7 +67,7 @@ LEAN_MODEL = re.compile(
     r"|^proofs/Rind/(Core|Spec|Bytes|GhashSpec|Gf128|Vale|ValeBytes|Lanes|Sha2|AesInverse|Aes|AesModes"
     r"|AesModesBytes|AesKw|CryptolAesKw|HaclAes|HaclHpke|Rsa|Ed25519|HaclEd25519|MlKem|MlKemPacking|S2nChaCha20Poly1305|HaclP256|AfpSec1|HaclRfc8439|S2nMlKem"
     r"|HaclHashSpec|HolInverseMod|HolSha1|HolX25519|Hacl/RsaPss)\.lean$"
-    r"|/(SignatureBuffer|RsaOaepApi|GcmKey|AesGcmModel|AesGcmBytes)\.lean$"
+    r"|/(RsaOaepApi|GcmKey|AesGcmModel|AesGcmBytes)\.lean$"
     r"|/Argon2/(Spec|TraversalSpec|MixingSpec|BlakeSpec|HaclBlake2|HashSpec|BlockSpec|Wipe|Api|Derive|Backend)\.lean$"
     r"|/(X86_64|Aarch64)/Argon2\.lean$"
 )

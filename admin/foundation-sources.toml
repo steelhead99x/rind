@@ -248,31 +248,6 @@
 "Rind.*.DerLink:rind.*.oidToDer" = "rind/src/high/asn1.rs::ObjectId"
 "Rind.*.DerLink:rind.*.resultOfDer" = "rind/src/error.rs::Error"
 "Rind.*.DigestAlgorithm:rind.*.high.digest.Algorithm" = "rind/src/high/digest.rs::Algorithm"
-"Rind.*.DigestAlgorithm:rind.*.high.digest.Algorithm.output_len" = [
-  "rind/src/high/digest.rs::Algorithm::output_len",
-  "rind/src/mid/md5.rs::Md5Context::OUTPUT_SZ",
-  "rind/src/mid/sha1.rs::Sha1Context::OUTPUT_SZ",
-  "rind/src/mid/sha2.rs::Sha256Context::OUTPUT_SZ",
-  "rind/src/mid/sha2.rs::Sha384Context::OUTPUT_SZ",
-  "rind/src/mid/sha2.rs::Sha512Context::OUTPUT_SZ",
-  "rind/src/mid/sha2.rs::Sha512_256Context::OUTPUT_SZ",
-  "rind/src/mid/sha3.rs::Sha3_256Context",
-  "rind/src/mid/sha3.rs::Sha3_384Context",
-  "rind/src/mid/sha3.rs::Sha3_512Context",
-]
-"Rind.*.DigestAlgorithm:rind.*.high.digest.Digest" = "rind/src/high/digest.rs::Digest"
-"Rind.*.DigestAlgorithm:rind.*.high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref" = "rind/src/high/digest.rs::<Digest as AsRef>::as_ref"
-"Rind.*.DigestAlgorithm:rind.*.high.digest.Digest.as_mut" = "rind/src/high/digest.rs::Digest::as_mut"
-"Rind.*.DigestAlgorithm:rind.*.high.digest.Digest.zeroed" = "rind/src/high/digest.rs::Digest::zeroed"
-"Rind.*.DigestAlgorithm:rind.*.high.digest.MD5" = "rind/src/high/digest.rs::MD5"
-"Rind.*.DigestAlgorithm:rind.*.high.digest.SHA1" = "rind/src/high/digest.rs::SHA1"
-"Rind.*.DigestAlgorithm:rind.*.high.digest.SHA256" = "rind/src/high/digest.rs::SHA256"
-"Rind.*.DigestAlgorithm:rind.*.high.digest.SHA384" = "rind/src/high/digest.rs::SHA384"
-"Rind.*.DigestAlgorithm:rind.*.high.digest.SHA3_256" = "rind/src/high/digest.rs::SHA3_256"
-"Rind.*.DigestAlgorithm:rind.*.high.digest.SHA3_384" = "rind/src/high/digest.rs::SHA3_384"
-"Rind.*.DigestAlgorithm:rind.*.high.digest.SHA3_512" = "rind/src/high/digest.rs::SHA3_512"
-"Rind.*.DigestAlgorithm:rind.*.high.digest.SHA512" = "rind/src/high/digest.rs::SHA512"
-"Rind.*.DigestAlgorithm:rind.*.high.digest.SHA512_256" = "rind/src/high/digest.rs::SHA512_256"
 "Rind.*.DigestDispatch:rind.*.high.digest.Algorithm.hash" = [
   "rind/src/high/digest.rs::MD5",
   "rind/src/high/digest.rs::SHA1",
@@ -328,18 +303,6 @@
 "Rind.*.Dispatch:rind.*.high.agreement.PrivateKey.generate" = "rind/src/high/agreement.rs::PrivateKey::generate"
 "Rind.*.Dispatch:rind.*.high.agreement.PrivateKey.public_key" = "rind/src/high/agreement.rs::PrivateKey::public_key"
 "Rind.*.Dispatch:rind.*.high.agreement.X25519" = "rind/src/high/agreement.rs::X25519"
-"Rind.*.Dispatch:rind.*.high.agreement.p256Agree" = [
-  "rind/src/high/agreement.rs::nist_curve!::<$curve_type as Agree>::random",
-  "rind/src/mid/p256.rs::PrivateKey::new_random",
-]
-"Rind.*.Dispatch:rind.*.high.agreement.p384Agree" = [
-  "rind/src/high/agreement.rs::nist_curve!::<$curve_type as Agree>::random",
-  "rind/src/mid/p384.rs::PrivateKey::new_random",
-]
-"Rind.*.Dispatch:rind.*.high.agreement.p521Agree" = [
-  "rind/src/high/agreement.rs::nist_curve!::<$curve_type as Agree>::random",
-  "rind/src/mid/p521.rs::PrivateKey::new_random",
-]
 "Rind.*.FunsExternal:rind.*.low.aarch64.bignum_add_p256.bignum_add_p256" = "rind/src/low/aarch64/bignum_add_p256.rs::bignum_add_p256"
 "Rind.*.FunsExternal:rind.*.low.aarch64.bignum_add_p384.bignum_add_p384" = "rind/src/low/aarch64/bignum_add_p384.rs::bignum_add_p384"
 "Rind.*.FunsExternal:rind.*.low.aarch64.bignum_add_p521.bignum_add_p521" = "rind/src/low/aarch64/bignum_add_p521.rs::bignum_add_p521"
@@ -433,40 +396,10 @@
 "Rind.*.FunsExternal:rind.*.low.x86_64.sha512.compress_avx2" = "rind/src/low/x86_64/sha512.rs::compress_avx2"
 "Rind.*.FunsExternal:rind.*.low.x86_64.sha512.compress_nohw" = "rind/src/low/x86_64/sha512.rs::compress_nohw"
 "Rind.*.FunsExternal:rind.*.low.x86_64.sha512.path" = "rind/src/low/x86_64/sha512.rs::path"
-"Rind.*.FunsExternal:rind.*.mid.p256.PrivateKey.draw" = [
-  "rind/src/mid/rng.rs::<SystemRandom as RandomSource>::fill",
-  "rind/src/mid/p256.rs::PrivateKey::generate",
-]
-"Rind.*.FunsExternal:rind.*.mid.p384.PrivateKey.draw" = [
-  "rind/src/mid/rng.rs::<SystemRandom as RandomSource>::fill",
-  "rind/src/mid/p384.rs::PrivateKey::generate",
-]
-"Rind.*.FunsExternal:rind.*.mid.p521.PrivateKey.draw" = [
-  "rind/src/mid/rng.rs::<SystemRandom as RandomSource>::fill",
-  "rind/src/mid/p521.rs::PrivateKey::generate",
-]
 "Rind.*.FunsExternal:rind.*.mid.sha3.Sha3Context.finish" = "rind/src/mid/sha3.rs::Sha3Context::finish"
 "Rind.*.FunsExternal:rind.*.mid.sha3.Sha3Context.new" = "rind/src/mid/sha3.rs::Sha3Context::new"
 "Rind.*.FunsExternal:rind.*.mid.sha3.Sha3Context.update" = "rind/src/mid/sha3.rs::Sha3Context::update"
 "Rind.*.FunsExternal:rind.*.sha512.addressAligned" = "rind/src/low/aarch64/sha512.rs::aligned::is_aligned"
-"Rind.*.Nist.FunsExternal:rind.*.mid.p256.PrivateKey.new_random" = "rind/src/mid/p256.rs::PrivateKey::new_random"
-"Rind.*.Nist.FunsExternal:rind.*.mid.p384.PrivateKey.new_random" = "rind/src/mid/p384.rs::PrivateKey::new_random"
-"Rind.*.Nist.FunsExternal:rind.*.mid.p521.PrivateKey.new_random" = "rind/src/mid/p521.rs::PrivateKey::new_random"
-"Rind.*.P256Dispatch:rind.*.mid.p256.PrivateKey.generate" = [
-  "rind/src/mid/p256.rs::PrivateKey::new_random",
-  "rind/src/mid/p256.rs::PrivateKey::generate",
-]
-"Rind.*.P256Dispatch:rind.*.mid.p256.PrivateKey.generate_loop" = "rind/src/mid/p256.rs::PrivateKey::generate"
-"Rind.*.P384Dispatch:rind.*.mid.p384.PrivateKey.generate" = [
-  "rind/src/mid/p384.rs::PrivateKey::new_random",
-  "rind/src/mid/p384.rs::PrivateKey::generate",
-]
-"Rind.*.P384Dispatch:rind.*.mid.p384.PrivateKey.generate_loop" = "rind/src/mid/p384.rs::PrivateKey::generate"
-"Rind.*.P521Dispatch:rind.*.mid.p521.PrivateKey.generate" = [
-  "rind/src/mid/p521.rs::PrivateKey::new_random",
-  "rind/src/mid/p521.rs::PrivateKey::generate",
-]
-"Rind.*.P521Dispatch:rind.*.mid.p521.PrivateKey.generate_loop" = "rind/src/mid/p521.rs::PrivateKey::generate"
 "Rind.*.TypesExternal:rind.*.high.agreement.Algorithm" = "rind/src/high/agreement.rs::Algorithm"
 "Rind.*.TypesExternal:rind.*.high.agreement.Ops" = "rind/src/high/agreement.rs::Ops"
 "Rind.*.TypesExternal:rind.*.high.digest.Ops" = "rind/src/high/digest.rs::Ops"

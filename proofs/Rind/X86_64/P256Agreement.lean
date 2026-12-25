@@ -37,20 +37,19 @@ def p256Key (d : Nat) (key : high.agreement.PrivateKey) : Prop :=
     high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref key.«public» ⦃ b =>
       p256PublicKey d b.val ⦄
 
-/-- P-256 key generation's outcome, for the system source's successive
-draws: a `p256Key` whose scalar is the first of `n` draws, from the `i`th,
-whose bytes, read big-endian, are in [1, n), unless a draw fails first;
-refused if none is. -/
-def p256Keygen (draws : Nat → P256.Draw) (i : Nat) :
-    Nat → core.result.Result high.agreement.PrivateKey error.Error → Prop
-  | 0, key => key = .Err .RngFailed
-  | n + 1, key =>
-    match draws i with
-    | (.Err _, _) => key = .Err .RngFailed
-    | (.Ok _, out) =>
-      if 0 < beNat out.val.val ∧ beNat out.val.val < n256 then
-        ∃ key', key = .Ok key' ∧ p256Key (beNat out.val.val) key'
-      else p256Keygen draws (i + 1) n key
+/-- P-256 key generation's outcome, given what the system source's first draw
+returns: refused if it failed, and otherwise a `p256Key` whose scalar is the first draw, read big-endian,
+if that is in [1, n). If not, up to 63 redraws follow, whose bytes the
+model of the source does not give, so this claims only that any key is a
+`p256Key` of a scalar in [1, n). -/
+def p256Keygen (r : core.result.Result Unit getrandom.error.Error) (out : Slice U8)
+    (key : core.result.Result high.agreement.PrivateKey error.Error) : Prop :=
+  match r with
+  | .Err _ => key = .Err .RngFailed
+  | .Ok _ =>
+    if 0 < beNat out.val ∧ beNat out.val < n256 then
+      ∃ key', key = .Ok key' ∧ p256Key (beNat out.val) key'
+    else key = .Err .RngFailed ∨ ∃ d key', (0 < d ∧ d < n256) ∧ key = .Ok key' ∧ p256Key d key'
 
 namespace P256
 
@@ -99,68 +98,15 @@ theorem encode_public_key_spec (h : Runs) (hvg : RunsP256) (k : mid.p256.Private
   exact WP.spec_mono (encode_public_spec h hvg k algorithm hk x y hq hc)
     fun pk hpk => public_key_of_coords _ x y hq pk hpk
 
-/-- `p256Agree`'s fields, which the theorems below rewrite to, so `step` finds
-their specs. -/
-theorem p256Agree_random : high.agreement.p256Agree.random = mid.p256.PrivateKey.generate := rfl
-
-theorem p256Agree_load :
-    high.agreement.p256Agree.load = high.curve.P256.Insts.RindHighAgreementAgreePrivateKey.load := rfl
-
-theorem p256Agree_encode_public :
-    high.agreement.p256Agree.encode_public =
-      high.curve.P256.Insts.RindHighAgreementAgreePrivateKey.encode_public := rfl
-
 /-- A key and its public key, as `Keyed::private_key` keeps them, is a `p256Key`. -/
 theorem private_key_spec (k : mid.p256.PrivateKey) (pk : high.agreement.PublicKey)
     (hpk : high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref pk ⦃ b =>
       p256PublicKey (wordsNat k.scalar.val) b.val ⦄) :
-    high.agreement.Keyed.private_key high.agreement.p256Agree k pk ⦃ key =>
+    high.agreement.Keyed.private_key high.curve.P256.Insts.RindHighAgreementAgreePrivateKey k pk ⦃ key =>
       p256Key (wordsNat k.scalar.val) key ⦄ := by
-  simp only [high.agreement.Keyed.private_key, high.agreement.p256Agree,
+  simp only [high.agreement.Keyed.private_key,
     high.curve.P256.Insts.RindHighAgreementAgreePrivateKey.wrap, bind_ok, WP.spec_ok]
   exact ⟨{ key := k, ops := () }, rfl, rfl, hpk⟩
-
-/-- A scalar `generate_loop` returns is in [1, n), and is `p256Keygen`'s with
-any public key a `p256Key` holds for it. -/
-theorem drawKeygen_ok (draws : Nat → P256.Draw)
-    (n i : Nat) (k : mid.p256.PrivateKey) (hr : drawKeygen draws i n (.Ok k)) :
-    0 < wordsNat k.scalar.val ∧ wordsNat k.scalar.val < n256 ∧
-      ∀ key, p256Key (wordsNat k.scalar.val) key → p256Keygen draws i n (.Ok key) := by
-  induction n generalizing i with
-  | zero => simp [drawKeygen] at hr
-  | succ n ih =>
-    simp only [drawKeygen] at hr
-    simp only [p256Keygen]
-    rcases hd : draws i with ⟨res, out⟩
-    simp only [hd] at hr ⊢
-    rcases res with _ | _
-    · simp only at hr ⊢
-      split_ifs at hr ⊢ with hrange
-      · obtain ⟨k', hk', hk⟩ := hr
-        cases hk'
-        rw [hk]
-        exact ⟨hrange.1, hrange.2, fun key hkey => ⟨key, rfl, hkey⟩⟩
-      · exact ih (i + 1) hr
-    · simp at hr
-
-/-- A failure `generate_loop` returns is `p256Keygen`'s. -/
-theorem drawKeygen_err (draws : Nat → P256.Draw)
-    (n i : Nat) (e : error.Error) (hr : drawKeygen draws i n (.Err e)) :
-    p256Keygen draws i n (.Err e) := by
-  induction n generalizing i with
-  | zero => simpa [drawKeygen, p256Keygen] using hr
-  | succ n ih =>
-    simp only [drawKeygen] at hr
-    simp only [p256Keygen]
-    rcases hd : draws i with ⟨res, out⟩
-    simp only [hd] at hr ⊢
-    rcases res with _ | _
-    · simp only at hr ⊢
-      split_ifs at hr ⊢
-      · obtain ⟨k, hk, -⟩ := hr
-        cases hk
-      · exact ih (i + 1) hr
-    · simpa using hr
 
 theorem load_scalar_spec (h : Runs) (hvg : RunsP256) (algorithm : high.agreement.Algorithm) (b : Slice U8) :
     high.curve.P256.Insts.RindHighAgreementAgreePrivateKey.load algorithm (.Scalar b) ⦃ r =>
@@ -200,27 +146,43 @@ open P256
 
 /-! ## The agreement API, `high::agreement`, through the modelled dispatch -/
 
-/-- A generated P-256 key's scalar is the first of up to 64 draws from the
-system source whose bytes, read big-endian, are in [1, n), and key generation
-is refused if a draw fails before one is, or none is. The draws themselves are
-outside the functional spec. -/
-theorem p256_generate (h : Runs) (hvg : RunsP256) (draws : Nat → P256.Draw)
-    (hdraw : ∀ i, mid.p256.PrivateKey.draw i (Array.repeat 32#usize 0#u8).to_slice = ok (draws i)) :
-    high.agreement.PrivateKey.generate high.agreement.ECDH_P256 ⦃ key => p256Keygen draws 0 64 key ⦄ := by
+/-- P-256 key generation: `p256Keygen`. `drawKey_first` is what the loop does
+for any source: a key of the first of up to 64 draws in [1, n), unless a draw
+fails before one is. -/
+theorem p256_generate (h : Runs) (hvg : RunsP256) (r : core.result.Result Unit getrandom.error.Error) (out : Slice U8)
+    (hfill : getrandom.fill (Array.repeat 32#usize 0#u8).to_slice = ok (r, out)) :
+    high.agreement.PrivateKey.generate high.agreement.ECDH_P256 ⦃ key => p256Keygen r out key ⦄ := by
+  have hl : out.length = 32 := by simpa [Slice.length] using getrandom.fill_length hfill
+  have hout : ((Array.repeat 32#usize 0#u8).from_slice out).val = out.val := by
+    simp only [Slice.length] at hl
+    simp [Array.from_slice, hl]
+  have wrap (k : mid.p256.PrivateKey) (d : Nat) (hk : wordsNat k.scalar.val = d) (hd : 0 < d ∧ d < n256) :
+      (do
+        let pk ← high.curve.P256.Insts.RindHighAgreementAgreePrivateKey.encode_public k high.agreement.ECDH_P256
+        let key ← high.agreement.Keyed.private_key high.curve.P256.Insts.RindHighAgreementAgreePrivateKey k pk
+        ok (core.result.Result.Ok key : core.result.Result high.agreement.PrivateKey error.Error)) ⦃ key => ∃ key', key = .Ok key' ∧ p256Key d key' ⦄ := by
+    subst hk
+    step with P256.encode_public_key_spec h hvg k _ hd.1 hd.2 as ⟨pk, hpk⟩
+    step with P256.private_key_spec k pk hpk as ⟨key, hkey⟩
+    exact ⟨_, rfl, hkey⟩
   unfold high.agreement.PrivateKey.generate high.agreement.ECDH_P256 high.agreement.Algorithm.generate
     high.agreement.Keyed.generate
-  simp only [p256Agree_random]
-  unfold mid.p256.PrivateKey.generate
-  step as ⟨_⟩
-  step with generate_loop_spec draws hdraw 64 0 as ⟨r, hr⟩
-  rcases r with k | e
-  · obtain ⟨hk0, hk, hkey⟩ := drawKeygen_ok draws 64 0 k hr
-    simp only [p256Agree_encode_public]
-    step with encode_public_key_spec h hvg k _ hk0 hk as ⟨pk, hpk⟩
-    step with private_key_spec k pk hpk as ⟨key, hkey'⟩
-    exact hkey key hkey'
-  · simp only [WP.spec_ok]
-    exact drawKeygen_err draws 64 0 e hr
+  simp only [high.curve.P256.Insts.RindHighAgreementAgreePrivateKey.random]
+  step with P256.new_random_spec h hfill as ⟨key, hkey⟩
+  simp only [SystemKey, P256.ValidDraw, P256.OfDraw, hout] at hkey
+  simp only [p256Keygen]
+  rcases r with _ | e
+  · simp only at hkey ⊢
+    rcases hkey with ⟨hv, k, rfl, hk⟩ | ⟨hv, rfl | ⟨b, k, hb, rfl, hk⟩⟩
+    · simp only [hv, and_self, ↓reduceIte]
+      exact wrap k _ hk hv
+    · simp [hv]
+    · simp only [hv, ↓reduceIte]
+      apply WP.spec_mono (wrap k _ hk hb)
+      rintro key ⟨key', rfl, hkey'⟩
+      exact .inr ⟨_, key', hb, rfl, hkey'⟩
+  · subst hkey
+    simp
 
 /-- A P-256 key loaded from its scalar is refused unless it is 32 bytes and,
 read big-endian, in [1, n), and otherwise is that scalar, as
@@ -234,7 +196,6 @@ theorem p256_from_scalar (h : Runs) (hvg : RunsP256) (b : Slice U8) :
       else key = core.result.Result.Err (.KeyRejected .WrongLength) ⦄ := by
   unfold high.agreement.PrivateKey.from_scalar high.agreement.ECDH_P256 high.agreement.Algorithm.load
     high.agreement.Keyed.load
-  simp only [p256Agree_load]
   step with load_scalar_spec h hvg _ b as ⟨r, hr⟩
   split_ifs at hr ⊢
   · obtain ⟨k, pk, rfl, hk, hpk⟩ := hr
@@ -296,7 +257,7 @@ open P256
 /-! ## The agreement API, `high::agreement`, through the modelled dispatch -/
 
 /-- A P-256 agreement with the peer's encoded public key: `p256Agreement` of
-this key's scalar, which `hd` holds below n, as `drawKeygen_ok` proves of a
+this key's scalar, which `hd` holds below n, as `p256_generate` proves of a
 generated key and `from_bytes_spec` of one loaded from big-endian bytes of
 any length, as a PKCS#8 or SEC 1 load is (`p256_from_pkcs8`,
 `p256_from_sec1`). Its fault case never happens for a scalar in [1, n) if

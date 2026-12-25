@@ -191,7 +191,7 @@ variable (a : high.hmac.Algorithm) (hr : RunsHmac a) (prk : List Byte) (info : S
 
 /-- `t` holds HKDF-Expand's block `i`. -/
 def BlockIs (i : Nat) (t : high.digest.Digest) : Prop :=
-  outLen t.algorithm = tagLen a ∧
+  outLen t.id = tagLen a ∧
     digestBytes t = hkdfT (hmacOf a) prk (bv (infoBytes info)) i
 
 include hr hinfo in

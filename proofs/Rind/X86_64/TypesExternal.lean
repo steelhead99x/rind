@@ -15,7 +15,7 @@ set_option linter.dupNamespace false
 /-! The rind types the x86_64 translation leaves opaque. `Rind.X86_64.Dispatch`,
 `Rind.X86_64.QuicDispatch`, `Rind.X86_64.DigestDispatch`, and
 `Rind.X86_64.AeadDispatch` model the last six,
-`Rind.X86_64.DigestAlgorithm` `Algorithm` and `Digest`, and `Rind.X86_64.Simd`
+`Rind.X86_64.DigestAlgorithm` `Algorithm`, and `Rind.X86_64.Simd`
 `__m128i`. -/
 
 namespace rind.x86_64

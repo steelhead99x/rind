@@ -1322,7 +1322,7 @@ private theorem discharge_witness_p521EcdsaSign (h : Runs) (hs : RunsSha512)
        ∃ t, low.x86_64.cpu.HaveAvx2.check = Aeneas.Std.Result.ok t,
  (∃ t, low.x86_64.p256_vg.P256.check = Aeneas.Std.Result.ok t) ∧
    ∃ t, low.x86_64.p256_vg.P256.check_public_key = Aeneas.Std.Result.ok t,
- ∀ (i : ℕ), ∃ p, mid.p256.PrivateKey.draw i (Aeneas.Std.Array.repeat 32#usize 0#u8).to_slice = Aeneas.Std.Result.ok p] -/
+ ∃ p, getrandom.fillBorrowed (Aeneas.Std.Array.repeat 32#usize 0#u8).to_slice = Aeneas.Std.Result.ok p] -/
 #guard_msgs in
 #check_witness p256_generate using witness.p256Generate
 
@@ -1538,7 +1538,7 @@ private theorem discharge_witness_p521EcdsaSign (h : Runs) (hs : RunsSha512)
        ∃ t, low.x86_64.cpu.HaveAvx2.check = Aeneas.Std.Result.ok t,
  (∃ t, low.x86_64.p384_vg.MulBase.check = Aeneas.Std.Result.ok t) ∧
    ∃ t, low.x86_64.p384_vg.Verify.check = Aeneas.Std.Result.ok t,
- ∀ (i : ℕ), ∃ p, mid.p384.PrivateKey.draw i (Aeneas.Std.Array.repeat 48#usize 0#u8).to_slice = Aeneas.Std.Result.ok p] -/
+ ∃ p, getrandom.fillBorrowed (Aeneas.Std.Array.repeat 48#usize 0#u8).to_slice = Aeneas.Std.Result.ok p] -/
 #guard_msgs in
 #check_witness p384_generate using witness.p384Generate
 
@@ -11750,7 +11750,7 @@ theorem rind.x86_64.witness.ed25519GenerateIfma (h : Runs) (hc : ∃ t, CurveIfm
    (∃ e, low.entry.Entry.new_public = Aeneas.Std.Result.ok e) ∧
      (∃ t, low.x86_64.cpu.HaveBmi2Adx.check = Aeneas.Std.Result.ok t) ∧
        ∃ t, low.x86_64.cpu.HaveAvx2.check = Aeneas.Std.Result.ok t,
- ∀ (i : ℕ), ∃ p, mid.p521.PrivateKey.draw i (Aeneas.Std.Array.repeat 66#usize 0#u8).to_slice = Aeneas.Std.Result.ok p] -/
+ ∃ p, getrandom.fillBorrowed (Aeneas.Std.Array.repeat 66#usize 0#u8).to_slice = Aeneas.Std.Result.ok p] -/
 #guard_msgs in
 #check_witness p521_generate using witness.p521Generate
 

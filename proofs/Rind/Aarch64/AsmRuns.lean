@@ -25,6 +25,18 @@ theorem runOf {is : List Ins} {s : S} {P : S → Prop} {u : S} {tr : List Leak}
     (h : execBlock I is s = some (u, tr)) (hu : P u) : ∃ t, Runs is s t ∧ P t :=
   ⟨u, ⟨tr, h⟩, hu⟩
 
+/-- A block made of `m` pieces, each keeping `Q` one step further. -/
+theorem runs_range (f : Nat → List Ins) (Q : Nat → S → Prop) {s : S} (h0 : Q 0 s) :
+    ∀ m, (∀ j u, j < m → Q j u → ∃ u', Runs (f j) u u' ∧ Q (j + 1) u') →
+      ∃ u, Runs ((List.range m).flatMap f) s u ∧ Q m u
+  | 0, _ => ⟨s, ⟨[], rfl⟩, h0⟩
+  | m + 1, step => by
+    obtain ⟨u, r, q⟩ := runs_range f Q h0 m (fun j u hj => step j u (by omega))
+    obtain ⟨u', r', q'⟩ := step m u (by omega) q
+    refine ⟨u', ?_, q'⟩
+    rw [List.range_succ, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+    exact r.append r'
+
 /-- `u` is `t` but for the vector registers `vs`, the general registers `gs`
 and the flags. -/
 def Keeps (t u : S) (vs : List VReg) (gs : List Reg) : Prop :=
@@ -100,5 +112,13 @@ theorem eval_cbz {t : S} {r : Reg} {m : Nat} (x : (t.vg.gpr r).toNat = m) :
     I.eval (.vg (.zero .x r)) t = some (decide (m = 0)) := by
   change some (t.vg.gpr r == 0) = _
   by_cases hm : m = 0 <;> simp [hm] <;> bv_omega
+
+/-- B.EQ is taken exactly when B.NE is not. -/
+theorem eval_eq {t : S} {b : Bool} (h : I.eval (.flags .ne) t = some (!b)) :
+    I.eval (.flags .eq) t = some b := by
+  change some (CondCode.ne.holds t.vg) = _ at h
+  change some (CondCode.eq.holds t.vg) = _
+  simp only [CondCode.holds, Option.some.injEq] at h ⊢
+  cases b <;> simp_all
 
 end rind.aarch64.asm

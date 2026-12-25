@@ -4,6 +4,44 @@
 # through the artifact cache `store` names; `admin/translation-cache-test`
 # checks it with a stand-in translator.
 
+# Reads the artifact cache's URL and token into `store` and `store_token`, on
+# every run, so a host's change takes effect without a restart. A run whose
+# environment names the store reads it without a token, and keeps what it reads
+# apart from this host's own translations, so a run that names none, such as
+# the weekly full check on the same runner, still translates from source.
+# A `--changed` run may call this twice.
+artifact_cache() {
+    local dir=${XDG_CONFIG_HOME:-$HOME/.config}/artifact-cache from=ARTIFACT_CACHE_URL
+    if [[ -n ${ARTIFACT_CACHE_URL:-} ]]; then
+        store=$ARTIFACT_CACHE_URL
+        translations=${translations%-read-only}-read-only
+        mkdir -p "$translations"
+        find "$translations" -type f -mtime +14 -delete
+    elif [[ -e $dir/url ]]; then
+        from=$dir/url
+        store=$(<"$from")
+    else
+        from=
+    fi
+    if [[ -z $from ]]; then
+        echo "admin/prove: no ARTIFACT_CACHE_URL or $dir/url, so translations stay on this host" >&2
+        return
+    fi
+    store=${store%/}
+    # Plain HTTP only to this host, as through a forwarder, since an upload
+    # carries the token and a download is unauthenticated.
+    if [[ $store != https://* && ! $store =~ ^http://(localhost|127(\.[0-9]+){3}|\[::1\])(:[0-9]+)?(/|$) ]]; then
+        echo "admin/prove: $from holds neither an https URL nor an http one on this host" >&2
+        exit 1
+    fi
+    # Nor through a proxy, which would carry it off this host.
+    [[ $store == https://* ]] || store_curl=(--noproxy '*')
+    if [[ $from != ARTIFACT_CACHE_URL && -z ${RIND_WINDOWS_SHELL:-} && -s $dir/token ]]; then
+        store_token=$(<"$dir/token")
+    fi
+    [[ -n $store_token ]] || echo "admin/prove: reading translations from $store without writing to it" >&2
+}
+
 # Runs the command after `$1`, a key, and `$2`, the directory it writes,
 # which this empties first, or takes what an earlier run under that key wrote
 # there from the cache. Each step's status is checked by hand, since a

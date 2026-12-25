@@ -1,6 +1,6 @@
 module
 public import Rind.X86_64.Nist.Funs
-public import Rind.X86_64.SignatureBuffer
+public import Rind.X86_64.Buffer
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.x86_64.nist
 
@@ -8,111 +8,15 @@ open Aeneas Aeneas.Std Result rind.x86_64.nist
 # The signature API's P-256, P-384, and P-521 ECDSA dispatch, modelled by hand
 
 `ecdsa::KeyPair` reaches each algorithm's code, and `ecdsa::PublicKey` each
-key's parser and verifier, through function pointers, and P-256's and
-P-384's key generation draws through a `dyn RandomSource`, none of which
-Aeneas can translate, so the translation stops below them and this file models
-the Rust above them for ECDSA on P-256 with SHA-256, on P-384 with SHA-384, and
+key's parser and verifier, through function pointers, which Aeneas cannot
+translate, so the translation stops below them and this file models the Rust
+above them for ECDSA on P-256 with SHA-256, on P-384 with SHA-384, and
 on P-521 with SHA-512, each with fixed-length signatures, and loading and verification on
 each curve with SHA-256, SHA-384, or SHA-512 and either encoding.
 `admin/prove` fails unless these quotes are still that Rust, so a change to
 it is a change to this model:
 
 ```rust
-impl Curve for P256 {
-    type PrivateKey = p256::StaticPrivateKey;
-    type PublicKey = p256::VerifyingKey;
-    type Scalar = p256::Scalar;
-
-    fn oid() -> asn1::ObjectId {
-        asn1::oid::id_prime256v1.clone()
-    }
-
-    fn generate_random_key(rng: &mut impl RandomSource) -> Result<p256::StaticPrivateKey, Error> {
-        p256::StaticPrivateKey::generate(rng)
-    }
-}
-
-    pub(crate) fn generate(rng: &mut dyn RandomSource) -> Result<Self, Error> {
-        let _entry = low::Entry::new_secret();
-        for _ in 0..64 {
-            let mut r = [0u8; Scalar::BYTES];
-            rng.fill(&mut r)?;
-            low::ct::secret_slice(&mut r);
-            if let Ok(p) = Self::from_bytes(&r) {
-                return Ok(p);
-            }
-        }
-
-        Err(Error::RngFailed)
-    }
-
-    pub(crate) fn generate(rng: &mut dyn RandomSource) -> Result<Self, Error> {
-        let _entry = low::Entry::new_secret();
-        PrivateKey::generate(rng).map(Self)
-    }
-
-impl Curve for P384 {
-    type PrivateKey = p384::StaticPrivateKey;
-    type PublicKey = p384::VerifyingKey;
-    type Scalar = p384::Scalar;
-
-    fn oid() -> asn1::ObjectId {
-        asn1::oid::secp384r1.clone()
-    }
-
-    fn generate_random_key(rng: &mut impl RandomSource) -> Result<p384::StaticPrivateKey, Error> {
-        p384::StaticPrivateKey::generate(rng)
-    }
-}
-
-    fn generate(rng: &mut dyn RandomSource) -> Result<Self, Error> {
-        for _ in 0..64 {
-            let mut r = [0u8; Scalar::BYTES];
-            rng.fill(&mut r)?;
-            low::ct::secret_slice(&mut r);
-            if let Ok(p) = Self::from_bytes(&r) {
-                return Ok(p);
-            }
-        }
-
-        Err(Error::RngFailed)
-    }
-
-    pub(crate) fn generate(rng: &mut dyn RandomSource) -> Result<Self, Error> {
-        PrivateKey::generate(rng).map(Self)
-    }
-
-impl Curve for P521 {
-    type PrivateKey = p521::StaticPrivateKey;
-    type PublicKey = p521::VerifyingKey;
-    type Scalar = p521::Scalar;
-
-    fn oid() -> asn1::ObjectId {
-        asn1::oid::secp521r1.clone()
-    }
-
-    fn generate_random_key(rng: &mut impl RandomSource) -> Result<p521::StaticPrivateKey, Error> {
-        p521::StaticPrivateKey::generate(rng)
-    }
-}
-
-    fn generate(rng: &mut dyn RandomSource) -> Result<Self, Error> {
-        for _ in 0..64 {
-            let mut r = [0u8; Scalar::BYTES];
-            rng.fill(&mut r)?;
-            low::ct::secret_slice(&mut r);
-            if let Ok(p) = Self::from_draw(&r) {
-                return Ok(p);
-            }
-        }
-
-        Err(Error::RngFailed)
-    }
-
-    pub(crate) fn generate(rng: &mut dyn RandomSource) -> Result<Self, Error> {
-        PrivateKey::generate(rng).map(Self)
-    }
-
 macro_rules! with_hash {
     ($hash:expr, |$H:ident| $body:expr) => {
         match $hash {
@@ -448,9 +352,12 @@ impl PublicKey {
         let curve = Some(asn1::Any::ObjectId(curve_oid(
             self.algorithm.get().ecdsa.curve,
         )));
-        Spki::encode::<MAX_CURVE_SPKI_LEN>(|output| {
-            spki::encode(self.as_ref(), &asn1::oid::id_ecPublicKey, curve, output)
-        })
+        Spki::encoded(spki::encode(
+            self.as_ref(),
+            &asn1::oid::id_ecPublicKey,
+            curve,
+            &mut [0; MAX_CURVE_SPKI_LEN],
+        ))
     }
 
     /// The algorithm this key verifies with.
@@ -638,14 +545,13 @@ impl KeyPair {
 
     /// Signs `message` with a fresh nonce.
     pub fn sign(&self, message: &[u8]) -> Result<Signature, Error> {
-        Buffer::write(|output| {
-            on_ecdsa!(self, |pair| (pair.ops.get().sign)(
-                &pair.signing,
-                output,
-                message
-            ))
-        })
-        .map(Signature)
+        let mut output = [0; SIGNATURE_MAX_LEN];
+        let signature = on_ecdsa!(self, |pair| (pair.ops.get().sign)(
+            &pair.signing,
+            &mut output,
+            message
+        ))?;
+        Ok(Signature(Buffer::from_slice(signature)))
     }
 
     /// Signs the message `digest` hashes, with a fresh nonce.
@@ -653,24 +559,22 @@ impl KeyPair {
     /// Returns [`Error::Unsupported`] if the digest's hash differs from the key's.
     pub fn sign_digest(&self, digest: &Digest) -> Result<Signature, Error> {
         let digest = self.public.check_digest(digest)?;
-        Buffer::write(|output| {
-            on_ecdsa!(self, |pair| (pair.ops.get().sign_digest)(
-                &pair.signing,
-                output,
-                digest
-            ))
-        })
-        .map(Signature)
+        let mut output = [0; SIGNATURE_MAX_LEN];
+        let signature = on_ecdsa!(self, |pair| (pair.ops.get().sign_digest)(
+            &pair.signing,
+            &mut output,
+            digest
+        ))?;
+        Ok(Signature(Buffer::from_slice(signature)))
     }
 
     /// Encodes the private key as PKCS#8.
     pub fn to_pkcs8(&self) -> Pkcs8 {
-        Pkcs8::encode::<MAX_CURVE_PKCS8_LEN>(|output| {
-            on_ecdsa!(self, |pair| (pair.ops.get().to_pkcs8)(
-                &pair.signing,
-                output
-            ))
-        })
+        let mut output = [0; MAX_CURVE_PKCS8_LEN];
+        Pkcs8::encoded(on_ecdsa!(self, |pair| (pair.ops.get().to_pkcs8)(
+            &pair.signing,
+            &mut output
+        )))
     }
 
     /// Encodes the private key as a big-endian scalar exactly the curve's
@@ -679,12 +583,15 @@ impl KeyPair {
     /// This is what [`Self::from_scalar_and_public_key`] loads; prefer
     /// [`Self::to_pkcs8`] for stored keys.
     pub fn to_scalar(&self) -> Scalar {
-        Scalar(Buffer::encode(|output| {
-            on_ecdsa!(self, |pair| (pair.ops.get().to_scalar)(
-                &pair.signing,
-                output
-            ))
-        }))
+        let _entry = low::Entry::new_secret();
+        let mut output = [0; MAX_SCALAR_LEN];
+        Scalar(Buffer::encoded(on_ecdsa!(self, |pair| (pair
+            .ops
+            .get()
+            .to_scalar)(
+            &pair.signing,
+            &mut output
+        ))))
     }
 
     /// Encodes the private key as a SEC1 (RFC 5915) `ECPrivateKey` naming
@@ -694,17 +601,19 @@ impl KeyPair {
     /// same `ECPrivateKey` without its curve, which PKCS#8 names instead.
     pub fn to_sec1(&self) -> Sec1 {
         let _entry = low::Entry::new_secret();
-        // A copy inside the call, so unwiped, unlike `to_scalar`'s.
-        let scalar = Buffer::<MAX_SCALAR_LEN>::encode(|output| {
-            on_ecdsa!(self, |pair| (pair.ops.get().to_scalar)(
-                &pair.signing,
-                output
-            ))
-        });
+        let mut output = [0; MAX_SCALAR_LEN];
+        let scalar = on_ecdsa!(self, |pair| (pair.ops.get().to_scalar)(
+            &pair.signing,
+            &mut output
+        ))
+        .expect("sized for the largest key");
         let curve = curve_oid(self.public.algorithm.get().ecdsa.curve);
-        Sec1(Buffer::encode(|output| {
-            sec1::encode(scalar.as_ref(), self.public.as_ref(), Some(curve), output)
-        }))
+        Sec1(Buffer::encoded(sec1::encode(
+            scalar,
+            self.public.as_ref(),
+            Some(curve),
+            &mut [0; sec1::MAX_LEN],
+        )))
     }
 }
 
@@ -848,14 +757,8 @@ pub(crate) fn uncompressed<'a>(
 
 The model departs from the Rust in these ways, and adds no axiom:
 
-- Each curve's `generate_random_key` is `StaticPrivateKey::generate`, which
-  is `PrivateKey::generate` over the source it is given, whose `dyn` is the
-  source's `RandomSource` impl. `low::ct::secret_slice`, a ctgrind marker
-  that computes nothing, is left out. `P256C`, `P384C`, and `P521C` are the
-  translated `Curve` impls for `P256`, `P384`, and `P521` with
-  `generate_random_key` replaced by this model, so the translated ECDSA code
-  over them runs the model. P-521's `PrivateKey::generate` reads each draw
-  through the translated `PrivateKey::from_draw`.
+- `P256C`, `P384C`, and `P521C` are the translated `Curve` impls for `P256`,
+  `P384`, and `P521`.
 - A `VerificationAlgorithm` is its `parse` and its `decompress`;
   `with_ecdsa!` gives `verify::P256_SHA256_FIXED`
   `parse_ecdsa::<P256, Sha256, Fixed>`, `verify::P384_SHA384_FIXED`
@@ -896,7 +799,7 @@ The model departs from the Rust in these ways, and adds no axiom:
 - `KeyPair::load` factors the shared curve loader over signing and verifying
   wrappers. The three canonical fixed-width descriptors use their dedicated
   `EcdsaKey` and `Key` constructors. The six cross-digest fixed-width
-  descriptors use `EcdsaKey.Other` with `Buffer.write` around
+  descriptors use `EcdsaKey.Other` with
   `SigningKey::sign`, and `Key.Other` around the matching verifier.
 - The nine ASN.1 signing descriptors use `EcdsaKey.Other` with the private
   opaque `unmodelledAsn1Sign`, while their verification wrappers use the
@@ -911,7 +814,7 @@ The model departs from the Rust in these ways, and adds no axiom:
   share their `impl`, and are not modelled, nor are the ops they read. So
   are the clones, which compute no result here.
 - `.map(Signature)` is the identity: the translation's `Signature` is its
-  `Buffer`. `Buffer::write` is `Rind.X86_64.SignatureBuffer`'s.
+  `Buffer`.
 - `?` is a `match`, since each error it passes on is already an `Error`.
 
 Drops are not modelled, as everywhere in the translation.
@@ -927,101 +830,26 @@ noncomputable section
 
 namespace rind.x86_64
 
-/-- The loop of `p256::PrivateKey::generate(rng)`, with `n` draws left. -/
-def mid.p256.PrivateKey.generate_from_loop {T : Type} (inst : mid.rng.RandomSource T) :
-    Nat → T → Result (core.result.Result mid.p256.PrivateKey error.Error × T)
-  | 0, rng => ok (.Err .RngFailed, rng)
-  | n + 1, rng => do
-    let r := Array.repeat 32#usize 0#u8
-    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut r)
-    let (r1, rng1, s1) ← inst.fill rng s
-    match r1 with
-    | .Err e => ok (.Err e, rng1)
-    | .Ok () =>
-      let p ← mid.p256.PrivateKey.from_bytes (to_slice_mut_back s1).to_slice
-      match p with
-      | .Ok p => ok (.Ok p, rng1)
-      | .Err _ => mid.p256.PrivateKey.generate_from_loop inst n rng1
-
-/-- `p256::StaticPrivateKey::generate(rng)`, which P-256's
-`generate_random_key` is. -/
-def mid.p256.StaticPrivateKey.generate {T : Type} (inst : mid.rng.RandomSource T) (rng : T) :
-    Result (core.result.Result mid.p256.StaticPrivateKey error.Error × T) := do
-  let _ ← low.entry.Entry.new_secret
-  let _ ← low.entry.Entry.new_secret
-  mid.p256.PrivateKey.generate_from_loop inst 64 rng
-
-/-- P-256's `Curve` impl, whose `generate_random_key` is
-`StaticPrivateKey::generate`. -/
+/-- P-256's `Curve` impl. -/
 abbrev P256C : high.curve.Curve high.curve.P256 mid.p256.StaticPrivateKey mid.p256.VerifyingKey
     mid.p256.Scalar :=
-  { high.curve.P256.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar with
-    generate_random_key := fun inst rng => mid.p256.StaticPrivateKey.generate inst rng }
+  high.curve.P256.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar
 
 /-- SHA-256's `SignatureHash` impl. -/
 abbrev Sha256Sig := high.hash.Sha256.Insts.RindHighHashSignatureHashSha256ContextSha256State
 
-/-- The loop of `p384::PrivateKey::generate(rng)`, with `n` draws left. -/
-def mid.p384.PrivateKey.generate_from_loop {T : Type} (inst : mid.rng.RandomSource T) :
-    Nat → T → Result (core.result.Result mid.p384.PrivateKey error.Error × T)
-  | 0, rng => ok (.Err .RngFailed, rng)
-  | n + 1, rng => do
-    let r := Array.repeat 48#usize 0#u8
-    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut r)
-    let (r1, rng1, s1) ← inst.fill rng s
-    match r1 with
-    | .Err e => ok (.Err e, rng1)
-    | .Ok () =>
-      let p ← mid.p384.PrivateKey.from_bytes (to_slice_mut_back s1).to_slice
-      match p with
-      | .Ok p => ok (.Ok p, rng1)
-      | .Err _ => mid.p384.PrivateKey.generate_from_loop inst n rng1
-
-/-- `p384::StaticPrivateKey::generate(rng)`, which P-384's
-`generate_random_key` is. -/
-def mid.p384.StaticPrivateKey.generate {T : Type} (inst : mid.rng.RandomSource T) (rng : T) :
-    Result (core.result.Result mid.p384.StaticPrivateKey error.Error × T) :=
-  mid.p384.PrivateKey.generate_from_loop inst 64 rng
-
-/-- P-384's `Curve` impl, whose `generate_random_key` is
-`StaticPrivateKey::generate`. -/
+/-- P-384's `Curve` impl. -/
 abbrev P384C : high.curve.Curve high.curve.P384 mid.p384.StaticPrivateKey mid.p384.VerifyingKey
     mid.p384.Scalar :=
-  { high.curve.P384.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar with
-    generate_random_key := fun inst rng => mid.p384.StaticPrivateKey.generate inst rng }
+  high.curve.P384.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar
 
 /-- SHA-384's `SignatureHash` impl. -/
 abbrev Sha384Sig := high.hash.Sha384.Insts.RindHighHashSignatureHashSha384ContextSha384State
 
-/-- The loop of `p521::PrivateKey::generate(rng)`, with `n` draws left, each
-read by the translated `PrivateKey::from_draw`. -/
-def mid.p521.PrivateKey.generate_from_loop {T : Type} (inst : mid.rng.RandomSource T) :
-    Nat → T → Result (core.result.Result mid.p521.PrivateKey error.Error × T)
-  | 0, rng => ok (.Err .RngFailed, rng)
-  | n + 1, rng => do
-    let r := Array.repeat 66#usize 0#u8
-    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut r)
-    let (r1, rng1, s1) ← inst.fill rng s
-    match r1 with
-    | .Err e => ok (.Err e, rng1)
-    | .Ok () =>
-      let p ← mid.p521.PrivateKey.from_draw (to_slice_mut_back s1)
-      match p with
-      | .Ok p => ok (.Ok p, rng1)
-      | .Err _ => mid.p521.PrivateKey.generate_from_loop inst n rng1
-
-/-- `p521::StaticPrivateKey::generate(rng)`, which P-521's
-`generate_random_key` is. -/
-def mid.p521.StaticPrivateKey.generate {T : Type} (inst : mid.rng.RandomSource T) (rng : T) :
-    Result (core.result.Result mid.p521.StaticPrivateKey error.Error × T) :=
-  mid.p521.PrivateKey.generate_from_loop inst 64 rng
-
-/-- P-521's `Curve` impl, whose `generate_random_key` is
-`StaticPrivateKey::generate`. -/
+/-- P-521's `Curve` impl. -/
 abbrev P521C : high.curve.Curve high.curve.P521 mid.p521.StaticPrivateKey mid.p521.VerifyingKey
     mid.p521.Scalar :=
-  { high.curve.P521.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar with
-    generate_random_key := fun inst rng => mid.p521.StaticPrivateKey.generate inst rng }
+  high.curve.P521.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar
 
 /-- SHA-512's `SignatureHash` impl. -/
 abbrev Sha512Sig := high.hash.Sha512.Insts.RindHighHashSignatureHashSha512ContextSha512State
@@ -1346,8 +1174,8 @@ inductive high.signature.ecdsa.EcdsaKey where
   | P256Sha256Fixed (signing : P256SigningKey)
   | P384Sha384Fixed (signing : P384SigningKey)
   | P521Sha512Fixed (signing : P521SigningKey)
-  | Other (sign : Slice Std.U8 →
-      Result (core.result.Result high.signature.ecdsa.Signature error.Error))
+  | Other (sign : Slice Std.U8 → Slice Std.U8 →
+      Result (core.result.Result (Slice Std.U8) error.Error × Slice Std.U8))
 
 /-- `KeyPair`. -/
 structure high.signature.ecdsa.KeyPair where
@@ -1390,8 +1218,8 @@ def KeyPair.load {C Priv Pub S : Type} (curve : high.curve.Curve C Priv Pub S)
 namespace sign
 
 opaque unmodelledAsn1Sign :
-    Slice Std.U8 → Result (core.result.Result high.signature.ecdsa.Signature error.Error) :=
-  fun _ => fail .panic
+    Slice Std.U8 → Slice Std.U8 → Result (core.result.Result (Slice Std.U8) error.Error × Slice Std.U8) :=
+  fun _ _ => fail .panic
 
 def P256_SHA256_ASN1 : SigningAlgorithm :=
   ⟨KeyPair.load P256C (fun signing => .Other unmodelledAsn1Sign)
@@ -1425,37 +1253,25 @@ def P256_SHA256_FIXED : SigningAlgorithm :=
   ⟨KeyPair.load P256C (fun signing => .P256Sha256Fixed signing)
     (fun key => .P256Sha256Fixed key)⟩
 def P256_SHA384_FIXED : SigningAlgorithm :=
-  ⟨KeyPair.load P256C (fun signing => .Other (fun message =>
-      high.signature.Buffer.write 141#usize (fun output =>
-        high.ecdsa.SigningKey.sign P256C Sha384Sig signing message output)))
+  ⟨KeyPair.load P256C (fun signing => .Other (high.ecdsa.SigningKey.sign P256C Sha384Sig signing))
     (fun key => .Other (high.ecdsa.VerifyingKey.verify P256C Sha384Sig key))⟩
 def P256_SHA512_FIXED : SigningAlgorithm :=
-  ⟨KeyPair.load P256C (fun signing => .Other (fun message =>
-      high.signature.Buffer.write 141#usize (fun output =>
-        high.ecdsa.SigningKey.sign P256C Sha512Sig signing message output)))
+  ⟨KeyPair.load P256C (fun signing => .Other (high.ecdsa.SigningKey.sign P256C Sha512Sig signing))
     (fun key => .Other (high.ecdsa.VerifyingKey.verify P256C Sha512Sig key))⟩
 def P384_SHA256_FIXED : SigningAlgorithm :=
-  ⟨KeyPair.load P384C (fun signing => .Other (fun message =>
-      high.signature.Buffer.write 141#usize (fun output =>
-        high.ecdsa.SigningKey.sign P384C Sha256Sig signing message output)))
+  ⟨KeyPair.load P384C (fun signing => .Other (high.ecdsa.SigningKey.sign P384C Sha256Sig signing))
     (fun key => .Other (high.ecdsa.VerifyingKey.verify P384C Sha256Sig key))⟩
 def P384_SHA384_FIXED : SigningAlgorithm :=
   ⟨KeyPair.load P384C (fun signing => .P384Sha384Fixed signing)
     (fun key => .P384Sha384Fixed key)⟩
 def P384_SHA512_FIXED : SigningAlgorithm :=
-  ⟨KeyPair.load P384C (fun signing => .Other (fun message =>
-      high.signature.Buffer.write 141#usize (fun output =>
-        high.ecdsa.SigningKey.sign P384C Sha512Sig signing message output)))
+  ⟨KeyPair.load P384C (fun signing => .Other (high.ecdsa.SigningKey.sign P384C Sha512Sig signing))
     (fun key => .Other (high.ecdsa.VerifyingKey.verify P384C Sha512Sig key))⟩
 def P521_SHA256_FIXED : SigningAlgorithm :=
-  ⟨KeyPair.load P521C (fun signing => .Other (fun message =>
-      high.signature.Buffer.write 141#usize (fun output =>
-        high.ecdsa.SigningKey.sign P521C Sha256Sig signing message output)))
+  ⟨KeyPair.load P521C (fun signing => .Other (high.ecdsa.SigningKey.sign P521C Sha256Sig signing))
     (fun key => .Other (high.ecdsa.VerifyingKey.verify P521C Sha256Sig key))⟩
 def P521_SHA384_FIXED : SigningAlgorithm :=
-  ⟨KeyPair.load P521C (fun signing => .Other (fun message =>
-      high.signature.Buffer.write 141#usize (fun output =>
-        high.ecdsa.SigningKey.sign P521C Sha384Sig signing message output)))
+  ⟨KeyPair.load P521C (fun signing => .Other (high.ecdsa.SigningKey.sign P521C Sha384Sig signing))
     (fun key => .Other (high.ecdsa.VerifyingKey.verify P521C Sha384Sig key))⟩
 def P521_SHA512_FIXED : SigningAlgorithm :=
   ⟨KeyPair.load P521C (fun signing => .P521Sha512Fixed signing)
@@ -1495,18 +1311,19 @@ def high.signature.ecdsa.KeyPair.public_key (self : high.signature.ecdsa.KeyPair
 P-384 ops' `SigningKey::sign::<Sha384>`, and P-521 ops'
 `SigningKey::sign::<Sha512>`. -/
 def high.signature.ecdsa.KeyPair.sign (self : high.signature.ecdsa.KeyPair) (message : Slice Std.U8) :
-    Result (core.result.Result high.signature.ecdsa.Signature error.Error) :=
-  match self.key with
-  | .P256Sha256Fixed signing =>
-    high.signature.Buffer.write 141#usize fun output =>
-      high.ecdsa.SigningKey.sign P256C Sha256Sig signing message output
-  | .P384Sha384Fixed signing =>
-    high.signature.Buffer.write 141#usize fun output =>
-      high.ecdsa.SigningKey.sign P384C Sha384Sig signing message output
-  | .P521Sha512Fixed signing =>
-    high.signature.Buffer.write 141#usize fun output =>
-      high.ecdsa.SigningKey.sign P521C Sha512Sig signing message output
-  | .Other sign => sign message
+    Result (core.result.Result high.signature.ecdsa.Signature error.Error) := do
+  let sign : Slice Std.U8 → Slice Std.U8 →
+      Result (core.result.Result (Slice Std.U8) error.Error × Slice Std.U8) := match self.key with
+    | .P256Sha256Fixed signing => high.ecdsa.SigningKey.sign P256C Sha256Sig signing
+    | .P384Sha384Fixed signing => high.ecdsa.SigningKey.sign P384C Sha384Sig signing
+    | .P521Sha512Fixed signing => high.ecdsa.SigningKey.sign P521C Sha512Sig signing
+    | .Other sign => sign
+  let (r, _) ← sign message (Array.repeat 141#usize 0#u8).to_slice
+  match r with
+  | .Err e => ok (.Err e)
+  | .Ok signature =>
+    let buffer ← high.signature.Buffer.from_slice 141#usize signature
+    ok (.Ok buffer)
 
 end rind.x86_64
 

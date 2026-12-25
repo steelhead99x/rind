@@ -414,9 +414,6 @@ ENVIRONMENT = frozenset({
     "low.x86_64.sha512.path",
     "getrandom.fill",
     "getrandom.fillBorrowed",
-    "mid.p256.PrivateKey.draw",
-    "mid.p384.PrivateKey.draw",
-    "mid.p521.PrivateKey.draw",
 })
 
 # Predicates of rind's own that only restrict a theorem's inputs, by name past

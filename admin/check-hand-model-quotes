@@ -26,31 +26,7 @@ check_quote X86_64/Dispatch cat "$out/agreement.rs" "$out/zeroise.rs"
 check_quote X86_64/AesQuicDispatch cat "$out/quic-aes.rs"
 check_quote X86_64/CipherConstants cat "$out/cipher.rs"
 check_quote X86_64/QuicDispatch cat "$out/zeroise.rs" "$out/quic.rs"
-p256_items() {
-    items rind/src/mid/p256.rs '    pub(crate) fn new_random(' '    pub(crate) fn generate(rng: &mut dyn'
-    items rind/src/mid/rng.rs 'impl RandomSource for SystemRandom {'
-}
-check_quote X86_64/P256Dispatch p256_items
-p384_items() {
-    items rind/src/mid/p384.rs '    pub(crate) fn new_random(' '    fn generate(rng: &mut dyn'
-    items rind/src/mid/rng.rs 'impl RandomSource for SystemRandom {'
-}
-check_quote X86_64/P384Dispatch p384_items
-p521_items() {
-    items rind/src/mid/p521.rs '    pub(crate) fn new_random(' '    fn generate(rng: &mut dyn'
-    items rind/src/mid/rng.rs 'impl RandomSource for SystemRandom {'
-}
-check_quote X86_64/P521Dispatch p521_items
 ecdsa_items() {
-    items rind/src/high/curve.rs 'impl Curve for P256 {'
-    items rind/src/mid/p256.rs '    pub(crate) fn generate(rng: &mut dyn'
-    items <(sed -n '/^impl StaticPrivateKey {/,/^}/p' rind/src/mid/p256.rs) '    pub(crate) fn generate('
-    items rind/src/high/curve.rs 'impl Curve for P384 {'
-    items rind/src/mid/p384.rs '    fn generate(rng: &mut dyn'
-    items <(sed -n '/^impl StaticPrivateKey {/,/^}/p' rind/src/mid/p384.rs) '    pub(crate) fn generate('
-    items rind/src/high/curve.rs 'impl Curve for P521 {'
-    items rind/src/mid/p521.rs '    fn generate(rng: &mut dyn'
-    items <(sed -n '/^impl StaticPrivateKey {/,/^}/p' rind/src/mid/p521.rs) '    pub(crate) fn generate('
     items rind/src/high/signature.rs 'macro_rules! with_hash {' 'type Verify<K> =' 'type Sign<K> =' \
         'type Write<K> ='
     items rind/src/high/signature/ecdsa.rs 'struct Ecdsa {' 'macro_rules! with_ecdsa {' \
@@ -81,10 +57,9 @@ any_key_items() {
     items rind/src/high/rsa.rs 'macro_rules! key_algorithms {'
 }
 check_quote X86_64/AnyKey any_key_items
-check_quote X86_64/DigestAlgorithm items rind/src/high/digest.rs 'pub struct Algorithm ' 'impl Algorithm {' \
+check_quote X86_64/DigestAlgorithm items rind/src/high/digest.rs 'pub struct Algorithm ' \
     'pub static MD5:' 'pub static SHA1:' 'pub static SHA256:' 'pub static SHA384:' 'pub static SHA512:' \
-    'pub static SHA512_256:' 'pub static SHA3_256:' 'pub static SHA3_384:' 'pub static SHA3_512:' \
-    'pub struct Digest {' 'impl Digest {' 'impl AsRef<[u8]> for Digest {'
+    'pub static SHA512_256:' 'pub static SHA3_256:' 'pub static SHA3_384:' 'pub static SHA3_512:'
 vpaes_items() {
     local file=rind/src/low/x86_64/vpaes_x86_64.rs
     items "$file" '#[repr(C, align(16))]'
@@ -235,7 +210,11 @@ nist_funs_external_items() {
 check_quote X86_64/DerLink nist_funs_external_items
 check_quote Armv7/Rsa/FunsExternal items rind/src/low/arm/mont.rs 'unsafe fn mul_nohw(' 'unsafe fn mul_neon('
 check_quote X86_64/Rsa/FunsExternal items rind/src/low/x86_64/rsaz.rs 'fn storage_crosses_page('
-check_quote X86_64/Rsa/AssemblyExternal items rind/src/low/x86_64/mont.rs 'fn mul4x(' 'fn sqr8x(' 'fn nohw('
+rsa_assembly_external_items() {
+    items rind/src/low/x86_64/mont.rs 'fn mul4x(' 'fn sqr8x(' 'fn nohw('
+    items rind/src/low/posint.rs '    pub(crate) fn mod_inverse('
+}
+check_quote X86_64/Rsa/AssemblyExternal rsa_assembly_external_items
 check_quote X86_64/MlKem/AssemblyExternal items rind/src/low/mod.rs \
     'pub(crate) fn mlkem_keygen_interleaves(' 'pub(crate) fn mlkem_sample_8x_keccak('
 check_quote X86_64/MlKemRoutines items rind/src/low/x86_64/mlkem_compress.rs \
@@ -302,7 +281,6 @@ barrier_items() {
 }
 check_quote Portable/FunsExternal barrier_items
 check_quote Mcu/FunsExternal barrier_items
-check_quote X86_64/SignatureBuffer items rind/src/high/signature.rs 'impl<const N: usize> Buffer<N> {'
 rsa_items() {
     items rind/src/high/signature.rs 'enum HashId {' 'impl HashId {'
     items rind/src/mid/rsa_pub.rs 'const MAX_PUBLIC_MODULUS_BITS:' 'pub(crate) const MAX_PUBLIC_MODULUS_BYTES:'
@@ -353,14 +331,6 @@ oaep_load_items() {
     items rind/src/high/oaep.rs '    pub fn from_spki(' '    pub fn from_components(' '    fn checked('
 }
 check_quote X86_64/RsaOaepLoad oaep_load_items
-rsa_generate_items() {
-    items rind/src/high/rsa.rs '    pub(crate) fn generate(size: RsaKeySize)'
-    items rind/src/mid/rsa_priv.rs '    pub(crate) fn generate('
-    items rind/src/mid/rsa_key_size.rs 'pub enum RsaKeySize {' '    pub(crate) fn prime_bits('
-    items rind/src/mid/rsa_priv/generate.rs 'pub(super) fn generate_key(' 'fn random_prime(' 'fn random_prime_one('
-    items rind/src/low/posint.rs '    pub(crate) fn mod_inverse('
-}
-check_quote X86_64/RsaGenerate rsa_generate_items
 
 
 # The models' `Ops` hold nothing, since the quoted constructor builds the only

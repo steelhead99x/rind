@@ -1,233 +1,269 @@
 module
 public import Rind.X86_64.RsaPipeline
 public import Rind.X86_64.RsaOaepLoad
+public import Rind.Yields
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!
 # What RSA key generation returns
 
-The two dynamic random sources and the unbounded primality and distance
-filters leave us two arbitrary draws of the requested width. Project onto
-the last iteration, collapsing retries into an error because only a returned
-key is observable here. The translated helpers set bits, order the candidates,
-derive all three exponents and call the constructor. The coefficient words
-from `mod_inverse` are arbitrary. Its quoted wrapper sets the width and
-leaves the high words zero, as modelled in `Rsa/AssemblyExternal`.
+The translated search draws candidates, tests them, and retries until two
+primes are far enough apart and give a private exponent. Nothing bounds its
+retries, so each theorem is about a key it returns: `Yields` allows it to
+diverge. The primality test is opaque, and no theorem assumes anything of it:
+a returned key passes the checks whichever candidates it accepts. The
+coefficient words from `mod_inverse` are arbitrary too, as
+`Rsa/AssemblyExternal` models.
 
 The API wrappers are quoted in `RsaDispatch` and `RsaOaepLoad`.
-`admin/prove` checks the search and inverse wrapper against this quote.
-
-```rust
-    pub(crate) fn generate(size: RsaKeySize) -> Result<Self, Error> {
-        let _entry = Entry::new_secret();
-        rsa_priv::RsaPrivateKey::generate(size, &mut SystemRandom, &mut SystemRandom)
-            .map(SigningKey)
-    }
-
-    pub(crate) fn generate(
-        size: RsaKeySize,
-        candidate_source: &mut dyn RandomSource,
-        witness_source: &mut dyn RandomSource,
-    ) -> Result<Self, Error> {
-        generate::generate_key(size, candidate_source, witness_source)
-    }
-
-pub enum RsaKeySize {
-    /// A 2048-bit modulus.
-    Rsa2048,
-    /// A 3072-bit modulus.
-    Rsa3072,
-    /// A 4096-bit modulus.
-    Rsa4096,
-    /// A 6144-bit modulus.
-    Rsa6144,
-    /// An 8192-bit modulus.
-    Rsa8192,
-}
-
-    pub(crate) fn prime_bits(self) -> usize {
-        match self {
-            Self::Rsa2048 => 1024,
-            Self::Rsa3072 => 1536,
-            Self::Rsa4096 => 2048,
-            Self::Rsa6144 => 3072,
-            Self::Rsa8192 => 4096,
-        }
-    }
-
-pub(super) fn generate_key(
-    size: RsaKeySize,
-    candidate_random: &mut dyn RandomSource,
-    checks_random: &mut dyn RandomSource,
-) -> Result<super::RsaPrivateKey, Error> {
-    let len = size.prime_bits() / 64;
-
-    // 2 ^ (nlen / 2 - 100), the closest p and q may be.
-    let mut min_distance = [0u64; MAX_PRIVATE_MODULUS_WORDS];
-    let bit = size.prime_bits() - 100;
-    min_distance[bit / 64] = 1 << (bit % 64);
-    let min_distance: super::RsaPosIntModP = PosInt::from_words(&min_distance[..len])?;
-
-    loop {
-        let p = random_prime(size, candidate_random, checks_random)?;
-        let (p, q) = loop {
-            let q = random_prime(size, candidate_random, checks_random)?;
-
-            if public(p.equals(&q)) == 1 {
-                // for the set of `RsaSizes` supported here, choosing p == q
-                // means `random` is hosed.
-                return Err(Error::RngFailed);
-            }
-
-            let (hi, lo) = ordered(&p, &q, len)?;
-
-            // A.1.3 step 5.4: draw q again if |p - q| <= 2 ^ (nlen / 2 - 100).
-            if public(min_distance.less_than(&hi.sub(&lo))) == 1 {
-                break (hi, lo);
-            }
-        };
-
-        if let Some(key) = finish(p, q, len)? {
-            return Ok(key);
-        }
-        // e divides p - 1 or q - 1, or d is too small. Discard both.
-    }
-}
-
-fn random_prime(
-    size: RsaKeySize,
-    candidate_random: &mut dyn RandomSource,
-    checks_random: &mut dyn RandomSource,
-) -> Result<super::RsaPosIntModP, Error> {
-    loop {
-        match random_prime_one(size, candidate_random, checks_random) {
-            Ok(Some(candidate)) => return Ok(candidate),
-            Ok(None) => continue,
-            Err(err) => return Err(err),
-        }
-    }
-}
-
-fn random_prime_one(
-    size: RsaKeySize,
-    candidate_random: &mut dyn RandomSource,
-    checks_random: &mut dyn RandomSource,
-) -> Result<Option<super::RsaPosIntModP>, Error> {
-    let bytes = size.prime_bits() / 8;
-    let mut buffer = [0u8; MAX_PRIVATE_MODULUS_BYTES];
-    candidate_random.fill(&mut buffer[..bytes])?;
-
-    let mut candidate = candidate(&mut buffer[..bytes])?;
-    ct::secret_slice(candidate.as_mut_words());
-
-    if is_prime(&candidate, size, checks_random)? {
-        Ok(Some(candidate))
-    } else {
-        Ok(None)
-    }
-}
-
-    pub(crate) fn mod_inverse(&self, n: &Self) -> Self {
-        let mut r = Self::zero();
-        r.used = n.used;
-        const { assert!(N <= MAX_SCRATCH_WORDS) };
-        // On the stack, as `is_coprime`'s.
-        let mut temp = [0u64; 3 * MAX_SCRATCH_WORDS];
-        low::bignum_modinv(
-            r.as_mut_words(),
-            self.as_words_with_len_of(n),
-            n.as_words(),
-            &mut temp[..N * 3],
-        );
-        r
-    }
-
-```
 -/
 
 namespace rind.x86_64
 open rind.x86_64.rsa rsaGen
 
-/-- The last search iteration. Earlier retries contribute no key. -/
-def high.rsa.SigningKey.generate (s : Size) (t : Trial s) :
-    Result (core.result.Result high.rsa.SigningKey error.Error) := do
-  let _ ← low.entry.Entry.new_secret
-  let (a, _) ← mid.rsa_priv.generate.candidate t.first.to_slice
-  let (b, _) ← mid.rsa_priv.generate.candidate t.second.to_slice
-  match a, b with
-  | .Ok p, .Ok q =>
-    let pair ← mid.rsa_priv.generate.ordered p q s.words
-    match pair with
-    | .Ok (hi, lo) =>
-      let r ← mid.rsa_priv.generate.finish hi lo s.words
-      match r with
-      | .Ok (some key) => ok (.Ok key)
-      | .Ok none => ok (.Err .RngFailed)
-      | .Err e => ok (.Err e)
-    | .Err e => ok (.Err e)
-  | _, _ => ok (.Err .RngFailed)
+namespace rsaGen
 
-def high.signature.rsa.KeyPair.generate (s : Size) (t : Trial s) :
+private theorem prime_bits_spec (s : Size) : s.prime_bits ⦃ b => b.val = 64 * s.words.val ⦄ := by
+  cases s <;> simp [mid.rsa_key_size.RsaKeySize.prime_bits, Size.words]
+
+/-- Runs `?` on a known `Result`. -/
+local macro "tries" : tactic => `(tactic| simp only [uncurry_apply_pair,
+  core.result.Result.Insts.CoreOpsTry.branch, bind_ok, bind_tc_ok, core.convert.FromSame.from,
+  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual])
+
+/-- Marking the candidate's words secret leaves the candidate. -/
+private theorem as_mut_words_spec (p : PrimeInt) (hp : p.used.val ≤ 64) :
+    low.posint.PosInt.as_mut_words p ⦃ s back => back s = p ⦄ := by
+  unfold low.posint.PosInt.as_mut_words
+  step with Array.index_mut_SliceIndexRangeToUsizeSlice p.words { «end» := p.used } hp as ⟨s, back, hs, hl, hback⟩
+  have h : back s = p.words := by
+    apply Std.Array.ext
+    have hw : p.words.val.length = 64 := p.words.property
+    rw [hback, hs]
+    simp [List.setSlice!, List.slice, hw, Nat.min_eq_left hp]
+    rw [List.take_take, Nat.min_self, List.take_append_drop]
+  rw [h]
+
+private theorem random_prime_one_yields {T U : Type} (c : mid.rng.RandomSource T) (k : mid.rng.RandomSource U)
+    (s : Size) (rc : T) (rk : U) :
+    Yields (mid.rsa_priv.generate.random_prime_one c k s rc rk) fun r => ∀ p, r.1 = .Ok (some p) → Candidate s p := by
+  have hs := s.bounds.2
+  unfold mid.rsa_priv.generate.random_prime_one
+  refine .bind (.of_spec (prime_bits_spec s)) fun bits hbits => ?_
+  refine .bind (.of_spec (Usize.div_spec bits (y := 8#usize) (by decide))) fun bytes hbytes => ?_
+  have hb : bytes.val = 8 * s.words.val := by simp at hbytes; omega
+  refine .bind (.any _) fun ⟨_, back⟩ _ => ?_
+  refine .bind (.any _) fun ⟨r, rc, s1⟩ _ => ?_
+  rcases r with _ | e
+  swap
+  · tries
+    exact .ok (by simp)
+  tries
+  refine .bind (.of_spec (Array.index_mut_SliceIndexRangeToUsizeSlice (back s1) { «end» := bytes }
+    (by scalar_tac))) fun ⟨b, _⟩ ⟨_, hl, _⟩ => ?_
+  refine .bind (.of_spec (candidate_spec s b (hl.trans hb))) fun ⟨r, _⟩ ⟨p, hr, hp⟩ => ?_
+  subst hr
+  tries
+  refine .bind (.of_spec (as_mut_words_spec p (by rw [hp.1]; exact hs))) fun ⟨w, back'⟩ hw => ?_
+  simp only [uncurry_apply_pair, WP.uncurry'_pair, low.ct.secret_slice, bind_ok] at hw ⊢
+  rw [hw]
+  refine .bind (.any _) fun ⟨r, rk⟩ _ => ?_
+  rcases r with t | e
+  · tries
+    cases t
+    · exact .ok (by simp)
+    · exact .ok (by simpa using hp)
+  · tries
+    exact .ok (by simp)
+
+/-- An accepted candidate is full-width and odd. -/
+private theorem random_prime_yields {T U : Type} (c : mid.rng.RandomSource T) (k : mid.rng.RandomSource U)
+    (s : Size) (rc : T) (rk : U) :
+    Yields (mid.rsa_priv.generate.random_prime c k s rc rk) fun r => ∀ p, r.1 = .Ok p → Candidate s p := by
+  unfold mid.rsa_priv.generate.random_prime mid.rsa_priv.generate.random_prime_loop
+  apply yields_loop
+  rintro ⟨rk, rc⟩
+  simp only [mid.rsa_priv.generate.random_prime_loop.body]
+  refine .bind (random_prime_one_yields c k s rc rk) fun ⟨r, rc, rk⟩ hr => ?_
+  rcases r with (_ | p) | e
+  · exact .ok (by simp)
+  · refine .ok ?_
+    rintro y hy
+    cases hy
+    exact fun q hq => hr q (by cases hq; rfl)
+  · refine .ok ?_
+    rintro y hy
+    cases hy
+    simp
+
+/-- Both primes of an accepted pair are. -/
+private theorem pair_yields {T U : Type} (c : mid.rng.RandomSource T) (k : mid.rng.RandomSource U)
+    (s : Size) (p d : PrimeInt) (hp : Candidate s p) (rc : T) (rk : U) :
+    Yields (mid.rsa_priv.generate.pair c k p s d rc rk) fun r =>
+      ∀ a b, r.1 = .Ok (a, b) → Candidate s a ∧ Candidate s b := by
+  unfold mid.rsa_priv.generate.pair mid.rsa_priv.generate.pair_loop
+  apply yields_loop
+  rintro ⟨rc, rk⟩
+  simp only [mid.rsa_priv.generate.pair_loop.body]
+  refine .bind (random_prime_yields c k s rc rk) fun ⟨r, rc, rk⟩ hr => ?_
+  rcases r with q | e
+  swap
+  · tries
+    refine .ok ?_
+    rintro y hy
+    cases hy
+    simp
+  have hq := hr q rfl
+  tries
+  refine .bind (.any _) fun _ _ => .bind (.any _) fun _ _ => ?_
+  split
+  · refine .ok ?_
+    rintro y hy
+    cases hy
+    simp
+  refine .bind (.of_spec (prime_bits_spec s)) fun bits hbits => ?_
+  refine .bind (.of_spec (Usize.div_spec bits (y := 64#usize) (by decide))) fun words hwords => ?_
+  have hw : words = s.words := UScalar.eq_of_val_eq (by simp at hwords; omega)
+  subst hw
+  refine .bind (.of_spec (ordered_spec s p q hp hq)) fun r ⟨hi, lo, hr, ha, hb⟩ => ?_
+  subst hr
+  tries
+  refine .bind (.any _) fun _ _ => .bind (.any _) fun _ _ => .bind (.any _) fun _ _ => ?_
+  split
+  · refine .ok ?_
+    rintro y hy
+    cases hy
+    rintro a b h
+    cases h
+    exact ⟨ha, hb⟩
+  · exact .ok (by simp)
+
+/-- The search returns only checked keys. -/
+private theorem generate_key_yields {T U : Type} (c : mid.rng.RandomSource T) (k : mid.rng.RandomSource U)
+    (h : Runs) (held : low.entry.Entry.assert_held = ok ()) (hi : IfmaCheckReturns)
+    (hl : ∀ o, low.x86_64.cpu.HaveBmi2Adx.check = ok o → o.isSome → LinuxBuild) (s : Size) (rc : T) (rk : U) :
+    Yields (mid.rsa_priv.generate.generate_key c k s rc rk) fun r => ∀ key, r.1 = .Ok key → Returned s key := by
+  unfold mid.rsa_priv.generate.generate_key
+  refine .bind (.of_spec (prime_bits_spec s)) fun bits hbits => ?_
+  refine .bind (.of_spec (Usize.div_spec bits (y := 64#usize) (by decide))) fun words hwords => ?_
+  have hw : words = s.words := UScalar.eq_of_val_eq (by simp at hwords; omega)
+  subst hw
+  refine .bind (.any _) fun _ _ => .bind (.any _) fun _ _ => .bind (.any _) fun _ _ => .bind (.any _) fun _ _ =>
+    .bind (.any _) fun _ _ => .bind (.any _) fun _ _ => .bind (.any _) fun r _ => ?_
+  rcases r with d | e
+  swap
+  · tries
+    exact .ok (by simp)
+  tries
+  unfold mid.rsa_priv.generate.generate_key_loop
+  apply yields_loop
+  rintro ⟨rc, rk⟩
+  simp only [mid.rsa_priv.generate.generate_key_loop.body]
+  refine .bind (random_prime_yields _ _ s rc rk) fun ⟨r, rc, rk⟩ hr => ?_
+  rcases r with p | e
+  swap
+  · tries
+    refine .ok ?_
+    rintro y hy
+    cases hy
+    simp
+  tries
+  refine .bind (pair_yields _ _ s p d (hr p rfl) rc rk) fun ⟨r, rc, rk⟩ hr => ?_
+  rcases r with ⟨p, q⟩ | e
+  swap
+  · tries
+    refine .ok ?_
+    rintro y hy
+    cases hy
+    simp
+  obtain ⟨hp, hq⟩ := hr p q rfl
+  tries
+  refine .bind (.of_spec (finish_spec h held hi hl s p q hp hq)) fun r hr => ?_
+  rcases r with (_ | key) | e
+  · tries
+    exact .ok (by simp)
+  · tries
+    refine .ok ?_
+    rintro y hy
+    cases hy
+    rintro key h
+    cases h
+    exact hr
+  · tries
+    refine .ok ?_
+    rintro y hy
+    cases hy
+    simp
+
+end rsaGen
+
+/-- Every key `SigningKey::generate` returns is a checked one of the requested width. -/
+theorem rsa_generate_spec (h : Runs) (held : low.entry.Entry.assert_held = ok ()) (hi : IfmaCheckReturns)
+    (hl : ∀ o, low.x86_64.cpu.HaveBmi2Adx.check = ok o → o.isSome → LinuxBuild) (s : Size) :
+    Yields (high.rsa.SigningKey.generate s) fun r => ∀ key, r = .Ok key → Returned s key := by
+  unfold high.rsa.SigningKey.generate mid.rsa_priv.RsaPrivateKey.generate
+  refine .bind (.any _) fun _ _ => ?_
+  refine .bind (generate_key_yields _ _ h held hi hl s () ()) fun ⟨r, _, _⟩ hr => ?_
+  rcases r with key | e
+  · simp only [core.result.Result.map, uncurry_apply_pair, bind_ok, high.rsa.SigningKey.constructor,
+      P.Insts.CoreOpsFunctionFnOnceTupleRsaPrivateKeySigningKey.call_once]
+    refine .ok ?_
+    rintro key h
+    cases h
+    exact hr key rfl
+  · simp only [core.result.Result.map, uncurry_apply_pair]
+    exact .ok (by simp)
+
+/-- `KeyPair::generate`. -/
+def high.signature.rsa.KeyPair.generate (s : mid.rsa_key_size.RsaKeySize) :
     Result (core.result.Result high.signature.rsa.KeyPair error.Error) := do
-  let r ← high.rsa.SigningKey.generate s t
+  let r ← high.rsa.SigningKey.generate s
   match r with
   | .Ok key => high.signature.rsa.KeyPair.new key
   | .Err e => ok (.Err e)
 
-def high.oaep.DecryptingKey.generate (a : high.oaep.OaepAlgorithm) (s : Size) (t : Trial s) :=
-  high.oaep.DecryptingKey.load a (high.signature.rsa.KeyPair.generate s t)
+/-- `DecryptingKey::generate`. -/
+def high.oaep.DecryptingKey.generate (a : high.oaep.OaepAlgorithm) (s : mid.rsa_key_size.RsaKeySize) :=
+  high.oaep.DecryptingKey.load a (high.signature.rsa.KeyPair.generate s)
 
-/-- Any successful final iteration returns a checked key of the requested width. -/
-theorem rsa_generate_spec (h : Runs) (held : low.entry.Entry.assert_held = ok ()) (hi : IfmaCheckReturns)
-    (hl : ∀ o, low.x86_64.cpu.HaveBmi2Adx.check = ok o → o.isSome → LinuxBuild)
-    (s : Size) (t : Trial s) :
-    high.rsa.SigningKey.generate s t ⦃ r => match r with
-      | .Ok key => Returned s key
-      | .Err _ => True ⦄ := by
-  unfold high.rsa.SigningKey.generate
-  step with new_secret_spec h
-  step with candidate_spec s t.first as ⟨a,_,p,ha,hp⟩
-  step with candidate_spec s t.second as ⟨b,_,q,hb,hq⟩
-  simp only [ha,hb]
-  step with ordered_spec s p q hp hq as ⟨r,u,v,hr,hu,hv⟩
-  simp only [hr]
-  step with finish_spec h held hi hl s u v hu hv as ⟨res,hres⟩
-  rcases res with (_ | key) | err <;> simp_all only [WP.spec_ok]
-
+/-- Every key pair `KeyPair::generate` returns is of a checked key. -/
 theorem rsa_key_pair_generate_spec (h : Runs) (held : low.entry.Entry.assert_held = ok ()) (hi : IfmaCheckReturns)
-    (hl : ∀ o, low.x86_64.cpu.HaveBmi2Adx.check = ok o → o.isSome → LinuxBuild)
-    (s : Size) (t : Trial s) :
-    high.signature.rsa.KeyPair.generate s t ⦃ r => match r with
-      | .Ok kp => GeneratedPair s kp
-      | .Err _ => True ⦄ := by
+    (hl : ∀ o, low.x86_64.cpu.HaveBmi2Adx.check = ok o → o.isSome → LinuxBuild) (s : Size) :
+    Yields (high.signature.rsa.KeyPair.generate s) fun r => ∀ kp, r = .Ok kp → GeneratedPair s kp := by
   unfold high.signature.rsa.KeyPair.generate
-  step with rsa_generate_spec h held hi hl s t as ⟨r, hr⟩
+  refine .bind (rsa_generate_spec h held hi hl s) fun r hr => ?_
   rcases r with key | err
-  · unfold high.signature.rsa.KeyPair.new high.rsa.SigningKey.public_key mid.rsa_priv.RsaPrivateKey.public_key
+  · refine .of_spec ?_
+    unfold high.signature.rsa.KeyPair.new high.rsa.SigningKey.public_key mid.rsa_priv.RsaPrivateKey.public_key
     step with new_public_spec h
     step with rsa_public_key_clone_spec key.public as ⟨pk, hpk⟩
     subst pk
     simp only [high.signature.rsa.PublicKey.from_key, bind_ok, WP.spec_ok]
-    exact hr
-  · simp [WP.spec_ok]
+    rintro kp h
+    cases h
+    exact hr key rfl
+  · exact .ok (by simp)
 
+/-- Every key `DecryptingKey::generate` returns is a checked one bound to its algorithm. -/
 theorem rsa_oaep_generate_spec (h : Runs) (held : low.entry.Entry.assert_held = ok ()) (hi : IfmaCheckReturns)
     (hl : ∀ o, low.x86_64.cpu.HaveBmi2Adx.check = ok o → o.isSome → LinuxBuild)
-    (a : high.oaep.OaepAlgorithm) (s : Size) (t : Trial s) :
-    high.oaep.DecryptingKey.generate a s t ⦃ r => match r with
-      | .Ok k => GeneratedPair s ⟨k.key, ⟨k.public.key⟩⟩ ∧
-          ∃ n, n.size = 2 * s.bits ∧ OaepPublic a n 65537 k.public
-      | .Err _ => True ⦄ := by
+    (a : high.oaep.OaepAlgorithm) (s : Size) :
+    Yields (high.oaep.DecryptingKey.generate a s) fun r => ∀ k, r = .Ok k →
+      GeneratedPair s ⟨k.key, ⟨k.public.key⟩⟩ ∧ ∃ n, n.size = 2 * s.bits ∧ OaepPublic a n 65537 k.public := by
   unfold high.oaep.DecryptingKey.generate high.oaep.DecryptingKey.load
-  step with rsa_key_pair_generate_spec h held hi hl s t as ⟨r, hr⟩
+  refine .bind (rsa_key_pair_generate_spec h held hi hl s) fun r hr => ?_
   rcases r with kp | err
-  · obtain ⟨n, d, p, q, dp, dq, iq, hk, hn, hbounds⟩ := hr
+  · obtain ⟨n, d, p, q, dp, dq, iq, hk, hn, hbounds⟩ := hr kp rfl
+    refine .of_spec ?_
     step with oaep_checked_spec h a kp.public.key hk.2.2.1 (by decide) as ⟨r, hp⟩
     rw [ite_eq_left (show 2048 ≤ n.size by have := s.bounds.1; omega)] at hp
     obtain ⟨k, rfl, he, ho⟩ := hp
-    simp only [WP.spec_ok, he]
+    simp only [WP.spec_ok]
+    rintro _ h
+    cases h
+    simp only [he]
     exact ⟨⟨n, d, p, q, dp, dq, iq, hk, hn, hbounds⟩, n, hn, ho⟩
-  · simp [WP.spec_ok]
+  · exact .ok (by simp)
 
 end rind.x86_64

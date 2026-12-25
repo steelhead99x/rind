@@ -3,7 +3,7 @@
 
 use core::ops::{Deref, DerefMut};
 
-use super::digest::{Algorithm, Digest, SHA1, SHA256, SHA384, SHA512};
+use super::digest::{Digest, Id};
 use crate::low::UpdateBlocks;
 use crate::mid::{sha1, sha2};
 
@@ -56,8 +56,8 @@ pub(crate) trait Hash {
     /// The associated chaining value type.
     type State: HashState<Context = Self::Context>;
 
-    /// This hash function's [`crate::digest`] constant.
-    const ALGORITHM: &'static Algorithm;
+    /// Which hash function this is.
+    const ID: Id;
 
     /// The chaining value before any input.
     fn initial() -> Self::State;
@@ -80,7 +80,7 @@ pub(crate) trait Hash {
 
     /// Return a zeroed [`Digest`] of the correct size.
     fn zeroed_output() -> Digest {
-        Digest::zeroed(Self::ALGORITHM)
+        Digest::zeroed(Self::ID)
     }
 }
 
@@ -142,7 +142,7 @@ pub(crate) struct LegacySha1;
 impl Hash for LegacySha1 {
     type Context = Sha1Context;
     type State = Sha1State;
-    const ALGORITHM: &'static Algorithm = &SHA1;
+    const ID: Id = Id::Sha1;
 
     fn new() -> Self::Context {
         Sha1Context(sha1::Sha1Context::new())
@@ -167,7 +167,7 @@ impl HashContext for Sha1Context {
     }
 
     fn finish(&self) -> Digest {
-        Digest::new(LegacySha1::ALGORITHM, &self.0.finish())
+        Digest::new(LegacySha1::ID, &self.0.finish())
     }
 }
 
@@ -182,7 +182,7 @@ impl HashState for Sha1State {
     }
 
     fn finish_with(&self, message: &[u8]) -> Digest {
-        Digest::new(LegacySha1::ALGORITHM, &self.0.finish_with(message))
+        Digest::new(LegacySha1::ID, &self.0.finish_with(message))
     }
 
     fn resume(&self) -> Self::Context {
@@ -199,7 +199,7 @@ pub(crate) struct Sha256;
 impl Hash for Sha256 {
     type Context = Sha256Context;
     type State = Sha256State;
-    const ALGORITHM: &'static Algorithm = &SHA256;
+    const ID: Id = Id::Sha256;
 
     fn new() -> Self::Context {
         Sha256Context(sha2::Sha256Context::new())
@@ -226,7 +226,7 @@ impl HashContext for Sha256Context {
     }
 
     fn finish(&self) -> Digest {
-        Digest::new(Sha256::ALGORITHM, &self.0.finish())
+        Digest::new(Sha256::ID, &self.0.finish())
     }
 }
 
@@ -241,7 +241,7 @@ impl HashState for Sha256State {
     }
 
     fn finish_with(&self, message: &[u8]) -> Digest {
-        Digest::new(Sha256::ALGORITHM, &self.0.finish_with(message))
+        Digest::new(Sha256::ID, &self.0.finish_with(message))
     }
 
     fn resume(&self) -> Self::Context {
@@ -258,7 +258,7 @@ pub(crate) struct Sha384;
 impl Hash for Sha384 {
     type Context = Sha384Context;
     type State = Sha384State;
-    const ALGORITHM: &'static Algorithm = &SHA384;
+    const ID: Id = Id::Sha384;
 
     fn new() -> Self::Context {
         Sha384Context(sha2::Sha384Context::new())
@@ -290,7 +290,7 @@ impl HashContext for Sha384Context {
     }
 
     fn finish(&self) -> Digest {
-        Digest::new(Sha384::ALGORITHM, &self.0.finish())
+        Digest::new(Sha384::ID, &self.0.finish())
     }
 }
 
@@ -306,7 +306,7 @@ impl HashState for Sha384State {
 
     fn finish_with(&self, message: &[u8]) -> Digest {
         Digest::new(
-            Sha384::ALGORITHM,
+            Sha384::ID,
             &sha2::Sha384Context::truncate(&self.0.finish_with(message)),
         )
     }
@@ -325,7 +325,7 @@ pub(crate) struct Sha512;
 impl Hash for Sha512 {
     type Context = Sha512Context;
     type State = Sha512State;
-    const ALGORITHM: &'static Algorithm = &SHA512;
+    const ID: Id = Id::Sha512;
 
     fn new() -> Self::Context {
         Sha512Context(sha2::Sha512Context::new())
@@ -357,7 +357,7 @@ impl HashContext for Sha512Context {
     }
 
     fn finish(&self) -> Digest {
-        Digest::new(Sha512::ALGORITHM, &self.0.finish())
+        Digest::new(Sha512::ID, &self.0.finish())
     }
 }
 
@@ -372,7 +372,7 @@ impl HashState for Sha512State {
     }
 
     fn finish_with(&self, message: &[u8]) -> Digest {
-        Digest::new(Sha512::ALGORITHM, &self.0.finish_with(message))
+        Digest::new(Sha512::ID, &self.0.finish_with(message))
     }
 
     fn resume(&self) -> Self::Context {

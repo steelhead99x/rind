@@ -664,19 +664,7 @@ def Encodes (p : List U8 → Prop) (b : high.hpke.PrivateKeyBytes) : Prop :=
 
 theorem private_bytes (b : Slice U8) (hb : b.length ≤ 66) :
     high.signature.Buffer.from_slice 66#usize b ⦃ out => Encodes (· = b.val) out ⦄ := by
-  unfold high.signature.Buffer.from_slice high.signature.Buffer.new
-  simp only [bind_ok]
-  apply WP.spec_bind (Array.index_mut_SliceIndexRangeToUsizeSlice (Array.repeat 66#usize 0#u8)
-    { «end» := b.len } (by scalar_tac))
-  rintro ⟨s, back⟩ ⟨_, hs, hback⟩
-  apply WP.spec_bind (core.slice.Slice.copy_from_slice.step_spec core.marker.CopyU8 s b
-    (by simp [Slice.length] at hs ⊢; omega))
-  rintro _ rfl
-  simp only [WP.spec_ok, Encodes, high.hpke.PrivateKeyBytes.Insts.CoreConvertAsRefSliceU8.as_ref]
-  apply WP.spec_mono (buffer_as_ref_spec _ (by simpa using hb))
-  intro out hout
-  rw [hout, hback, setSlice!_eq _ _ _ (by simpa [Slice.length] using hb)]
-  simp
+  exact buffer_from_slice_spec b hb
 
 theorem pq_seed (he : ∃ e, low.entry.Entry.new_secret = ok e) (h : PrivateHandle A dk recipient)
     (pub : high.hpke.PublicKey) (b : Slice U8) (hb : b.length ≤ 66)
@@ -785,8 +773,7 @@ theorem scalar_bytes (he : ∃ e, low.entry.Entry.new_secret = ok e)
       high.agreement.Scalar.Insts.CoreConvertAsRefSliceU8.as_ref s ⦃ b =>
         b.length ≤ 66 ∧ ScalarOf k.private b.val ⦄ ⦄ := by
   obtain ⟨_, he⟩ := he
-  simp only [high.agreement.PrivateKey.to_scalar, he, held, bind_ok, high.signature.Buffer.write,
-    high.signature.Buffer.new, lift, Array.to_slice_mut]
+  simp only [high.agreement.PrivateKey.to_scalar, he, held, bind_ok]
   have hw : (match k.private with
     | .X25519 x => high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey.encode_scalar x.key
     | .P256 x => high.curve.P256.Insts.RindHighAgreementAgreePrivateKey.encode_scalar x.key
@@ -810,19 +797,11 @@ theorem scalar_bytes (he : ∃ e, low.entry.Entry.new_secret = ok e)
       simp only [high.curve.P521.Insts.RindHighAgreementAgreePrivateKey.encode_scalar, mid.p521.Scalar.BYTES]
       exact copy_scalar (n := 66#usize) (by decide) _ (ScalarOf (.P521 x)) (WP.spec_mono (P521.scalar_as_bytes_spec x.key.scalar hk)
         fun a ha => ⟨a.property, ha⟩)
-  apply WP.spec_bind (Pₘ := fun r : core.result.Result (high.signature.Buffer 66#usize) error.Error =>
-    ∃ buf, r = .Ok buf ∧ buf.len.val ≤ 66 ∧ ScalarOf k.private (buf.bytes.val.take buf.len.val))
-  · cases hkey : k.private <;> rw [hkey] at hw <;>
-      apply WP.spec_bind hw <;> rintro ⟨r, out⟩ ⟨b, hb, hlen, hout, hval, hp⟩ <;>
-      simp only at hb hout hval <;> subst r <;>
-      refine (WP.spec_ok _).mpr ⟨_, rfl, hlen, ?_⟩ <;>
-      simpa only [Array.from_slice, hout, show (66#usize).val = 66 by rfl, ↓reduceDIte, Array.from_val, Slice.len_val, hval] using hp
-  rintro _ ⟨buf, rfl, hlen, hp⟩
-  apply (WP.spec_ok _).mpr
-  apply WP.spec_mono (buffer_as_ref_spec buf hlen)
-  intro b hb
-  rw [hb]
-  exact ⟨by simp [Slice.length, hb], hp⟩
+  cases hkey : k.private <;> rw [hkey] at hw <;>
+    apply WP.spec_bind hw <;> rintro ⟨r, out⟩ ⟨b, hb, hlen, -, -, hp⟩ <;>
+    simp only at hb <;> subst r <;>
+    refine WP.spec_mono (buffer_from_slice_spec b hlen) fun _ hs => WP.spec_mono hs fun s hs => ?_ <;>
+    exact ⟨by simpa [Slice.length, hs] using hlen, hs ▸ hp⟩
 
 theorem dh_private (he : ∃ e, low.entry.Entry.new_secret = ok e)
     (held : low.entry.Entry.assert_secret_held = ok ()) (k : high.agreement.PrivateKey)

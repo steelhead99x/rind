@@ -145,12 +145,14 @@ class Agreement(unittest.TestCase):
                          "compare a new push filter with quest.toml here")
 
     def test_site(self):
-        # Only the CI shell inputs and the deploy workflow differ between the two filters.
+        # The deploy's push filter names only the prose the site quotes, and its schedule picks up the other inputs.
         lines = Path("site/inputs.txt").read_text(encoding="utf-8").splitlines()
         listed = {line for line in lines if line and not line.startswith("#")}
         self.assertEqual(set(TASKS["site"]["paths"]), listed | {
             "site/", "sh/site.sh", "flake.nix", "flake.lock", ".github/actions/nix/"})
-        self.assertEqual(set(workflow_paths("site-deploy")), listed | {
+        prose = {"README.md", "docs/migrating/guide.md"}
+        self.assertLessEqual(prose, listed)
+        self.assertEqual(set(workflow_paths("site-deploy")), prose | {
             "site/**", ".github/workflows/site-deploy.yml"})
 
     def test_nix_cache(self):

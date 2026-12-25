@@ -119,7 +119,7 @@ theorem load_sec1_spec (h : Runs) (hvg : RunsP256) (algorithm : high.agreement.A
 /-- A key `Keyed::private_key` keeps, from what `load` returned for `d`. -/
 theorem keyed_private_key_spec (k : mid.p256.PrivateKey) (pk : high.agreement.PublicKey) (d : Nat)
     (hk : AgreeLoaded (k, pk) d) :
-    high.agreement.Keyed.private_key high.agreement.p256Agree k pk ⦃ key => p256Key d key ⦄ := by
+    high.agreement.Keyed.private_key high.curve.P256.Insts.RindHighAgreementAgreePrivateKey k pk ⦃ key => p256Key d key ⦄ := by
   obtain ⟨hk, hpk⟩ := hk
   subst hk
   exact private_key_spec k pk hpk
@@ -136,7 +136,6 @@ theorem p256_from_pkcs8 (h : Runs) (hvg : RunsP256) (der : Slice U8) :
         (rind.der.decodeSec1Pkcs8 rind.der.prime256v1Oid) der.val key ⦄ := by
   unfold high.agreement.PrivateKey.from_pkcs8 high.agreement.ECDH_P256 high.agreement.Algorithm.load
     high.agreement.Keyed.load
-  simp only [P256.p256Agree_load]
   step with P256.load_pkcs8_spec h hvg _ der as ⟨r, hr⟩
   rcases r with ⟨k, pk⟩ | e
   · obtain ⟨d, hd⟩ := ecLoadDer_ok hr
@@ -157,7 +156,6 @@ theorem p256_from_sec1 (h : Runs) (hvg : RunsP256) (der : Slice U8) :
         (rind.der.decodeSec1 rind.der.prime256v1Oid) der.val key ⦄ := by
   unfold high.agreement.PrivateKey.from_sec1 high.agreement.ECDH_P256 high.agreement.Algorithm.load
     high.agreement.Keyed.load
-  simp only [P256.p256Agree_load]
   step with P256.load_sec1_spec h hvg _ der as ⟨r, hr⟩
   rcases r with ⟨k, pk⟩ | e
   · obtain ⟨d, hd⟩ := ecLoadDer_ok hr

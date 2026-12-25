@@ -218,8 +218,9 @@ the converse too, for every candidate outcome. It equates a return with
 that outcome to the existence of fitting sampler and loop bounds. Neither
 direction assumes that signing terminates. The witnesses for the expanded
 keys use Algorithm 6 on a zero seed. The kernel checks the accepted sample
-counts for each parameter set in `Rind/MlDsaSeed{44,65,87}.lean`, leaving
-the key bytes symbolic.
+counts for each parameter set in `Rind/MlDsaSeed{44,65,87}.lean`, from a
+module per matrix row and one for the secret vectors, leaving the key bytes
+symbolic.
 `sign_mu_44_returns` through `sign_mu_87_returns` assume bounds only for
 `ExpandA` and state the loop at `signAttempts` (`SignsOrRejects`): whenever
 `sign_internal` returns `Ok`, some `SampleInBall` bound makes `signMu`, with

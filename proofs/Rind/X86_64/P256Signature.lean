@@ -101,6 +101,7 @@ theorem signing_generate_spec (h : Runs) (hfill : getrandom.Returns 32#usize) :
       (∀ key, r = .Ok key → ∃ d, SigningKeyOf key d) ∧ ∀ e, r = .Err e → e = .RngFailed ⦄ := by
   unfold high.ecdsa.SigningKey.generate
   step with new_secret_spec h
+  simp only [high.curve.P256.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.generate_random_key]
   step with static_generate_spec h _ (system_draws_at hfill) () trivial as ⟨rr, hrr⟩
   obtain ⟨hok, herr⟩ := hrr
   rcases rr with k | e
@@ -416,13 +417,13 @@ theorem ecdsa_digest_spec {T C S : Type} {inst : high.hash.Hash T C S} {H : List
     ∃ d dg, inst.hash msg = ok d ∧
       high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d = ok dg ∧
       dg.length = L ∧ dg.val = ofBv (H (bv msg.val)) := by
-  obtain ⟨d, hd, hL, hdb⟩ : ∃ d, inst.hash msg = ok d ∧ outLen d.algorithm = L ∧
+  obtain ⟨d, hd, hL, hdb⟩ : ∃ d, inst.hash msg = ok d ∧ outLen d.id = L ∧
       digestBytes d = H (bv msg.val) := by
     have h1 := hs.hash_spec msg hm
     generalize inst.hash msg = r at h1 ⊢
     cases r <;> simp_all
   obtain ⟨dg, hdg, hdl, hdv⟩ : ∃ dg, high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d = ok dg ∧
-      dg.length = outLen d.algorithm ∧ bv dg.val = digestBytes d := by
+      dg.length = outLen d.id ∧ bv dg.val = digestBytes d := by
     have h1 := digest_as_ref_spec d
     generalize high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d = r at h1 ⊢
     cases r <;> simp_all
@@ -434,13 +435,13 @@ theorem ecdsa_sha256_spec (hsha : Sha256Blocks) (msg : Slice U8) (hm : msg.lengt
     ∃ d dg, Sha256Sig.HashInst.hash msg = ok d ∧
       high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d = ok dg ∧ 32 ≤ dg.length ∧
       beNat (dg.val.take 32) % n256 = sha256E msg.val := by
-  obtain ⟨d, hd, hL, hdb⟩ : ∃ d, Sha256Hash.hash msg = ok d ∧ outLen d.algorithm = 32 ∧
+  obtain ⟨d, hd, hL, hdb⟩ : ∃ d, Sha256Hash.hash msg = ok d ∧ outLen d.id = 32 ∧
       digestBytes d = sha256.hash (bv msg.val) := by
     have h1 := (sha256_hashSpec hsha).hash_spec msg hm
     generalize Sha256Hash.hash msg = r at h1 ⊢
     cases r <;> simp_all
   obtain ⟨dg, hdg, hdl, hdv⟩ : ∃ dg, high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d = ok dg ∧
-      dg.length = outLen d.algorithm ∧ bv dg.val = digestBytes d := by
+      dg.length = outLen d.id ∧ bv dg.val = digestBytes d := by
     have h1 := digest_as_ref_spec d
     generalize high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d = r at h1 ⊢
     cases r <;> simp_all
@@ -617,9 +618,9 @@ theorem p256_ecdsa_sign (h : Runs) (hvg : RunsP256) (hfill : getrandom.Returns 1
   obtain ⟨hsd, -, hd, -⟩ := hs
   obtain ⟨dd, dg, hhash, hdg', hdg, he⟩ := ecdsa_sha256_spec hsha msg hm
   rw [← he]
-  unfold high.signature.ecdsa.KeyPair.sign high.signature.Buffer.write high.signature.Buffer.new
+  unfold high.signature.ecdsa.KeyPair.sign
   rw [hkey]
-  simp only [lift, bind_ok, Array.to_slice_mut]
+  simp only
   apply WP.dspec_bind (ecdsa_sign_spec h hvg hfill Sha256Sig (drbg_sha256 hsha) signing (by rw [hsd]; exact hd) msg _ dg dd
     hhash hdg' hdg)
   rintro ⟨r, s1⟩ ⟨hok, herr⟩
@@ -629,22 +630,14 @@ theorem p256_ecdsa_sign (h : Runs) (hvg : RunsP256) (hfill : getrandom.Returns 1
   rw [hr] at hok herr
   rcases r with out | err
   · obtain ⟨hl64, hs1l, htake, k, hk0, hk, hsign, hr0, hs0⟩ := hok out rfl
+    apply WP.dspec_bind (WP.spec_dspec _ _ _ (buffer_from_slice_spec out (by rw [hl64]; decide)))
+    intro buffer hb
     simp only [WP.dspec_ok]
     refine ⟨fun sig hsig => ?_, fun e h => (nomatch h)⟩
     cases hsig
-    unfold high.signature.ecdsa.Signature.Insts.CoreConvertAsRefSliceU8.as_ref
-    have hlen : out.len.val = 64 := by simpa [Slice.len, Slice.length] using hl64
-    apply WP.spec_mono (buffer_as_ref_spec _ (by simp [hlen]))
-    intro b hb
-    have hbv : b.val = out.val := by
-      rw [hb]
-      simp only [hlen]
-      rw [Array.from_slice_val _ _ (by simp only [Slice.length] at hs1l; rw [hs1l]; rfl)]
-      exact htake
-    have hbl : b.length = 64 := by simp only [Slice.length, hbv]; exact hl64
-    rw [hbv] at ⊢
-    exact ⟨hbl, k, hk0, hk, hsign, hr0, hs0⟩
-  · simp only [WP.dspec_ok]
+    refine WP.spec_mono hb fun b hb => ?_
+    exact ⟨by simpa only [Slice.length, hb] using hl64, hb ▸ ⟨k, hk0, hk, hsign, hr0, hs0⟩⟩
+  · simp only [uncurry_apply_pair, WP.dspec_ok]
     refine ⟨fun sig h => (nomatch h), fun e h => ?_⟩
     cases h
     rcases herr err rfl with ⟨hlt, -⟩ | hrng

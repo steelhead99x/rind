@@ -77,9 +77,13 @@ selects each table row's point by rind's Rust select and adds it by aws-lc's
 mixed addition, `ecp_nistz256_point_add_affine` or its BMI2 and ADX form,
 which `Rind/X86_64/AffineProof.lean` proves. The API proofs cover
 
-- `p256_generate`: the key's scalar is the first of up to 64 draws whose
-  bytes, read big-endian, are in [1, n), it holds its public key, and the key
-  is refused if a draw fails before one is, or none is;
+- `p256_generate`: the key's scalar is the system source's first draw, read
+  big-endian, if that is in [1, n), it holds its public key, and the key is
+  refused if that draw fails. After a draw out of range it claims only that
+  any key returned has a scalar in [1, n), since the model of
+  `getrandom::fill` is a function of its buffer and says nothing of a redraw.
+  `drawKey_first` in `Rind/X86_64/Rng.lean` covers redraws for any source: the
+  first of up to 64 draws in range is the key's, unless a draw fails first;
 - `p256_from_scalar`: a loaded key's scalar is the 32 given bytes, read
   big-endian, refused unless they are 32 bytes and in [1, n), and it holds
   its public key;
@@ -295,10 +299,8 @@ P-521's key generation on x86_64 and aarch64, in `Rind/X86_64/P521Agreement.lean
 and, from PKCS#8 and SEC 1, `Rind/X86_64/P521AgreementKeyLoad.lean`, which
 `admin/prove` also writes for aarch64:
 
-- `p521_generate`: the key's scalar is the leftmost 521 bits of the first of
-  up to 64 66-byte draws from the system source that, so read, are in [1, n),
-  as RFC 6979's `bits2int` reads them, and generation is refused if a draw
-  fails first or none is;
+- `p521_generate`: `p256_generate`, at P-521: the scalar is the leftmost 521
+  bits of a 66-byte draw, as RFC 6979's `bits2int` reads them;
 - `p521_from_scalar`: a scalar that is not 66 bytes is refused, so is one
   outside [1, n), and otherwise the key's scalar is the scalar;
 - `p521_from_pkcs8`, `p521_from_sec1`: P-256's, at P-521;
@@ -313,8 +315,8 @@ proves the windows' digits sum to the scalar and that no mixed addition meets
 the equal points `p521_jmixadd` excludes, for a scalar below n: the top
 window's digit is at most 2, so an equal accumulator would need a scalar of
 2^522 - n. `Rind/X86_64/P521Table.lean` has the kernel check the translated
-tables against G. The draws are modelled in `Rind/X86_64/P521Dispatch.lean`,
-above the translated `PrivateKey::from_draw`, which keeps a draw's leftmost
+tables against G. `Rind/X86_64/P521Keygen.lean` proves the translated
+draw loop above `PrivateKey::from_draw`, which keeps a draw's leftmost
 521 bits, and the table lookup is the comb's row select below, which each
 target's `Rind/<Arch>/P521Select.lean` states under `Runs`.
 
@@ -357,9 +359,7 @@ the translated cache.
 P-384's key generation on x86_64 and aarch64, in `Rind/X86_64/P384Agreement.lean`,
 which `admin/prove` also writes for aarch64, as P-256's is on aarch64:
 
-- `p384_generate`: the key's scalar is the first of up to 64 draws from the
-  system source whose bytes, read big-endian, are in [1, n), and generation is
-  refused if a draw fails first or none is;
+- `p384_generate`: `p256_generate`, at P-384;
 - `p384_from_scalar`: a scalar that is not 48 bytes is refused, so is one
   outside [1, n), and otherwise the key's scalar is the scalar;
 - `p384_from_pkcs8`, `p384_from_sec1`: P-256's, at P-384, in
@@ -422,8 +422,8 @@ doublings between the four teeth. `Rind/P384Comb.lean` proves the windows'
 digits sum to the scalar and that no mixed addition meets the equal points
 s2n-bignum's `p384_montjmixadd` excludes, for a scalar below n, and
 `Rind/X86_64/P384Table.lean` has the kernel check the translated tables
-against G. The draws are modelled in `Rind/X86_64/P384Dispatch.lean`, as
-P-256's are. The table lookup is the row select below,
+against G. `Rind/X86_64/P384Keygen.lean` proves the translated draw loop, as
+`P256.lean` does P-256's. The table lookup is the row select below,
 which each target's `Rind/<Arch>/P384Select.lean` states under `Runs`.
 
 `p384Pow` is HOL Light's `group_pow p384_group`, whose group law

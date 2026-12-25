@@ -4,7 +4,7 @@
 
 Move already-allowlisted Linux jobs on `main` (`build (ubuntu-latest, stable)`, `sanitizers / asan (ubuntu-latest)`, `sanitizers / tsan`, `prove / vg (ubuntu-24.04-arm)`) onto `public-async` / `public-async-arm64`, wire `mbx` across `public-async` (`build`, `sanitizers`, `miri`) and read-only OIDC `setup-mbx` across hosted Windows/macOS `build.yml` legs (splitting `windows-latest` debug vs release once warm), delete unused `dev` and duplicate `release` prebuilds in `build.yml`, and package `con-leche` as a cached Nix derivation in `flake.nix`.
 
-Non-goals: moving `build (ubuntu-24.04-arm)`, `build / armv7`, `lints / clippy-aarch64`, or `nanoda.yml` onto self-hosted slots before `kixel-ai/dotfiles#1443` lands (owned by [route-arm64-and-nanoda-to-async](/quest/m0/ci-speed/route-arm64-and-nanoda-to-async.md)); duplicating `ci-diet` matrix moves in [right-size-build-and-sanitizers](/quest/m0/ci-diet/right-size-build-and-sanitizers.md) or self-hosted Windows/Pi release legs in [release-checks-speed](/quest/m4/release-checks-speed.md); running untrusted PR/fork code on self-hosted runners.
+Non-goals: duplicating `ci-diet` matrix moves in [right-size-build-and-sanitizers](/quest/m0/ci-diet/right-size-build-and-sanitizers.md) or self-hosted Windows/Pi release legs in [release-checks-speed](/quest/m4/release-checks-speed.md); running untrusted PR/fork code on self-hosted runners.
 
 ## Plan
 
@@ -21,7 +21,7 @@ Implementation guidance:
    - `.github/workflows/sanitizers.yml:31,78`: Add `inputs.runner` (matching `build.yml`/`check.yml`) and route `asan (ubuntu-latest)` and `tsan` on `main` to `["self-hosted","public-async"]`.
    - `.github/workflows/prove.yml:536`: Route `vg (ubuntu-24.04-arm)` on `main` to `["self-hosted","public-async-arm64"]` (already allowlisted in `dotfiles`).
 2. **Wire `mbx` on `public-async` & read-only OIDC `setup-mbx` on hosted Windows/macOS**:
-   - Use pinned `jdx/mr-boxington-action` (`backend: remote`) + `mbx setup --yes` on `public-async` jobs in `build.yml` (`ubuntu-latest`, `wasm`, `portable`, `qemu`), `sanitizers.yml`, and `miri.yml` (check compatibility with `-Zsanitizer=` and Miri rustc wrappers; disable `mbx` wrapper only for any step where a nightly sanitizer/Miri target hits an `mbx` incompatibility, documenting why).
+   - Use pinned `jdx/mr-boxington-action` (`backend: local`, `empty-volume-fallback: false`) + `mbx setup --yes` on `public-async` jobs in `build.yml` (`ubuntu-latest`, `wasm`, `portable`, `qemu`), `sanitizers.yml`, and `miri.yml` (check compatibility with `-Zsanitizer=` and Miri rustc wrappers; disable `mbx` wrapper only for any step where a nightly sanitizer/Miri target hits an `mbx` incompatibility, documenting why).
    - On hosted `windows-latest`, `windows-11-arm`, `i686-windows`, and `macos-latest` legs in `build.yml`, add job-level `permissions: contents: read, id-token: write` (hosted legs only) and wire pinned `kixel-ai/quest/.github/actions/setup-mbx` with `auth: oidc`, `mbx-write: false` (matching `check.yml:89-97`; zero GitHub Actions 10 GB quota impact).
    - Once warm `mbx` is verified on `windows-latest`, split `windows-latest` into parallel `test-fast`+`abi-check` and `release` jobs (and overlap `nextest` setup with toolchain install where helpful) to halve its nightly critical-path wall time.
 3. **Delete redundant prebuilds in `.github/workflows/build.yml:59,71`**:
@@ -33,5 +33,4 @@ Implementation guidance:
 ## Related
 
 - [Right-size nightly build and sanitizers matrices and drop 32 GiB digest loops](/quest/m0/ci-diet/right-size-build-and-sanitizers.md) - complementary matrix tier split
-- [Route arm64 build/lints and nanoda to self-hosted async slots](/quest/m0/ci-speed/route-arm64-and-nanoda-to-async.md) - remaining legs gated on `dotfiles#1443`
 - [rind's release checks run in about 20 minutes on our runners](/quest/m4/release-checks-speed.md) - long-term release-check runner placement

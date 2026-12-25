@@ -14,7 +14,6 @@ use crate::mid::{md5, sha1, sha2, sha3};
 /// A hash function, chosen by one of this module's constants.
 pub struct Algorithm {
     id: Id,
-    output_len: usize,
     // The only paths to the hash's code, so a binary links only the hashes
     // whose algorithms it names.
     hash: fn(&[u8]) -> Digest,
@@ -29,8 +28,9 @@ impl PartialEq for Algorithm {
 
 impl Eq for Algorithm {}
 
+/// Which hash an [`Algorithm`] is, and a [`Digest`] is of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Id {
+pub(crate) enum Id {
     Md5,
     Sha1,
     Sha256,
@@ -42,10 +42,27 @@ pub(super) enum Id {
     Sha3_512,
 }
 
+impl Id {
+    /// The length of this hash's digest, in bytes.
+    const fn output_len(self) -> usize {
+        match self {
+            Self::Md5 => md5::Md5Context::OUTPUT_SZ,
+            Self::Sha1 => sha1::Sha1Context::OUTPUT_SZ,
+            Self::Sha256 => sha2::Sha256Context::OUTPUT_SZ,
+            Self::Sha384 => sha2::Sha384Context::OUTPUT_SZ,
+            Self::Sha512 => sha2::Sha512Context::OUTPUT_SZ,
+            Self::Sha512_256 => sha2::Sha512_256Context::OUTPUT_SZ,
+            Self::Sha3_256 => sha3::Sha3_256Context::OUTPUT_SZ,
+            Self::Sha3_384 => sha3::Sha3_384Context::OUTPUT_SZ,
+            Self::Sha3_512 => sha3::Sha3_512Context::OUTPUT_SZ,
+        }
+    }
+}
+
 impl Algorithm {
     /// The length of this algorithm's digest, in bytes.
     pub fn output_len(&self) -> usize {
-        self.output_len
+        self.id.output_len()
     }
 }
 
@@ -53,7 +70,7 @@ impl fmt::Debug for Algorithm {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Algorithm")
             .field("id", &self.id)
-            .field("output_len", &self.output_len)
+            .field("output_len", &self.output_len())
             .finish()
     }
 }
@@ -64,8 +81,7 @@ impl fmt::Debug for Algorithm {
 /// Only hashing takes it: no HMAC, key derivation, or signature does.
 pub static MD5: Algorithm = Algorithm {
     id: Id::Md5,
-    output_len: md5::Md5Context::OUTPUT_SZ,
-    hash: |data| Digest::new(&MD5, &md5::Md5State::new().finish_with(data)),
+    hash: |data| Digest::new(Id::Md5, &md5::Md5State::new().finish_with(data)),
     start: Hashing::<Md5Context>::start,
 };
 
@@ -75,7 +91,6 @@ pub static MD5: Algorithm = Algorithm {
 /// STUN (RFC 8489) and SRTP (RFC 3711). No signature algorithm accepts it.
 pub static SHA1: Algorithm = Algorithm {
     id: Id::Sha1,
-    output_len: sha1::Sha1Context::OUTPUT_SZ,
     hash: LegacySha1::hash,
     start: Hashing::<Sha1Context>::start,
 };
@@ -83,7 +98,6 @@ pub static SHA1: Algorithm = Algorithm {
 /// SHA-256, from [FIPS 180-4](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf).
 pub static SHA256: Algorithm = Algorithm {
     id: Id::Sha256,
-    output_len: sha2::Sha256Context::OUTPUT_SZ,
     hash: Sha256::hash,
     start: Hashing::<Sha256Context>::start,
 };
@@ -91,7 +105,6 @@ pub static SHA256: Algorithm = Algorithm {
 /// SHA-384, from [FIPS 180-4](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf).
 pub static SHA384: Algorithm = Algorithm {
     id: Id::Sha384,
-    output_len: sha2::Sha384Context::OUTPUT_SZ,
     hash: Sha384::hash,
     start: Hashing::<Sha384Context>::start,
 };
@@ -99,7 +112,6 @@ pub static SHA384: Algorithm = Algorithm {
 /// SHA-512, from [FIPS 180-4](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf).
 pub static SHA512: Algorithm = Algorithm {
     id: Id::Sha512,
-    output_len: sha2::Sha512Context::OUTPUT_SZ,
     hash: Sha512::hash,
     start: Hashing::<Sha512Context>::start,
 };
@@ -107,10 +119,9 @@ pub static SHA512: Algorithm = Algorithm {
 /// SHA-512/256: SHA-512 with its own initial value, truncated to 256 bits, from [FIPS 180-4](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf).
 pub static SHA512_256: Algorithm = Algorithm {
     id: Id::Sha512_256,
-    output_len: sha2::Sha512_256Context::OUTPUT_SZ,
     hash: |data| {
         let output = sha2::Sha512_256Context::INITIAL.finish_with(data);
-        Digest::new(&SHA512_256, &sha2::Sha512_256Context::truncate(&output))
+        Digest::new(Id::Sha512_256, &sha2::Sha512_256Context::truncate(&output))
     },
     start: Hashing::<Sha512_256Context>::start,
 };
@@ -118,7 +129,6 @@ pub static SHA512_256: Algorithm = Algorithm {
 /// SHA3-256, from [FIPS 202](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.202.pdf).
 pub static SHA3_256: Algorithm = Algorithm {
     id: Id::Sha3_256,
-    output_len: sha3::Sha3_256Context::OUTPUT_SZ,
     hash: one_shot::<Sha3_256Context>,
     start: Hashing::<Sha3_256Context>::start,
 };
@@ -126,7 +136,6 @@ pub static SHA3_256: Algorithm = Algorithm {
 /// SHA3-384, from [FIPS 202](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.202.pdf).
 pub static SHA3_384: Algorithm = Algorithm {
     id: Id::Sha3_384,
-    output_len: sha3::Sha3_384Context::OUTPUT_SZ,
     hash: one_shot::<Sha3_384Context>,
     start: Hashing::<Sha3_384Context>::start,
 };
@@ -134,7 +143,6 @@ pub static SHA3_384: Algorithm = Algorithm {
 /// SHA3-512, from [FIPS 202](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.202.pdf).
 pub static SHA3_512: Algorithm = Algorithm {
     id: Id::Sha3_512,
-    output_len: sha3::Sha3_512Context::OUTPUT_SZ,
     hash: one_shot::<Sha3_512Context>,
     start: Hashing::<Sha3_512Context>::start,
 };
@@ -325,7 +333,7 @@ impl HashContext for Md5Context {
     }
 
     fn finish(&self) -> Digest {
-        Digest::new(&MD5, &self.0.finish())
+        Digest::new(Id::Md5, &self.0.finish())
     }
 }
 
@@ -342,14 +350,14 @@ impl HashContext for Sha512_256Context {
     }
 
     fn finish(&self) -> Digest {
-        Digest::new(&SHA512_256, &self.0.finish())
+        Digest::new(Id::Sha512_256, &self.0.finish())
     }
 }
 
 /// A SHA-3 context, which no [`Hash`] has: HMAC and signatures take only
 /// SHA-1 and SHA-2.
 macro_rules! sha3_context {
-    ($name:ident, $variant:ident, $algorithm:ident) => {
+    ($name:ident, $variant:ident) => {
         #[derive(Clone, Copy)]
         struct $name(sha3::$name);
 
@@ -359,7 +367,7 @@ macro_rules! sha3_context {
             }
 
             fn finish(&self) -> Digest {
-                Digest::new(&$algorithm, &self.0.finish())
+                Digest::new(Id::$variant, &self.0.finish())
             }
         }
 
@@ -367,9 +375,9 @@ macro_rules! sha3_context {
     };
 }
 
-sha3_context!(Sha3_256Context, Sha3_256, SHA3_256);
-sha3_context!(Sha3_384Context, Sha3_384, SHA3_384);
-sha3_context!(Sha3_512Context, Sha3_512, SHA3_512);
+sha3_context!(Sha3_256Context, Sha3_256);
+sha3_context!(Sha3_384Context, Sha3_384);
+sha3_context!(Sha3_512Context, Sha3_512);
 
 /// Hashes `data` with a fresh `C`, for an algorithm with no [`Hash`].
 fn one_shot<C: Variant>(data: &[u8]) -> Digest {
@@ -428,24 +436,26 @@ impl fmt::Debug for Context {
 /// The output of a hash function.
 #[derive(Clone, Copy)]
 pub struct Digest {
-    algorithm: &'static Algorithm,
+    // An `Id`, not the algorithm, so a digest links no hash's code, and
+    // Aeneas, which cannot end a borrow across a `'static` one, translates it.
+    id: Id,
     value: [u8; MAX_OUTPUT_LEN],
 }
 
 pub(super) const MAX_OUTPUT_LEN: usize = sha2::Sha512Context::OUTPUT_SZ;
 
 impl Digest {
-    /// A digest of `algorithm` holding `value`, which must be its output length.
-    pub(crate) fn new(algorithm: &'static Algorithm, value: &[u8]) -> Self {
-        let mut digest = Self::zeroed(algorithm);
+    /// `id`'s digest `value`, which must be its output length.
+    pub(crate) fn new(id: Id, value: &[u8]) -> Self {
+        let mut digest = Self::zeroed(id);
         digest.as_mut().copy_from_slice(value);
         digest
     }
 
-    /// A zeroed digest of `algorithm`, for building one in place.
-    pub(crate) fn zeroed(algorithm: &'static Algorithm) -> Self {
+    /// A zeroed digest of `id`, for building one in place.
+    pub(crate) fn zeroed(id: Id) -> Self {
         Self {
-            algorithm,
+            id,
             value: [0; MAX_OUTPUT_LEN],
         }
     }
@@ -455,11 +465,11 @@ impl Digest {
         reason = "every output_len is at most MAX_OUTPUT_LEN = value.len()"
     )]
     pub(crate) fn as_mut(&mut self) -> &mut [u8] {
-        &mut self.value[..self.algorithm.output_len()]
+        &mut self.value[..self.id.output_len()]
     }
 
     pub(super) fn id(&self) -> Id {
-        self.algorithm.id
+        self.id
     }
 
     /// Constant-time equality, `other` may not be truncated.
@@ -474,14 +484,14 @@ impl AsRef<[u8]> for Digest {
         reason = "every output_len is at most MAX_OUTPUT_LEN = value.len()"
     )]
     fn as_ref(&self) -> &[u8] {
-        &self.value[..self.algorithm.output_len()]
+        &self.value[..self.id.output_len()]
     }
 }
 
 impl fmt::Debug for Digest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Digest")
-            .field("algorithm", &self.algorithm.id)
+            .field("algorithm", &self.id)
             .field("value", &self.as_ref())
             .finish()
     }

@@ -13,7 +13,7 @@ set_option linter.dupNamespace false
 
 /-! The rind types the aarch64 translation leaves opaque. `Rind.Aarch64.Dispatch`,
 `Rind.Aarch64.DigestDispatch`, and `Rind.Aarch64.AeadDispatch` model the last
-six, and `Rind.Aarch64.DigestAlgorithm` `Algorithm` and `Digest`. -/
+six, and `Rind.Aarch64.DigestAlgorithm` `Algorithm`. -/
 
 namespace rind.aarch64
 

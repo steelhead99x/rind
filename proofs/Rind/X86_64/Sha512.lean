@@ -40,11 +40,13 @@ theorem sha512_256_truncate_spec (a : Std.Array U8 64#usize) :
     core.option.Option.unwrap]
 
 /-- A digest's bytes are the value it was built from, at its algorithm's length. -/
-theorem digest_new_as_ref' (alg : high.digest.Algorithm) (v : Slice U8)
-    (n : Usize) (hv : high.digest.Algorithm.output_len alg = ok n) (hn : n.val = v.length)
-    (h64 : v.length ≤ 64) :
+theorem digest_new_as_ref' (alg : high.digest.Id) (v : Slice U8)
+    (hl : v.length = outLen alg) :
     high.digest.Digest.new alg v ⦃ d =>
       high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d ⦃ b => b.val = v.val ⦄ ⦄ := by
+  obtain ⟨n, hv, hn, h64⟩ := output_len_eq alg
+  rw [← hl] at hn
+  rw [hn] at h64
   unfold high.digest.Digest.new high.digest.Digest.zeroed high.digest.Digest.as_mut
   have hlen : alg.output_len ⦃ x => x = n ⦄ := by simp [hv]
   step with hlen as ⟨x, hx⟩
@@ -62,13 +64,12 @@ theorem digest_new_as_ref' (alg : high.digest.Algorithm) (v : Slice U8)
   have := take_setSlice! (Std.Array.repeat 64#usize 0#u8).val v.val 0 (by simp only [Slice.length] at h64; omega)
   simpa using this
 
-theorem digest_new_as_ref (alg : high.digest.Algorithm) (v : Slice U8)
-    (n : Usize) (hv : high.digest.Algorithm.output_len alg = ok n) (hn : n.val = v.length)
-    (h64 : v.length ≤ 64) :
+theorem digest_new_as_ref (alg : high.digest.Id) (v : Slice U8)
+    (hl : v.length = outLen alg) :
     (do
       let d ← high.digest.Digest.new alg v
       high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d) ⦃ b => b.val = v.val ⦄ := by
-  step with digest_new_as_ref' alg v n hv hn h64 as ⟨d, hd⟩
+  step with digest_new_as_ref' alg v hl as ⟨d, hd⟩
   exact hd
 
 /-- `finish_with` from an initial value hashes the message. -/
@@ -90,13 +91,13 @@ theorem sha512_digest' (h : RunsSha512) (data : Slice U8) /- armv7: (h32 : data.
   unfold high.digest.digest high.digest.Algorithm.hash
   simp only [high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.initial,
     high.hash.Sha512State.Insts.RindHighHashHashStateSha512Context.finish_with,
-    high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.ALGORITHM, high.digest.SHA512]
+    high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.ID]
   step*
   step with sha512_initial_spec as ⟨st, hh, hn⟩
   step with finish_initial_spec h _ st hh hn data /- armv7: h32 -/ as ⟨r, hr⟩
   step as ⟨sl, hsl⟩
   have hl : sl.length = 64 := by simp [hsl]
-  apply WP.spec_mono (digest_new_as_ref' .SHA512 sl 64#usize rfl (by simp [hl]) (by simp [hl]))
+  apply WP.spec_mono (digest_new_as_ref' .Sha512 sl (by simp [hl, outLen]))
   intro d hd
   apply WP.spec_mono hd
   intro b hb
@@ -109,14 +110,14 @@ theorem sha384_digest' (h : RunsSha512) (data : Slice U8) /- armv7: (h32 : data.
   unfold high.digest.digest high.digest.Algorithm.hash
   simp only [high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.initial,
     high.hash.Sha384State.Insts.RindHighHashHashStateSha384Context.finish_with,
-    high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.ALGORITHM, high.digest.SHA384]
+    high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.ID]
   step*
   step with sha384_initial_spec as ⟨st, hh, hn⟩
   step with finish_initial_spec h _ st hh hn data /- armv7: h32 -/ as ⟨r, hr⟩
   step with sha384_truncate_spec as ⟨t, ht⟩
   step as ⟨sl, hsl⟩
   have hl : sl.length = 48 := by simp [hsl]
-  apply WP.spec_mono (digest_new_as_ref' .SHA384 sl 48#usize rfl (by simp [hl]) (by simp [hl]))
+  apply WP.spec_mono (digest_new_as_ref' .Sha384 sl (by simp [hl, outLen]))
   intro d hd
   apply WP.spec_mono hd
   intro b hb
@@ -128,12 +129,11 @@ theorem sha512_256_digest' (h : RunsSha512) (data : Slice U8) /- armv7: (h32 : d
       high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d ⦃ b =>
         b.val = sha512_256 data.val ⦄ ⦄ := by
   unfold high.digest.digest high.digest.Algorithm.hash
-  simp only [high.digest.SHA512_256]
   step*
   step with sha512_256_initial_spec as ⟨st, hh, hn⟩
   step with finish_initial_spec h _ st hh hn data /- armv7: h32 -/ as ⟨r, hr⟩
   step with sha512_256_truncate_spec as ⟨t, ht⟩
-  apply WP.spec_mono (digest_new_as_ref' .SHA512_256 _ 32#usize rfl (by simp) (by simp))
+  apply WP.spec_mono (digest_new_as_ref' .Sha512_256 _ (by simp [outLen]))
   intro d hd
   apply WP.spec_mono hd
   intro b hb
@@ -297,36 +297,36 @@ theorem context_finish (h : RunsSha512) (c : high.digest.Context) (algorithm : h
     exact fun _ hd => hd
   all_goals unfold high.digest.Context.finish high.digest.State.finish high.digest.Hashing.finish
   · simp only [high.hash.Sha384Context.Insts.RindHighHashHashContext.finish, mid.sha2.Sha384Context.finish,
-      high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.ALGORITHM, high.digest.SHA384]
+      high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.ID]
     step*
     step with context_finish_spec h _ _ _ hc as ⟨r, hr⟩
     step with sha384_truncate_spec as ⟨t, ht⟩
     step as ⟨sl, hsl⟩
     have hl : sl.length = 48 := by simp [hsl]
-    step with digest_new_as_ref' .SHA384 sl 48#usize rfl (by simp [hl]) (by simp [hl])
+    step with digest_new_as_ref' .Sha384 sl (by simp [hl, outLen])
       as ⟨d, hd⟩
     apply WP.spec_mono hd
     intro b hb
     rw [hb, hsl, Array.val_to_slice, ht, hr, sha384]
   · simp only [high.hash.Sha512Context.Insts.RindHighHashHashContext.finish,
-      high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.ALGORITHM, high.digest.SHA512]
+      high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.ID]
     step*
     step with context_finish_spec h _ _ _ hc as ⟨r, hr⟩
     step as ⟨sl, hsl⟩
     have hl : sl.length = 64 := by simp [hsl]
-    step with digest_new_as_ref' .SHA512 sl 64#usize rfl (by simp [hl]) (by simp [hl])
+    step with digest_new_as_ref' .Sha512 sl (by simp [hl, outLen])
       as ⟨d, hd⟩
     apply WP.spec_mono hd
     intro b hb
     rw [hb, hsl, Array.val_to_slice, hr, sha512]
   · simp only [high.digest.Sha512_256Context.Insts.RindHighHashHashContext.finish,
-      mid.sha2.Sha512_256Context.finish, high.digest.SHA512_256]
+      mid.sha2.Sha512_256Context.finish]
     step*
     step with context_finish_spec h _ _ _ hc as ⟨r, hr⟩
     step with sha512_256_truncate_spec as ⟨t, ht⟩
     step as ⟨sl, hsl⟩
     have hl : sl.length = 32 := by simp [hsl]
-    step with digest_new_as_ref' .SHA512_256 sl 32#usize rfl (by simp [hl]) (by simp [hl])
+    step with digest_new_as_ref' .Sha512_256 sl (by simp [hl, outLen])
       as ⟨d, hd⟩
     apply WP.spec_mono hd
     intro b hb
@@ -456,7 +456,7 @@ theorem sha512_hashSpec (h : RunsSha512) :
     exact h'
   finish_with := fun p s m hs _ /- armv7: h32 -/ => by
     simp only [high.hash.Sha512State.Insts.RindHighHashHashStateSha512Context.finish_with,
-      high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.ALGORITHM, high.digest.SHA512]
+      high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.ID]
     step with absorbed_finish_with_spec h _ p s m hs /- armv7: h32 -/ as ⟨r, hr⟩
     step as ⟨sl, hsl⟩
     apply WP.spec_mono (digest_new_spec _ sl (by rw [hsl]; simp [outLen]))
@@ -477,7 +477,7 @@ theorem sha512_hashSpec (h : RunsSha512) :
     exact h'
   finish := fun p c hc _ => by
     simp only [high.hash.Sha512Context.Insts.RindHighHashHashContext.finish,
-      high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.ALGORITHM, high.digest.SHA512]
+      high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.ID]
     step with context_finish_spec h _ c p hc as ⟨r, hr⟩
     step as ⟨sl, hsl⟩
     apply WP.spec_mono (digest_new_spec _ sl (by rw [hsl]; simp [outLen]))
@@ -508,7 +508,7 @@ theorem sha384_hashSpec (h : RunsSha512) :
     exact h'
   finish_with := fun p s m hs _ /- armv7: h32 -/ => by
     simp only [high.hash.Sha384State.Insts.RindHighHashHashStateSha384Context.finish_with,
-      high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.ALGORITHM, high.digest.SHA384]
+      high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.ID]
     step with absorbed_finish_with_spec h _ p s m hs /- armv7: h32 -/ as ⟨r, hr⟩
     step with sha384_truncate_spec as ⟨t, ht⟩
     step as ⟨sl, hsl⟩
@@ -533,7 +533,7 @@ theorem sha384_hashSpec (h : RunsSha512) :
   finish := fun p c hc _ => by
     simp only [high.hash.Sha384Context.Insts.RindHighHashHashContext.finish,
       mid.sha2.Sha384Context.finish,
-      high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.ALGORITHM, high.digest.SHA384]
+      high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.ID]
     step with context_finish_spec h _ c.inner p hc as ⟨r, hr⟩
     step with sha384_truncate_spec as ⟨t, ht⟩
     step as ⟨sl, hsl⟩

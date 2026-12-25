@@ -1,0 +1,37 @@
+name: Set up the slot's mbx
+description: On a self-hosted runner, build through its slot's local mbx store in the flake's dev shells. Does nothing on a hosted one.
+
+# queue-build.yml's `linux-aarch64` explains these steps, which it cannot share,
+# since it uses no local action.
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
+      if: runner.environment == 'self-hosted'
+      id: mbx
+      with:
+        backend: local
+        empty-volume-fallback: false
+    - name: Drop another mbx version's private state
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        VERSION: ${{ steps.mbx.outputs.mbx-version }}
+      run: |
+        : "${VERSION:?the mbx action reported no version}"
+        stamp="$HOME/.cache/rind-mbx-versions$RUNNER_WORKSPACE"
+        if [ "$(cat "$stamp" 2>/dev/null)" != "$VERSION" ]; then
+          mbx clean --under "$RUNNER_WORKSPACE"
+          mkdir -p "${stamp%/*}"
+          printf '%s\n' "$VERSION" > "$stamp"
+        fi
+    - name: Cargo shim
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      run: |
+        mbx setup --yes
+        shim=$(mbx setup --status 2>/dev/null | sed -n '1s/.*: //p' || true)
+        if [ ! -x "$shim" ]; then
+          echo "::error::mbx setup installed no Cargo shim: $(mbx setup --status 2>&1)"
+          exit 1
+        fi

@@ -18,7 +18,7 @@ set -euo pipefail
 
 # The names of the steps that only prepare a runner or move files.
 # sh/test_nightly.py checks that they cover every action the suites use.
-setup='^(Set up|Post|Complete job|Install|Checkout|Rust cache|Dev shell|Drop another mbx version|Cargo shim|Boot a simulator|Let i686 run natively|Allow user namespaces|Restore|Look up|Save|Run actions/|Run \./\.github/actions/(nix|nextest)$)'
+setup='^(Set up|Post|Complete job|Install|Checkout|Rust cache|Dev shell|Drop another mbx version|Cargo shim|Boot a simulator|Let i686 run natively|Allow user namespaces|Restore|Look up|Save|Run actions/|Run \./\.github/actions/(nix|nextest|slot-mbx)$)'
 
 # An attempt that reruns only the failed jobs lists only those, and Quest reads
 # the other suites' markers from the attempt that ran them.

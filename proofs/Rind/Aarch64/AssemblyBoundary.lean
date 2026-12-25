@@ -138,8 +138,6 @@ theorem rind.aarch64.sha1_possible {α} {c : ArmPilot.Routine.MachineCall α} :
 #check_spec_boundary rind.aarch64.aesBlock.expand192_constant_time
 #check_spec_boundary rind.aarch64.aesBlock.expand256_correct
 #check_spec_boundary rind.aarch64.aesBlock.expand256_constant_time
-#check_spec_boundary rind.aarch64.aesBlock.invert_correct
-#check_spec_boundary rind.aarch64.aesBlock.invert_constant_time
 #check_spec_boundary rind.aarch64.aesBlock.ctr8_correct
 #check_spec_boundary rind.aarch64.aesBlock.ctr8_constant_time
 #check_spec_boundary rind.aarch64.aesBlock.cbcEnc_correct
@@ -147,7 +145,6 @@ theorem rind.aarch64.sha1_possible {α} {c : ArmPilot.Routine.MachineCall α} :
 #check_spec_boundary rind.aarch64.aesBlock.cbcDec_correct
 #check_spec_boundary rind.aarch64.aesBlock.cbcDec_constant_time
 #check_spec_boundary rind.aarch64.aesBlock.block_sail
-#check_spec_boundary rind.aarch64.aesBlock.invert_sail
 #check_spec_boundary rind.aarch64.aesBlock.expand_sail
 #check_spec_boundary rind.aarch64.aesBlock.ctr8_sail
 #check_spec_boundary rind.aarch64.aesBlock.cbc_sail
@@ -279,12 +276,12 @@ timed encrypt256 (prog false 14) (BlockPre false 14) [.x0, .x1, .x2] (block_sail
 timed decrypt128 (prog true 10) (BlockPre true 10) [.x0, .x1] (block_sail true (by simp))
 timed decrypt192 (prog true 12) (BlockPre true 12) [.x0, .x1] (block_sail true (by simp))
 timed decrypt256 (prog true 14) (BlockPre true 14) [.x0, .x1] (block_sail true (by simp))
-timed invert128 (invert 10) (InvertPre .AES_128) [.x0] (invert_sail .AES_128)
-timed invert192 (invert 12) (InvertPre .AES_192) [.x0] (invert_sail .AES_192)
-timed invert256 (invert 14) (InvertPre .AES_256) [.x0] (invert_sail .AES_256)
-timed expand128 schedule128 (ExpandPre .AES_128) [.x0, .x1] (expand_sail .AES_128)
-timed expand192 schedule192 (ExpandPre .AES_192) [.x0, .x1] (expand_sail .AES_192)
-timed expand256 schedule256 (ExpandPre .AES_256) [.x0, .x1] (expand_sail .AES_256)
+timed expand128 (schedule128 false) (ExpandPre .AES_128) [.x0, .x1] (expand_sail false .AES_128)
+timed expandInverse128 (schedule128 true) (ExpandPre .AES_128) [.x0, .x1] (expand_sail true .AES_128)
+timed expand192 (schedule192 false) (ExpandPre .AES_192) [.x0, .x1] (expand_sail false .AES_192)
+timed expandInverse192 (schedule192 true) (ExpandPre .AES_192) [.x0, .x1] (expand_sail true .AES_192)
+timed expand256 (schedule256 false) (ExpandPre .AES_256) [.x0, .x1] (expand_sail false .AES_256)
+timed expandInverse256 (schedule256 true) (ExpandPre .AES_256) [.x0, .x1] (expand_sail true .AES_256)
 timed ctr128 (ctr8 10) (Ctr8Entry 10) [.x0, .x1, .x2, .x3] (ctr8_sail (by simp))
 timed ctr192 (ctr8 12) (Ctr8Entry 12) [.x0, .x1, .x2, .x3] (ctr8_sail (by simp))
 timed ctr256 (ctr8 14) (Ctr8Entry 14) [.x0, .x1, .x2, .x3] (ctr8_sail (by simp))
@@ -326,8 +323,8 @@ namespace rind.aarch64
 meta def timings : List Lean.Name :=
   [``acc.l4_constant_time, ``acc.l5_constant_time, ``acc.l7_constant_time, ``pointSelect.sail_constant_time,
    ``aesBlock.encrypt128, ``aesBlock.encrypt192, ``aesBlock.encrypt256, ``aesBlock.decrypt128,
-   ``aesBlock.decrypt192, ``aesBlock.decrypt256, ``aesBlock.invert128, ``aesBlock.invert192,
-   ``aesBlock.invert256, ``aesBlock.expand128, ``aesBlock.expand192, ``aesBlock.expand256, ``aesBlock.ctr128,
+   ``aesBlock.decrypt192, ``aesBlock.decrypt256, ``aesBlock.expandInverse128, ``aesBlock.expandInverse192,
+   ``aesBlock.expandInverse256, ``aesBlock.expand128, ``aesBlock.expand192, ``aesBlock.expand256, ``aesBlock.ctr128,
    ``aesBlock.ctr192, ``aesBlock.ctr256, ``aesBlock.cbcEnc128, ``aesBlock.cbcEnc192, ``aesBlock.cbcEnc256,
    ``aesBlock.cbcDec128, ``aesBlock.cbcDec192, ``aesBlock.cbcDec256, ``sha256hw.sail_constant_time,
    ``sha256Scalar.sail_constant_time, ``sha256x4.sail_constant_time, ``sha1.nohw_constant_time,

@@ -25,6 +25,8 @@ env:
 
 jobs:
   build:
+    # Without the shell that the default name would add.
+    name: build (${{ matrix.os }}, ${{ matrix.rustc }})
     strategy:
       # Every row reports, so one platform's failure hides no other's.
       fail-fast: false
@@ -40,23 +42,36 @@ jobs:
             rustc: stable
           - os: windows-11-arm
             rustc: stable
+          # In the dev shell, on its pinned stable: public-async-arm64, which
+          # runs it on main, has Nix but no C compiler or rustup.
           - os: ubuntu-24.04-arm
             rustc: stable
+            shell: nix develop --command bash -eo pipefail {0}
 
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-24.04-arm' && (inputs.runner || (github.ref == 'refs/heads/main' && 'async')) == 'async' && github.repository == 'kixel-ai/rind' && fromJSON('["self-hosted","public-async-arm64"]') || matrix.os }}
     timeout-minutes: 75
+    defaults:
+      run:
+        shell: ${{ matrix.shell || 'bash' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
+      - uses: ./.github/actions/nix
+        if: matrix.shell
+      - uses: ./.github/actions/slot-mbx
+        if: matrix.shell
+
       - name: Install ${{ matrix.rustc }} toolchain
+        if: ${{ !matrix.shell }}
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: ${{ matrix.rustc }}
 
       - uses: ./.github/actions/nextest
+        if: ${{ !matrix.shell }}
 
       - name: Build (debug)
         run: cargo build -p rind
@@ -70,7 +85,6 @@ jobs:
         run: cargo test --doc --profile test-fast
       - name: Check assembly ABI
         if: matrix.os != 'ubuntu-latest'
-        shell: bash
         run: bash sh/abi-check.sh
       - name: Run tests (debug, --no-default-features)
         run: cargo nextest run --cargo-profile test-fast --no-default-features
@@ -83,7 +97,6 @@ jobs:
       # Every tier checks the CPU dispatch and the short ML-KEM vector.
       # Each distinct ML-KEM-768 implementation runs the million cases once.
       - name: Artificial CPU feature tests
-        shell: bash
         run: sh/cpu-tiers.sh --build-tests
 
   # musl runs the glibc build's code, so these test the packages consumers
@@ -166,10 +179,11 @@ jobs:
   # 32-bit ARM runs libcrux, or aws-lc's assembly for ChaCha20, NEON, and the
   # crypto extension. The recipe builds and lints Android and Linux gnueabihf,
   # then runs the gnueabihf tests on each of rind's armv7 tiers, as a local
-  # run does: the arm64 runner runs the crypto extension's tier and the
+  # run does: a hosted arm64 runner runs the crypto extension's tier and the
   # NEON-denied one natively where its CPU has AArch32, and qemu the rest.
+  # public-async-arm64's CPU has none, so on main qemu runs all three.
   armv7:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ (inputs.runner || (github.ref == 'refs/heads/main' && 'async')) == 'async' && github.repository == 'kixel-ai/rind' && fromJSON('["self-hosted","public-async-arm64"]') || 'ubuntu-24.04-arm' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -178,6 +192,7 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/nix
+      - uses: ./.github/actions/slot-mbx
 
       - name: Build, lint, and test
         run: nix develop .#armv7 --command sh/armv7.sh

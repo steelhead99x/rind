@@ -440,8 +440,7 @@ open rind.armv7.nist.P384
 /-- info: rind.armv7.witness.p384Generate witnesses rind.armv7.p384_generate; outside facts: [(∃ e,
      rind.armv7.low.entry.Entry.new_secret = Aeneas.Std.Result.ok e) ∧
    ∃ e, rind.armv7.low.entry.Entry.new_public = Aeneas.Std.Result.ok e,
- ∀ (i : ℕ),
-   ∃ p, rind.armv7.mid.p384.PrivateKey.draw i (Aeneas.Std.Array.repeat 48#usize 0#u8).to_slice = Aeneas.Std.Result.ok p] -/
+ ∃ p, getrandom.fillBorrowed (Aeneas.Std.Array.repeat 48#usize 0#u8).to_slice = Aeneas.Std.Result.ok p] -/
 #guard_msgs in
 #check_witness rind.armv7.p384_generate using rind.armv7.witness.p384Generate
 

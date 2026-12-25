@@ -2,18 +2,15 @@
 
 ## Goal
 
-Retire Rind's ~6,500 LOC of hand-rolled Rust dispatch and wrapper models (`Dispatch`, `DigestDispatch`, `DigestAlgorithm`, `HmacDispatch`, `AeadDispatch`, `QuicDispatch`, `AesQuicDispatch`, `EcdsaDispatch`, `RsaDispatch`, `RsaOaepApi`, `RsaOaepLoad`, `AnyKey`, `SignatureBuffer`, `P256Dispatch`, `P384Dispatch`, `P521Dispatch`, `RsaGenerate`'s `&dyn RandomSource` wrapper, and HPKE's `Setup`/`Constructors` dispatch shims) by restructuring the Rust so Aeneas translates the high-level API directly:
-1. Internal non-breaking refactors: replace `rng: &mut dyn RandomSource` with `&mut impl RandomSource`, replace `Digest`'s `&'static Algorithm` field with a 1-byte `AlgorithmId` (retiring the `aeneas#727` `'static`-borrow blocker), and change `Buffer::write`'s closure to return `Result<usize, Error>` instead of borrowing its argument.
-2. Replace function-pointer dispatch in `high/` (`digest`, `hmac`, `aead`, `aead/quic`, `agreement`, `signature/{ecdsa,rsa,any}`, `oaep`, `hpke`) with `pub const` algorithm descriptors + `#[inline]` `AlgorithmId` `match` (keeping `&SHA256`, `&AES_128_GCM`, `&X25519` call-site syntax; 0.7 semver break for `static` → `const`).
+Retire Rind's ~6,500 LOC of hand-rolled Rust dispatch and wrapper models (`Dispatch`, `DigestDispatch`, `DigestAlgorithm`, `HmacDispatch`, `AeadDispatch`, `QuicDispatch`, `AesQuicDispatch`, `EcdsaDispatch`, `RsaDispatch`, `RsaOaepApi`, `RsaOaepLoad`, `AnyKey`, and HPKE's `Setup`/`Constructors` dispatch shims) by restructuring the Rust so Aeneas translates the high-level API directly: replace function-pointer dispatch in `high/` (`digest`, `hmac`, `aead`, `aead/quic`, `agreement`, `signature/{ecdsa,rsa,any}`, `oaep`, `hpke`) with `pub const` algorithm descriptors + `#[inline]` `AlgorithmId` `match` (keeping `&SHA256`, `&AES_128_GCM`, `&X25519` call-site syntax; 0.7 semver break for `static` → `const`).
 
 Delete every retired hand-model file, its quote check in `admin/check-hand-model-quotes`, and its entries in `admin/foundation-sources.toml`, `proofs/docs/hand-models.md`, and `HUMAN_REVIEWED_FOUNDATIONS`.
 
-Non-goals: waiting on upstream `AeneasVerif/aeneas#1500` or `#727`, changing callers' `&ALGORITHM` syntax to generic type parameters, or retiring truly upstream-blocked models (`ReuseCache` atomics, `Entry` `Cell`, raw-pointer `zeroise`, remaining `Core.lean` items — tracked in [aeneas-fn-pointers](/quest/m4/aeneas-fn-pointers.md)).
+Non-goals: waiting on upstream `AeneasVerif/aeneas#1500`, changing callers' `&ALGORITHM` syntax to generic type parameters, or retiring truly upstream-blocked models (`ReuseCache` atomics, `Entry` `Cell`, raw-pointer `zeroise`, remaining `Core.lean` items — tracked in [aeneas-fn-pointers](/quest/m4/aeneas-fn-pointers.md)).
 
 ## Plan
 
 Decided 2026-12-24 (maintainer, `/quest-plan` hand-rolled axioms/models audit, superseding the 2026-12-06 `#1584` decision to hold dispatch models in `m4`):
-- ✅ Land internal refactors (`&mut impl RandomSource`, `Digest { id: AlgorithmId }`, `Buffer::write -> Result<usize, Error>`) in `m1` immediately (rejected: leaving them in `m4`).
 - ✅ Adopt `pub const` + `#[inline]` `AlgorithmId` `match` across `high/` in `m1` to delete ~5,562 LOC of `*Dispatch.lean` hand-models and hundreds of manual `@kixelated` foundation signatures (rejected: keeping fn-pointer dispatch in `m4`; partial enum dispatch on `digest`/`quic`/`hmac`/`aead` only; breaking public API to generic trait dispatch).
 
 **Empirical binary-size spike (`admin/build-cost-fixtures/rind`, default `cargo build --release`, no LTO, 2026-12-24):**
@@ -21,11 +18,7 @@ Decided 2026-12-24 (maintainer, `/quest-plan` hand-rolled axioms/models audit, s
 - `pub static` + `#[inline]` enum `match`: `2,153,048` B (+992 KB / +85.5%; `pub static` is opaque across crates without LTO).
 - `pub const` + `#[inline]` enum `match`: `1,543,176` B (+382 KB / +32.9%; **100% dead-strips MD5, SHA-1, SHA-3, SHA-512, P-384/P-521 keygen, and ChaCha20 key setup**; remaining +382 KB is `p384`/`p521` `diffie_hellman` + `chacha20` `seal`/`open` because multi-KB `Drop` enums lose their tag across `sret`; real `rind-rustls` / MoQ binaries link all TLS algorithms anyway so delta there is ~0 KB).
 
-**Execution slices (parallelizable by module family; each lands as its own PR):**
-1. **Internal zero-API-break refactors**:
-   - Change `rng: &mut dyn RandomSource` to `rng: &mut impl RandomSource` in `rind/src/mid/{p256,p384,p521,rsa}.rs`; delete `P256Dispatch.lean`, `P384Dispatch.lean`, `P521Dispatch.lean` and shrink `EcdsaDispatch.lean` / `RsaGenerate.lean`.
-   - Store `id: Id` (`Copy`, 1 byte) instead of `&'static Algorithm` in `digest::Digest` (`rind/src/high/digest.rs`), deriving `output_len` from `id` and mapping `algorithm(&self)` back to `&Algorithm`; remove the `aeneas#727` `'static`-borrow workaround in `DigestAlgorithm.lean`.
-   - Change `Buffer::write` and `Buffer::encode` (`rind/src/high/signature.rs`) so closures return `Result<usize, Error>` (bytes written) instead of `&[u8]` borrowing their argument; delete `SignatureBuffer.lean`.
+**Execution slices (parallelizable by module family; each lands as its own PR; slice 1, the internal refactors, landed in [PR #2838](https://github.com/kixel-ai/rind/pull/2838)):**
 2. **Symmetric & hash dispatch (`digest`, `hmac`, `aead`, `aead/quic`)**:
    - Switch public `Algorithm` descriptors to `pub const` and replace `Algorithm` / `Hashing` / `Expanded` / `Masker` function pointers with `#[inline]` `match` on `AlgorithmId`.
    - Keep `Sealer` (`GcmSealer` / `ChaCha20Poly1305Sealer`) translated via `State` as today; delete `DigestDispatch.lean`, `DigestAlgorithm.lean`, `HmacDispatch.lean`, `QuicDispatch.lean`, `AesQuicDispatch.lean`, and `AeadDispatch.lean` (or shrink `AeadDispatch.lean` to only `Sealer` if Aeneas still rejects held `&'a Key` borrows across `&mut self`).

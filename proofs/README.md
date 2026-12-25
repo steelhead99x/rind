@@ -48,7 +48,8 @@ a second cache in `~/.cache/lake` instead, unless `LAKE_CACHE_DIR` names the
 first. The cache outlives the worktrees: uninstalling the old toolchain
 after a bump with `elan toolchain uninstall` drops it, and `lake cache clean`
 in `proofs/` empties it at any time, since each checkout keeps its own links
-and its next build puts them back.
+and its next build puts them back. `admin/prove` likewise keeps the Git directories
+of the repositories Lake checks out in `~/.cache/rind/lake-packages`.
 
 ## What is proven
 

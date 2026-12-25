@@ -594,11 +594,8 @@ theorem md5_variant_new_spec :
 
 /-- A digest of `b`, MD5's 16 bytes. -/
 theorem md5_digest_new_spec (output : Std.Array U8 16#usize) :
-    (do
-      let algorithm ← high.digest.MD5
-      high.digest.Digest.new algorithm (Array.to_slice output)) ⦃ d =>
-      outLen d.algorithm = 16 ∧ digestBytes d = bv output.val ⦄ := by
-  simp only [high.digest.MD5, bind_ok]
+    high.digest.Digest.new .Md5 (Array.to_slice output) ⦃ d =>
+      outLen d.id = 16 ∧ digestBytes d = bv output.val ⦄ := by
   apply WP.spec_mono (digest_new_spec _ (Array.to_slice output) (by simp [outLen, Slice.length]))
   rintro d ⟨hd1, hd2⟩
   exact ⟨by rw [hd1]; rfl, by rw [hd2, Array.val_to_slice]⟩
@@ -607,7 +604,7 @@ theorem md5_digest_new_spec (output : Std.Array U8 16#usize) :
 of any length. -/
 theorem md5_digest_api_spec (hr : RunsMd5) (data : Slice U8) :
     high.digest.digest .MD5 data ⦃ d =>
-      outLen d.algorithm = 16 ∧ digestBytes d = md5.hash (bv data.val) ⦄ := by
+      outLen d.id = 16 ∧ digestBytes d = md5.hash (bv data.val) ⦄ := by
   have ⟨⟨e, he⟩, _⟩ := hr
   unfold high.digest.digest high.digest.Algorithm.hash
   rw [he, bind_ok]
@@ -655,7 +652,7 @@ theorem md5_context_update_spec (hr : RunsMd5) (p : List U8) (c : high.digest.Co
 theorem md5_context_finish_spec (hr : RunsMd5) (p : List U8) (c : high.digest.Context)
     (hc : Md5CtxOf p c) :
     high.digest.Context.finish c ⦃ d =>
-      outLen d.algorithm = 16 ∧ digestBytes d = md5.hash (bv p) ⦄ := by
+      outLen d.id = 16 ∧ digestBytes d = md5.hash (bv p) ⦄ := by
   obtain ⟨a, s⟩ := c
   obtain ⟨rfl, hc⟩ := hc
   rcases s with _ | ⟨h | h | h | h | h | h | h | h | h⟩ <;> simp only [Md5StateOf] at hc
@@ -667,10 +664,10 @@ theorem md5_context_finish_spec (hr : RunsMd5) (p : List U8) (c : high.digest.Co
   · have ⟨⟨e, he⟩, _⟩ := hr
     unfold high.digest.Context.finish high.digest.State.finish high.digest.Hashing.finish
     rw [he, bind_ok]
-    simp only [high.digest.Md5Context.Insts.RindHighHashHashContext.finish, high.digest.MD5,
+    simp only [high.digest.Md5Context.Insts.RindHighHashHashContext.finish,
       bind_ok, lift]
     step with md5_ctx_finish_spec hr p _ hc as ⟨out, hout⟩
-    apply WP.spec_mono (digest_new_spec .MD5 (Array.to_slice out) (by simp [outLen, Slice.length]))
+    apply WP.spec_mono (digest_new_spec .Md5 (Array.to_slice out) (by simp [outLen, Slice.length]))
     rintro d ⟨hd1, hd2⟩
     exact ⟨by rw [hd1]; rfl, by rw [hd2, Array.val_to_slice, hout]⟩
 
@@ -698,7 +695,7 @@ theorem md5_context_spec (hr : RunsMd5) (chunks : List (Slice U8)) :
       let c ← high.digest.Context.new .MD5
       let c ← chunks.foldlM high.digest.Context.update c
       high.digest.Context.finish c) ⦃ d =>
-      outLen d.algorithm = 16 ∧ digestBytes d = md5.hash (bv (chunks.flatMap (·.val))) ⦄ := by
+      outLen d.id = 16 ∧ digestBytes d = md5.hash (bv (chunks.flatMap (·.val))) ⦄ := by
   step with md5_context_new_spec as ⟨c, hc⟩
   step with md5_context_updates_spec hr chunks c [] hc as ⟨c', hc'⟩
   simpa using md5_context_finish_spec hr _ c' hc'

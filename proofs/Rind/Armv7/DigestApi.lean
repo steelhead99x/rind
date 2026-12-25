@@ -17,7 +17,7 @@ def Sha256ContextOf (p : List U8) (c : high.digest.Context) : Prop :=
 theorem sha256_digest (hb : Sha256Blocks) (data : Slice U8) (hl : data.length ≤ maxInput)
     (hsl : data.length < 2 ^ 32) :
     high.digest.digest .SHA256 data ⦃ d =>
-      outLen d.algorithm = 32 ∧ digestBytes d = sha256.hash (bv data.val) ⦄ := by
+      outLen d.id = 32 ∧ digestBytes d = sha256.hash (bv data.val) ⦄ := by
   obtain ⟨e, he⟩ := hb.entry
   unfold high.digest.digest
   rw [he, bind_ok]
@@ -63,7 +63,7 @@ theorem sha256_context_update (hb : Sha256Blocks) (p : List U8) (c : high.digest
 theorem sha256_context_finish (hb : Sha256Blocks) (p : List U8) (c : high.digest.Context)
     (hc : Sha256ContextOf p c) (hl : p.length ≤ maxInput) :
     high.digest.Context.finish c ⦃ d =>
-      outLen d.algorithm = 32 ∧ digestBytes d = sha256.hash (bv p) ⦄ := by
+      outLen d.id = 32 ∧ digestBytes d = sha256.hash (bv p) ⦄ := by
   obtain ⟨a, s⟩ := c
   obtain ⟨rfl, hc⟩ := hc
   rcases s with _ | ⟨h | h | h | h | h | h | h | h | h⟩ <;> simp only at hc
@@ -99,13 +99,11 @@ into slices that each fit armv7's address space. -/
 theorem sha256_context (hb : Sha256Blocks) (chunks : List (Slice U8))
     (hl : (chunks.flatMap (·.val)).length ≤ maxInput) (hsl : ∀ b ∈ chunks, b.length < 2 ^ 32) :
     (do
-      let a ← high.digest.SHA256
-      let c ← high.digest.Context.new a
+      let c ← high.digest.Context.new .SHA256
       let c ← chunks.foldlM high.digest.Context.update c
       let d ← high.digest.Context.finish c
       high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d) ⦃ bytes =>
         bytes.length = 32 ∧ bv bytes.val = sha256.hash (bv (chunks.flatMap (·.val))) ⦄ := by
-  simp only [high.digest.SHA256, bind_ok]
   step with sha256_context_new as ⟨c, hc⟩
   have hFresh : Sha256ContextOf [] c := by rw [hc]; exact ⟨rfl, rfl⟩
   step with sha256_context_updates hb chunks c [] hFresh (by simpa using hl) hsl as ⟨c', hc'⟩
@@ -126,7 +124,7 @@ def Sha1ContextOf (p : List U8) (c : high.digest.Context) : Prop :=
 theorem sha1_digest (hb : Sha1Blocks) (data : Slice U8) (hl : data.length ≤ maxInput)
     (hsl : data.length < 2 ^ 32) :
     high.digest.digest .SHA1 data ⦃ d =>
-      outLen d.algorithm = 20 ∧ digestBytes d = sha1.hash (bv data.val) ⦄ := by
+      outLen d.id = 20 ∧ digestBytes d = sha1.hash (bv data.val) ⦄ := by
   obtain ⟨e, he⟩ := hb.entry
   unfold high.digest.digest
   rw [he, bind_ok]
@@ -172,7 +170,7 @@ theorem sha1_context_update (hb : Sha1Blocks) (p : List U8) (c : high.digest.Con
 theorem sha1_context_finish (hb : Sha1Blocks) (p : List U8) (c : high.digest.Context)
     (hc : Sha1ContextOf p c) (hl : p.length ≤ maxInput) :
     high.digest.Context.finish c ⦃ d =>
-      outLen d.algorithm = 20 ∧ digestBytes d = sha1.hash (bv p) ⦄ := by
+      outLen d.id = 20 ∧ digestBytes d = sha1.hash (bv p) ⦄ := by
   obtain ⟨a, s⟩ := c
   obtain ⟨rfl, hc⟩ := hc
   rcases s with _ | ⟨h | h | h | h | h | h | h | h | h⟩ <;> simp only at hc
@@ -208,13 +206,11 @@ into slices that each fit armv7's address space. -/
 theorem sha1_context (hb : Sha1Blocks) (chunks : List (Slice U8))
     (hl : (chunks.flatMap (·.val)).length ≤ maxInput) (hsl : ∀ b ∈ chunks, b.length < 2 ^ 32) :
     (do
-      let a ← high.digest.SHA1
-      let c ← high.digest.Context.new a
+      let c ← high.digest.Context.new .SHA1
       let c ← chunks.foldlM high.digest.Context.update c
       let d ← high.digest.Context.finish c
       high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d) ⦃ bytes =>
         bytes.length = 20 ∧ bv bytes.val = sha1.hash (bv (chunks.flatMap (·.val))) ⦄ := by
-  simp only [high.digest.SHA1, bind_ok]
   step with sha1_context_new as ⟨c, hc⟩
   have hFresh : Sha1ContextOf [] c := by rw [hc]; exact ⟨rfl, rfl⟩
   step with sha1_context_updates hb chunks c [] hFresh (by simpa using hl) hsl as ⟨c', hc'⟩

@@ -160,7 +160,7 @@ with TemporaryDirectory(dir=scratch) as directory:
     write(rind / "X86_64/RsaDispatch.lean", """module
 public import Rind.X86_64.RsaMont
 -- BEGIN x86_64
-public import Rind.X86_64.SignatureBuffer
+public import Rind.X86_64.Buffer
 public import Rind.X86_64.RsaSign
 -- END x86_64
 """)
@@ -196,10 +196,10 @@ public import Rind.X86_64.RsaSign
     assert select("Rind.Armv7.P256") == ["Armv7", "Armv7.Nist", "Der", "ReuseCache"]
     write(rind / "Armv7/P256.lean", "module\n")
     assert select("Rind.Armv7.P256") == ["Armv7", "Armv7.Nist", "Der", "ReuseCache"]
-    # The generated agreement dispatch imports the P-256 family too.
-    write(rind / "X86_64/P256Dispatch.lean", "module\npublic import Rind.X86_64.Nist.Funs\n")
-    assert select("Rind.Armv7.P256Dispatch") == ["Armv7", "Armv7.Nist", "Der", "ReuseCache"]
-    for module in ("Naf", "SignatureBuffer", "P521Scalar", "P521Signature"):
+    # The generated ECDSA dispatch imports the NIST family too.
+    write(rind / "X86_64/EcdsaDispatch.lean", "module\npublic import Rind.X86_64.Nist.Funs\n")
+    assert select("Rind.Armv7.EcdsaDispatch") == ["Armv7", "Armv7.Nist", "Der", "ReuseCache"]
+    for module in ("Naf", "Buffer", "P521Scalar", "P521Signature"):
         assert select(f"Rind.Armv7.{module}") == ["Armv7", "Armv7.Nist", "Der", "ReuseCache"]
     assert select("Rind.Armv7.Funs") == ["Armv7", "Der"]
     for module in ("P256Field", "P384Field", "P384", "P521EcdsaBase", "Nist.P521.Booth"):

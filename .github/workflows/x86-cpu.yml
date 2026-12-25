@@ -16,19 +16,19 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Every model in `admin/x86-cpu`'s MODELS.
+  # The shards `admin/x86-cpu` packs its MODELS into.
   scope:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      models: ${{ steps.models.outputs.models }}
+      shards: ${{ steps.shards.outputs.shards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - id: models
-        run: echo "models=$(admin/x86-cpu matrix)" | tee -a "$GITHUB_OUTPUT"
+      - id: shards
+        run: echo "shards=$(admin/x86-cpu matrix)" | tee -a "$GITHUB_OUTPUT"
 
   # The release tests, built once for every model's job to run: a model
   # changes only which paths the same binaries take.
@@ -67,16 +67,19 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Each model runs the build job's tests and asserts its dispatch paths.
+  # Each shard runs the build job's tests on several models in turn, asserting
+  # each one's dispatch paths. One shard runs only the AVX-512 VL models' SHAKE
+  # signing, which takes 29 minutes a model on a hosted runner without AVX-512,
+  # so the limit covers all five.
   check:
-    name: check (${{ matrix.model }})
+    name: check (${{ matrix.title }})
     needs: [scope, build]
     runs-on: ${{ github.ref == 'refs/heads/main' && github.repository == 'kixel-ai/rind' && fromJSON('["self-hosted","public-async"]') || 'ubuntu-latest' }}
-    timeout-minutes: 135
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.scope.outputs.models) }}
+        include: ${{ fromJSON(needs.scope.outputs.shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,5 +100,5 @@ jobs:
           name: x86-cpu-tests
           path: target
 
-      - name: Check ${{ matrix.model }}
-        run: nix develop .#sde --command admin/x86-cpu test -${{ matrix.sde }}
+      - name: Check ${{ matrix.title }}
+        run: nix develop .#sde --command admin/x86-cpu shard ${{ matrix.shard }}

@@ -79,10 +79,10 @@ def aes128BlockDecCall (block : Std.Array U8 16#usize)
     vectors := volatileV
     onto := fun _ _ => Fixed.onto _ (by simp [contents, refMuts, memoryBytes]) }
 
-def aes128InvertCall (keys : Std.Array (Std.Array U8 16#usize) 11#usize) :=
-  CallDesc.sail (aes.low.aarch64.aes.aes128_invert_asm keys)
-    (registered_sail_program% "rind::low::aarch64::aes::aes128_invert_asm") {
-    args := [(.x0, .refMut (bytes keys))]
+def aes128ExpandInverseCall (key : Std.Array U8 16#usize) :=
+  CallDesc.sail (aes.low.aarch64.aes.aes128_expand_inverse key)
+    (registered_sail_program% "rind::low::aarch64::aes::aes128_expand_inverse_asm") {
+    args := [(.x0, .ref (bytes key)), (.x1, .out 176)]
     clobbers := volatile
     vectors := volatileV
     onto := fun _ _ => Fixed.onto _ (by simp [contents, refMuts, memoryBytes]) }
@@ -148,10 +148,10 @@ def aes192BlockDecCall (block : Std.Array U8 16#usize)
     vectors := volatileV
     onto := fun _ _ => Fixed.onto _ (by simp [contents, refMuts, memoryBytes]) }
 
-def aes192InvertCall (keys : Std.Array (Std.Array U8 16#usize) 13#usize) :=
-  CallDesc.sail (aes.low.aarch64.aes.aes192_invert_asm keys)
-    (registered_sail_program% "rind::low::aarch64::aes::aes192_invert_asm") {
-    args := [(.x0, .refMut (bytes keys))]
+def aes192ExpandInverseCall (key : Std.Array U8 24#usize) :=
+  CallDesc.sail (aes.low.aarch64.aes.aes192_expand_inverse key)
+    (registered_sail_program% "rind::low::aarch64::aes::aes192_expand_inverse_asm") {
+    args := [(.x0, .ref (bytes key)), (.x1, .out 208)]
     clobbers := volatile
     vectors := volatileV
     onto := fun _ _ => Fixed.onto _ (by simp [contents, refMuts, memoryBytes]) }
@@ -217,10 +217,10 @@ def aes256BlockDecCall (block : Std.Array U8 16#usize)
     vectors := volatileV
     onto := fun _ _ => Fixed.onto _ (by simp [contents, refMuts, memoryBytes]) }
 
-def aes256InvertCall (keys : Std.Array (Std.Array U8 16#usize) 15#usize) :=
-  CallDesc.sail (aes.low.aarch64.aes.aes256_invert_asm keys)
-    (registered_sail_program% "rind::low::aarch64::aes::aes256_invert_asm") {
-    args := [(.x0, .refMut (bytes keys))]
+def aes256ExpandInverseCall (key : Std.Array U8 32#usize) :=
+  CallDesc.sail (aes.low.aarch64.aes.aes256_expand_inverse key)
+    (registered_sail_program% "rind::low::aarch64::aes::aes256_expand_inverse_asm") {
+    args := [(.x0, .ref (bytes key)), (.x1, .out 240)]
     clobbers := volatile
     vectors := volatileV
     onto := fun _ _ => Fixed.onto _ (by simp [contents, refMuts, memoryBytes]) }
@@ -432,7 +432,7 @@ inductive PointSelectLinked : {α : Type} → ArmPilot.Routine.SailCall α → P
 inductive AesLinked : {α : Type} → ArmPilot.Routine.SailCall α → Prop where
   | aes128Block (block round_keys out) : AesLinked (aes128BlockCall block round_keys out)
   | aes128BlockDec (block round_keys) : AesLinked (aes128BlockDecCall block round_keys)
-  | aes128Invert (keys) : AesLinked (aes128InvertCall keys)
+  | aes128ExpandInverse (key) : AesLinked (aes128ExpandInverseCall key)
   | aes128Expand (key) : AesLinked (aes128ExpandCall key)
   | aes128Ctr8 (nonce round_keys chunks counter) (hchunks : 128 * chunks.length < 2 ^ 63) :
       AesLinked (aes128Ctr8Call nonce round_keys chunks counter hchunks)
@@ -442,7 +442,7 @@ inductive AesLinked : {α : Type} → ArmPilot.Routine.SailCall α → Prop wher
       AesLinked (aes128CbcDecryptCall iv round_keys blocks hblocks)
   | aes192Block (block round_keys out) : AesLinked (aes192BlockCall block round_keys out)
   | aes192BlockDec (block round_keys) : AesLinked (aes192BlockDecCall block round_keys)
-  | aes192Invert (keys) : AesLinked (aes192InvertCall keys)
+  | aes192ExpandInverse (key) : AesLinked (aes192ExpandInverseCall key)
   | aes192Expand (key) : AesLinked (aes192ExpandCall key)
   | aes192Ctr8 (nonce round_keys chunks counter) (hchunks : 128 * chunks.length < 2 ^ 63) :
       AesLinked (aes192Ctr8Call nonce round_keys chunks counter hchunks)
@@ -452,7 +452,7 @@ inductive AesLinked : {α : Type} → ArmPilot.Routine.SailCall α → Prop wher
       AesLinked (aes192CbcDecryptCall iv round_keys blocks hblocks)
   | aes256Block (block round_keys out) : AesLinked (aes256BlockCall block round_keys out)
   | aes256BlockDec (block round_keys) : AesLinked (aes256BlockDecCall block round_keys)
-  | aes256Invert (keys) : AesLinked (aes256InvertCall keys)
+  | aes256ExpandInverse (key) : AesLinked (aes256ExpandInverseCall key)
   | aes256Expand (key) : AesLinked (aes256ExpandCall key)
   | aes256Ctr8 (nonce round_keys chunks counter) (hchunks : 128 * chunks.length < 2 ^ 63) :
       AesLinked (aes256Ctr8Call nonce round_keys chunks counter hchunks)

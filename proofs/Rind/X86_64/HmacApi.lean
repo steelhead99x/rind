@@ -136,7 +136,7 @@ theorem keyed_sign_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (key : List 
     (k : high.hmac.Key) (hk : KeyOf a key k) (m : Slice U8)
     (hm : hmacBlock a + m.length ≤ maxInput) /- armv7: (hm32 : m.length < 2 ^ 32) -/ :
     high.hmac.Keyed.sign k m ⦃ d =>
-      outLen d.algorithm = tagLen a ∧ digestBytes d = hmacOf a key (bv m.val) ⦄ := by
+      outLen d.id = tagLen a ∧ digestBytes d = hmacOf a key (bv m.val) ⦄ := by
   obtain ⟨-, hc⟩ := hr
   cases k <;> obtain ⟨rfl, hk⟩ := hk <;> simp only [high.hmac.Keyed.sign]
   · exact hmac_sign_spec (sha1_hashSpec hc) key _ hk m hm /- armv7: hm32 -/
@@ -151,7 +151,7 @@ theorem sign_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (key : List Byte)
     (k : high.hmac.Key) (hk : KeyOf a key k) (m : Slice U8)
     (hm : hmacBlock a + m.length ≤ maxInput) /- armv7: (hm32 : m.length < 2 ^ 32) -/ :
     high.hmac.sign k m ⦃ d =>
-      outLen d.algorithm = tagLen a ∧ digestBytes d = hmacOf a key (bv m.val) ⦄ := by
+      outLen d.id = tagLen a ∧ digestBytes d = hmacOf a key (bv m.val) ⦄ := by
   have := keyed_sign_spec a hr key k hk m hm /- armv7: hm32 -/
   obtain ⟨⟨e, he⟩, -⟩ := hr
   unfold high.hmac.sign
@@ -246,7 +246,7 @@ theorem stream_finish_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (key : Li
     (p : List U8) (s : high.hmac.Streaming) (hs : StreamOf a key p s)
     (hm : hmacBlock a + p.length ≤ maxInput) :
     high.hmac.Streaming.finish s ⦃ d =>
-      outLen d.algorithm = tagLen a ∧ digestBytes d = hmacOf a key (bv p) ⦄ := by
+      outLen d.id = tagLen a ∧ digestBytes d = hmacOf a key (bv p) ⦄ := by
   obtain ⟨-, hc⟩ := hr
   cases s <;> obtain ⟨rfl, hs⟩ := hs <;> simp only [high.hmac.Streaming.finish]
   · exact hmac_finish_spec (sha1_hashSpec hc) key p _ hs hm
@@ -262,7 +262,7 @@ theorem stream_sign_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (key : List
     (p : List U8) (s : high.hmac.Streaming) (hs : StreamOf a key p s)
     (hm : hmacBlock a + p.length ≤ maxInput) :
     high.hmac.Streaming.sign s ⦃ r =>
-      outLen r.1.algorithm = tagLen a ∧ digestBytes r.1 = hmacOf a key (bv p) ∧
+      outLen r.1.id = tagLen a ∧ digestBytes r.1 = hmacOf a key (bv p) ∧
         StreamOf a key [] r.2 ⦄ := by
   obtain ⟨-, hc⟩ := hr
   cases s <;> obtain ⟨rfl, hs⟩ := hs <;> simp only [high.hmac.Streaming.sign]
@@ -282,7 +282,7 @@ theorem context_sign_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (key : Lis
     (p : List U8) (s : high.hmac.Context) (hs : StreamOf a key p s)
     (hm : hmacBlock a + p.length ≤ maxInput) :
     high.hmac.Context.sign s ⦃ d =>
-      outLen d.algorithm = tagLen a ∧ digestBytes d = hmacOf a key (bv p) ⦄ := by
+      outLen d.id = tagLen a ∧ digestBytes d = hmacOf a key (bv p) ⦄ := by
   have := stream_finish_spec a hr key p s hs hm
   obtain ⟨⟨e, he⟩, -⟩ := hr
   unfold high.hmac.Context.sign
@@ -295,7 +295,7 @@ theorem context_sign_reset_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (key
     (p : List U8) (s : high.hmac.Context) (hs : StreamOf a key p s)
     (hm : hmacBlock a + p.length ≤ maxInput) :
     high.hmac.Context.sign_reset s ⦃ r =>
-      outLen r.1.algorithm = tagLen a ∧ digestBytes r.1 = hmacOf a key (bv p) ∧
+      outLen r.1.id = tagLen a ∧ digestBytes r.1 = hmacOf a key (bv p) ∧
         StreamOf a key [] r.2 ⦄ := by
   have := stream_sign_spec a hr key p s hs hm
   obtain ⟨⟨e, he⟩, -⟩ := hr

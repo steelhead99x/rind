@@ -9,7 +9,7 @@ set_option linter.dupNamespace false
 
 /-! The rind types the translation for 32-bit microcontrollers leaves opaque.
 `Rind.Mcu.DigestDispatch` models `Ops`, and `Rind.Mcu.DigestAlgorithm`
-`Algorithm` and `Digest`. -/
+`Algorithm`. -/
 
 namespace rind.mcu
 

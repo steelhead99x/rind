@@ -169,5 +169,4 @@ theorem `vg_sha512_compress_sha512_spec`. For the HOL Light proof,
 VG's, `Rind/VgPbkdf2.lean` proves VG's spec `Rind/Sha2.lean`'s. The
 digest API reaches each hash through function pointers too, which
 `Rind/X86_64/DigestDispatch.lean` models, and `Rind/X86_64/DigestAlgorithm.lean`
-models the `Algorithm` statics that hold them, and `Digest`, whose
-`&'static Algorithm` Aeneas cannot end a borrow of `Digest` across.
+models the `Algorithm` that holds them as which hash it is.

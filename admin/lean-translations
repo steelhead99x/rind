@@ -211,7 +211,7 @@ while ((${#stack[@]} > 0)); do
         # P-521's Booth copy uses the byte lemmas in X25519Bytes.
         Armv7.P256Field|Armv7.P384Field|Armv7.P384|Armv7.P521EcdsaBase|Armv7.Nist.P521.Booth)
             echo Armv7.Nist Armv7.Curve25519 Armv7 Der ReuseCache ;;
-        Armv7.Nist.*|Armv7.P384*|Armv7.P521*|Armv7.Naf|Armv7.SignatureBuffer) echo Armv7.Nist Armv7 Der ReuseCache ;;
+        Armv7.Nist.*|Armv7.P384*|Armv7.P521*|Armv7.Naf|Armv7.Buffer) echo Armv7.Nist Armv7 Der ReuseCache ;;
         Armv7.*) echo Armv7 Der ;;
         Mcu.*) echo Mcu Der ;;
         Der.*) echo Der ;;

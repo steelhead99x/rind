@@ -412,5 +412,19 @@ theorem to_pkcs1_der_spec (h : Runs) (key : high.rsa.VerifyingKey) {N E : Nat}
   · simpa [hsl, List.slice, encRsaPub] using ho
   · simp [hsl, List.slice]
 
+/-- The encoding of a loaded key fits the public-key buffer. -/
+theorem pkcs1_der_fits (h : Runs) {key : high.rsa.VerifyingKey} {N E : Nat}
+    (hk : KeyLoaded key N E) (he : E < 2 ^ 33) :
+    high.rsa.VerifyingKey.to_pkcs1_der key (Array.repeat 1088#usize 0#u8).to_slice ⦃ r _ =>
+      ∃ s, r = .Ok s ∧ s.val = encRsaPub N E ∧ s.length ≤ 1088 ⦄ := by
+  apply WP.spec_mono (to_pkcs1_der_spec h key hk he _ (by
+    simp only [Slice.length, Array.val_to_slice]; exact (Array.repeat 1088#usize 0#u8).property))
+  rintro ⟨r, out⟩ ⟨s, rfl, hs, hl, ht⟩
+  refine ⟨s, rfl, hs, ?_⟩
+  have h := congrArg List.length ht
+  rw [List.length_take] at h
+  unfold Slice.length at *
+  omega
+
 end rsaDer
 end rind.x86_64

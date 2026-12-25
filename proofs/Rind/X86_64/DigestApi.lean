@@ -35,7 +35,7 @@ theorem hashing_update_spec (hs : HashSpec inst H B L max Abs CAbs)
 theorem hashing_finish_spec (hs : HashSpec inst H B L max Abs CAbs)
     (V : high.digest.Variant C) (hV : V.hashHashContextInst = inst.HashContextInst)
     (p : List U8) (h : high.digest.Hashing C) (hc : CAbs p h.context) (hl : p.length ≤ max) :
-    high.digest.Hashing.finish V h ⦃ d => outLen d.algorithm = L ∧ digestBytes d = H (bv p) ⦄ := by
+    high.digest.Hashing.finish V h ⦃ d => outLen d.id = L ∧ digestBytes d = H (bv p) ⦄ := by
   unfold high.digest.Hashing.finish
   rw [hV]
   exact hs.finish p _ hc hl
@@ -106,7 +106,7 @@ def CtxOf (a : high.digest.Algorithm) (p : List U8) (c : high.digest.Context) : 
 theorem digest_spec (a : high.digest.Algorithm) (hr : RunsDigest a) (data : Slice U8)
     (hl : data.length ≤ maxInput) :
     high.digest.digest a data ⦃ d =>
-      outLen d.algorithm = outLen a ∧ digestBytes d = digestHash a (bv data.val) ⦄ := by
+      outLen d.id = outLen a.id ∧ digestBytes d = digestHash a (bv data.val) ⦄ := by
   obtain ⟨ha, ⟨e, he⟩, hb⟩ := hr
   unfold high.digest.digest
   rw [he, bind_ok]
@@ -159,7 +159,7 @@ theorem digest_ctx_update_spec (a : high.digest.Algorithm) (hr : RunsDigest a) (
 theorem digest_ctx_finish_spec (a : high.digest.Algorithm) (hr : RunsDigest a) (p : List U8)
     (c : high.digest.Context) (hc : CtxOf a p c) (hl : p.length ≤ maxInput) :
     high.digest.Context.finish c ⦃ d =>
-      outLen d.algorithm = outLen a ∧ digestBytes d = digestHash a (bv p) ⦄ := by
+      outLen d.id = outLen a.id ∧ digestBytes d = digestHash a (bv p) ⦄ := by
   obtain ⟨a', s⟩ := c
   obtain ⟨rfl, hc⟩ := hc
   rcases s with _ | ⟨h | h | h | h | h | h | h | h | h⟩ <;> simp only [StateOf] at hc

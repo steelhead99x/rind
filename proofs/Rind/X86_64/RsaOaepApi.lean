@@ -8,8 +8,8 @@ open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 # RSAES-OAEP from the x86_64 API
 
 Aeneas translates both operations from `high::rsa` down, and the returned
-buffers' `AsRef`. As for signatures, we model the function pointers and
-`Buffer::write` above them. `admin/prove` checks this quote against the Rust:
+buffers' `AsRef`. As for signatures, we model the function pointers
+above them. `admin/prove` checks this quote against the Rust:
 
 ```rust
 pub(crate) struct ZeroableRef<T: 'static>(Option<&'static T>);
@@ -71,8 +71,10 @@ pub struct DecryptingKey {
     }
 
     pub fn decrypt(&self, ciphertext: &[u8], label: &[u8]) -> Result<Plaintext, Error> {
-        Buffer::write(|output| (self.algorithm().decrypt)(&self.key, output, ciphertext, label))
-            .map(Plaintext)
+        let _entry = low::Entry::new_secret();
+        let mut output = [0; MAX_PUBLIC_MODULUS_BYTES];
+        let plaintext = (self.algorithm().decrypt)(&self.key, &mut output, ciphertext, label)?;
+        Ok(Plaintext(Buffer::from_slice(plaintext)))
     }
 
 pub struct EncryptingKey {
@@ -87,7 +89,7 @@ pub struct EncryptingKey {
 
     fn new_unchecked(algorithm: &'static OaepAlgorithm, key: rsa::VerifyingKey) -> Self {
         Self {
-            encoding: Buffer::encode(|output| key.to_pkcs1_der(output)),
+            encoding: Buffer::encoded(key.to_pkcs1_der(&mut [0; rsa::MAX_PUBLIC_KEY_LEN])),
             algorithm: low::ZeroableRef::new(algorithm),
             key,
             _align: [],
@@ -99,8 +101,9 @@ pub struct EncryptingKey {
     }
 
     pub fn encrypt(&self, message: &[u8], label: &[u8]) -> Result<Ciphertext, Error> {
-        Buffer::write(|output| (self.algorithm().encrypt)(&self.key, output, message, label))
-            .map(Ciphertext)
+        let mut output = [0; MAX_PUBLIC_MODULUS_BYTES];
+        let ciphertext = (self.algorithm().encrypt)(&self.key, &mut output, message, label)?;
+        Ok(Ciphertext(Buffer::from_slice(ciphertext)))
     }
 
 ```
@@ -145,13 +148,24 @@ structure DecryptingKey where
 
 /-- `EncryptingKey::encrypt`. -/
 def EncryptingKey.encrypt (self : EncryptingKey) (message label : Slice U8) :
-    Result (core.result.Result rsa.high.oaep.Ciphertext error.Error) :=
-  high.signature.Buffer.write 1024#usize fun out => self.algorithm.encrypt self.key out message label
+    Result (core.result.Result rsa.high.oaep.Ciphertext error.Error) := do
+  let (r, _) ← self.algorithm.encrypt self.key (Array.repeat 1024#usize 0#u8).to_slice message label
+  match r with
+  | .Err e => ok (.Err e)
+  | .Ok output =>
+    let buffer ← high.signature.Buffer.from_slice 1024#usize output
+    ok (.Ok buffer)
 
 /-- `DecryptingKey::decrypt` takes its algorithm from the public key. -/
 def DecryptingKey.decrypt (self : DecryptingKey) (ciphertext label : Slice U8) :
-    Result (core.result.Result rsa.high.oaep.Plaintext error.Error) :=
-  high.signature.Buffer.write 1024#usize fun out => self.public.algorithm.decrypt self.key out ciphertext label
+    Result (core.result.Result rsa.high.oaep.Plaintext error.Error) := do
+  let _ ← low.entry.Entry.new_secret
+  let (r, _) ← self.public.algorithm.decrypt self.key (Array.repeat 1024#usize 0#u8).to_slice ciphertext label
+  match r with
+  | .Err e => ok (.Err e)
+  | .Ok output =>
+    let buffer ← high.signature.Buffer.from_slice 1024#usize output
+    ok (.Ok buffer)
 
 end high.oaep
 
@@ -164,12 +178,16 @@ private theorem oaep_write_spec
       match r with
       | .Ok s => P (.Ok (bv s.val)) ∧ out'.length = out.length ∧ out'.val.take s.length = s.val
       | .Err e => P (.Err e) ⦄) :
-    high.signature.Buffer.write 1024#usize write ⦃ r =>
+    (do
+      let (r, _) ← write (Array.repeat 1024#usize 0#u8).to_slice
+      match r with
+      | .Err e => ok (core.result.Result.Err e)
+      | .Ok output =>
+        let buffer ← high.signature.Buffer.from_slice 1024#usize output
+        ok (core.result.Result.Ok buffer)) ⦃ (r : core.result.Result (high.signature.Buffer 1024#usize) error.Error) =>
       match r with
       | .Ok b => high.signature.Buffer.Insts.CoreConvertAsRefSliceU8.as_ref b ⦃ s => P (.Ok (bv s.val)) ⦄
       | .Err e => P (.Err e) ⦄ := by
-  unfold high.signature.Buffer.write high.signature.Buffer.new
-  simp only [lift, bind_ok, Array.to_slice_mut]
   have hz : (Array.repeat 1024#usize 0#u8).to_slice.length = 1024 := by
     simp only [Slice.length, Array.val_to_slice]; exact (Array.repeat 1024#usize 0#u8).property
   apply WP.spec_bind (hw _ hz)
@@ -184,11 +202,10 @@ private theorem oaep_write_spec
       rw [List.length_take] at h
       unfold Slice.length at *
       omega
-    simp only [WP.spec_ok]
-    apply WP.spec_mono (buffer_as_ref_spec _ (by exact hs))
+    apply WP.spec_bind (buffer_from_slice_spec (N := 1024#usize) s hs)
     intro b hb
-    rw [hb, Array.from_slice_val _ _ hl]
-    exact ht.symm ▸ hp
+    simp only [WP.spec_ok]
+    exact WP.spec_mono hb fun _ hb => hb ▸ hp
 
 /-- The leading zero octet of a full-width OAEP block puts its representative
 below the modulus, even when the top byte of the modulus is only one. -/
@@ -236,7 +253,7 @@ set_option maxHeartbeats 2000000 in
 /-- `EncryptingKey::encrypt` returns RFC 8017 section 7.1.1's ciphertext
 for the seed drawn, or the length or randomness error. -/
 theorem rsa_oaep_encrypt_spec (h : Runs) {L : Usize} (hs : HashSpec inst H B L.val max Abs CAbs)
-    (hnew : inst.new ⦃ c => CAbs [] c ⦄) (hz : inst.zeroed_output ⦃ d => outLen d.algorithm = L.val ⦄)
+    (hnew : inst.new ⦃ c => CAbs [] c ⦄) (hz : inst.zeroed_output ⦃ d => outLen d.id = L.val ⦄)
     (hL : 0 < L.val) (hmax : 2048 ≤ max) (hf : getrandom.Returns L)
     (pk : high.oaep.EncryptingKey) (ha : pk.algorithm = high.oaep.algorithmFor inst)
     (N E : Nat) (hk : KeyLoaded pk.key N E)
@@ -255,9 +272,10 @@ theorem rsa_oaep_encrypt_spec (h : Runs) {L : Usize} (hs : HashSpec inst H B L.v
   have hn : 0 < N := by omega
   unfold high.oaep.EncryptingKey.encrypt
   rw [ha]
-  apply oaep_write_spec _ (OaepEncrypted N E H L (bv label.val) (bv message.val))
+  apply oaep_write_spec
+    (fun out => high.rsa.VerifyingKey.encrypt_oaep inst pk.key out message label) (OaepEncrypted N E H L (bv label.val) (bv message.val))
   intro out hout
-  simp only [high.oaep.algorithmFor, high.rsa.VerifyingKey.encrypt_oaep]
+  simp only [high.rsa.VerifyingKey.encrypt_oaep]
   step with new_secret_spec h
   step with modulus_len_bytes_spec pk.key hinv as ⟨k, hkv⟩
   rw [hN] at hkv
@@ -358,7 +376,7 @@ set_option maxHeartbeats 2000000 in
 /-- `DecryptingKey::decrypt` implements RFC 8017 section 7.1.2 with RSADP
 by the CRT, subject to the same fault check as signing. -/
 theorem rsa_oaep_decrypt_spec (h : Runs) {L : Nat} (hs : HashSpec inst H B L max Abs CAbs)
-    (hnew : inst.new ⦃ c => CAbs [] c ⦄) (hz : inst.zeroed_output ⦃ d => outLen d.algorithm = L ⦄)
+    (hnew : inst.new ⦃ c => CAbs [] c ⦄) (hz : inst.zeroed_output ⦃ d => outLen d.id = L ⦄)
     (hL : 0 < L) (hmax : 2048 ≤ max) (held : low.entry.Entry.assert_held = ok ())
 -- BEGIN x86_64
     (adx : Option low.x86_64.cpu.HaveBmi2Adx) (hadx : low.x86_64.cpu.HaveBmi2Adx.check = ok adx)
@@ -385,10 +403,12 @@ theorem rsa_oaep_decrypt_spec (h : Runs) {L : Nat} (hs : HashSpec inst H B L max
   have hkey : ∀ c, keyRsasp1 dk.key c = rsasp1Crt P Q DP DQ QI c := by
     intro c; unfold keyRsasp1; rw [hP, hQ, hDP, hDQ, hQI]
   unfold high.oaep.DecryptingKey.decrypt
+  step with new_secret_spec h
   rw [ha]
-  apply oaep_write_spec _ (OaepDecrypted N E P Q DP DQ QI H L (bv label.val) (bv ciphertext.val))
+  apply oaep_write_spec
+    (fun out => high.rsa.SigningKey.decrypt_oaep inst dk.key out ciphertext label) (OaepDecrypted N E P Q DP DQ QI H L (bv label.val) (bv ciphertext.val))
   intro out hout
-  simp only [high.oaep.algorithmFor, high.rsa.SigningKey.decrypt_oaep, mid.rsa_priv.RsaPrivateKey.modulus_len_bytes]
+  simp only [high.rsa.SigningKey.decrypt_oaep, mid.rsa_priv.RsaPrivateKey.modulus_len_bytes]
   step with new_secret_spec h
   step with modulus_len_bytes_spec dk.key.public hinv.1 as ⟨k, hkv⟩
   have hk1024 : k.val ≤ 1024 := by rw [hkv, octetLen]; omega
@@ -473,7 +493,7 @@ theorem OaepDecrypted.valid {N E D P Q DP DQ QI L : Nat} {H : List Byte → List
 /-- `DecryptingKey::decrypt` with a key whose factors are prime, from the CRT
 relations its loader checked: RFC 8017 section 7.1.2 with `d`. -/
 theorem rsa_oaep_decrypt_valid_spec (h : Runs) {L : Nat} (hs : HashSpec inst H B L max Abs CAbs)
-    (hnew : inst.new ⦃ c => CAbs [] c ⦄) (hz : inst.zeroed_output ⦃ d => outLen d.algorithm = L ⦄)
+    (hnew : inst.new ⦃ c => CAbs [] c ⦄) (hz : inst.zeroed_output ⦃ d => outLen d.id = L ⦄)
     (hL : 0 < L) (hmax : 2048 ≤ max) (held : low.entry.Entry.assert_held = ok ())
 -- BEGIN x86_64
     (adx : Option low.x86_64.cpu.HaveBmi2Adx) (hadx : low.x86_64.cpu.HaveBmi2Adx.check = ok adx)

@@ -1,7 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
 module
-public import RindIsa.X86_64.GhashClmul
 public import RindIsa.X86_64.Vpaes
 @[expose] public section
 
@@ -19,8 +18,9 @@ the counter, then each round key and each block of data.
 
 namespace Rind.X86_64.AesCtr
 open VG VG.X86_64
-open Rind.X86_64.GhashClmul (x alu)
-open Rind.X86_64.Vpaes (m)
+open Rind.X86_64.Vpaes (m x)
+
+def alu (op : AluOp) (d : Reg) (src : Src) : Instr := .vg (.alu op d src)
 
 /-- The register of block `i`, below 8. -/
 def lane : Nat → XReg

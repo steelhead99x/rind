@@ -112,9 +112,12 @@ impl<P: ParameterSet> PublicKey<P> {
     /// Encodes the public key as a `SubjectPublicKeyInfo` naming its
     /// parameter set.
     pub fn to_spki(&self) -> Spki {
-        Spki::encode::<MAX_SPKI_LEN>(|output| {
-            spki::encode(self.as_ref(), P::ALGORITHM.oid, None, output)
-        })
+        Spki::encoded(spki::encode(
+            self.as_ref(),
+            P::ALGORITHM.oid,
+            None,
+            &mut [0; MAX_SPKI_LEN],
+        ))
     }
 
     /// Verifies `signature` over `message` and `context`, using pure SLH-DSA
@@ -207,17 +210,19 @@ impl<P: ParameterSet> KeyPair<P> {
     /// Encodes the private key as PKCS#8 v1 (RFC 9909).
     pub fn to_pkcs8(&self) -> Pkcs8 {
         let _entry = low::Entry::new_secret();
-        Pkcs8::encode::<MAX_PKCS8_LEN>(|output| {
-            let bytes = pkcs8::Key::construct(
-                self.pair.secret_key().as_ref(),
-                None,
-                P::ALGORITHM.oid.clone(),
-                None,
-            )
-            .encode(output)?;
+        let mut output = [0; MAX_PKCS8_LEN];
+        let encoding = pkcs8::Key::construct(
+            self.pair.secret_key().as_ref(),
+            None,
+            P::ALGORITHM.oid.clone(),
+            None,
+        )
+        .encode(&mut output)
+        .map(|bytes| {
             low::ct::public_slice(bytes);
-            Ok(bytes)
-        })
+            &*bytes
+        });
+        Pkcs8::encoded(encoding)
     }
 
     /// Returns the public key, which verifies what this key pair signs.

@@ -173,7 +173,7 @@ theorem labels_extract_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (sid : L
     (l : high.hpke.Labels) (hl : LabelsOf a sid l) (salt label ikm : Slice U8)
     (hs : salt.length ≤ 2 ^ 56) (hlab : label.length ≤ 2 ^ 56) (hikm : ikm.length ≤ 2 ^ 56) :
     high.hpke.Labels.extract l salt label ikm ⦃ d =>
-      outLen d.algorithm = tagLen a ∧
+      outLen d.id = tagLen a ∧
         digestBytes d = labeledExtract (hmacOf a) sid (bv salt.val) (bv label.val) (bv ikm.val) ⦄ := by
   have hmax := maxInput_ge
   have hb := hmacBlock_le a

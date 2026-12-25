@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 /-!
 # RSA prime candidates
 
-The last two draws may be arbitrary byte strings of the requested length.
+Draws may be arbitrary byte strings of the requested length.
 Forcing the top two bits makes the product full-width even at the lower
 bound, and forcing the bottom bit makes both inputs to derivation odd.
 -/
@@ -15,27 +15,18 @@ bound, and forcing the bottom bit makes both inputs to derivation odd.
 namespace rind.x86_64.rsaGen
 open rind.x86_64.rsa PrivKey
 
-inductive Size where
-  | rsa2048 | rsa3072 | rsa4096 | rsa6144 | rsa8192
+abbrev Size := mid.rsa_key_size.RsaKeySize
 
 def Size.words : Size → Usize
-  | .rsa2048 => 16#usize
-  | .rsa3072 => 24#usize
-  | .rsa4096 => 32#usize
-  | .rsa6144 => 48#usize
-  | .rsa8192 => 64#usize
+  | .Rsa2048 => 16#usize
+  | .Rsa3072 => 24#usize
+  | .Rsa4096 => 32#usize
+  | .Rsa6144 => 48#usize
+  | .Rsa8192 => 64#usize
 
 def Size.bits (s : Size) := 64 * s.words.val
 
 theorem Size.bounds (s : Size) : 1024 ≤ s.bits ∧ s.words.val ≤ 64 := by cases s <;> decide
-
-def Size.bytes (s : Size) := Usize.ofNatCore (8 * s.words.val) (by have := s.bounds.2; scalar_tac)
-
-theorem Size.bytes_val (s : Size) : s.bytes.val = 8 * s.words.val := by simp [Size.bytes]
-
-structure Trial (s : Size) where
-  first : Std.Array U8 s.bytes
-  second : Std.Array U8 s.bytes
 
 def Full (bits p : Nat) := 6 * 2 ^ (bits - 3) ≤ p ∧ p < 2 ^ bits ∧ p % 2 = 1
 
@@ -113,15 +104,14 @@ private theorem forced (s : Size) (b : Slice U8) (hl : b.length = 8 * s.words.va
       ← getElem!_pos]
     omega
 
-theorem candidate_spec (s : Size) (b : Std.Array U8 s.bytes) :
-    mid.rsa_priv.generate.candidate b.to_slice ⦃ r _ => ∃ p, r = .Ok p ∧ Candidate s p ⦄ := by
-  have hl : b.to_slice.length = 8 * s.words.val := by simp [s.bytes_val]
+theorem candidate_spec (s : Size) (b : Slice U8) (hl : b.length = 8 * s.words.val) :
+    mid.rsa_priv.generate.candidate b ⦃ r _ => ∃ p, r = .Ok p ∧ Candidate s p ⦄ := by
   have hb : 1024 ≤ 64 * s.words.val := s.bounds.1
   unfold mid.rsa_priv.generate.candidate
   simp only [lift,bind_ok]
   step as ⟨u,_⟩
   step as ⟨t,ht⟩
-  have htl : t.length = 8 * s.words.val := by simp [ht,s.bytes_val]
+  have htl : t.length = 8 * s.words.val := by simp [ht,hl]
   step as ⟨j,hj⟩
   step as ⟨v,_⟩
   step as ⟨z,hz⟩
@@ -129,7 +119,7 @@ theorem candidate_spec (s : Size) (b : Std.Array U8 s.bytes) :
   have hj' : j.val = z.length - 1 := by scalar_tac
   have hhi : 192 ≤ z.val[0]!.val := by
     rw [hz, Slice.set_val_eq, rind.Loop.getElem!_set_ne _ _ _ _ (by omega), ht, Slice.set_val_eq, show (0#usize).val = 0 by rfl,
-      rind.Loop.getElem!_set_self _ _ _ (by change 0 < b.to_slice.length; omega), UScalar.val_or]
+      rind.Loop.getElem!_set_self _ _ _ (by rw [← Slice.length]; omega), UScalar.val_or]
     exact Nat.right_le_or
   have hlo : z.val[z.length-1]!.val % 2 = 1 := by
     rw [← hj', hz, Slice.set_val_eq, rind.Loop.getElem!_set_self _ _ _ (by rw [← Slice.length]; omega), UScalar.val_or]

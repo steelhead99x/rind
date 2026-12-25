@@ -1,6 +1,7 @@
 # Outside site/, files the build reads or links with a fragment, except the
 # proof headings checked by admin/ledger. sh/test_affected.py checks that
-# these paths select both the site task and the deploy workflow.
+# these paths select the site task. The deploy workflow's schedule covers them,
+# and its push filter those to deploy at once.
 README.md
 docs/benchmarks.md
 docs/migrating/guide.md

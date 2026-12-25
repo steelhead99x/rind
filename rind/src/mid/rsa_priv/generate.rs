@@ -23,8 +23,8 @@ use crate::mid::rsa_key_size::RsaKeySize;
 )]
 pub(super) fn generate_key(
     size: RsaKeySize,
-    candidate_random: &mut dyn RandomSource,
-    checks_random: &mut dyn RandomSource,
+    candidate_random: &mut impl RandomSource,
+    checks_random: &mut impl RandomSource,
 ) -> Result<super::RsaPrivateKey, Error> {
     let len = size.prime_bits() / 64;
 
@@ -36,27 +36,41 @@ pub(super) fn generate_key(
 
     loop {
         let p = random_prime(size, candidate_random, checks_random)?;
-        let (p, q) = loop {
-            let q = random_prime(size, candidate_random, checks_random)?;
-
-            if public(p.equals(&q)) == 1 {
-                // for the set of `RsaSizes` supported here, choosing p == q
-                // means `random` is hosed.
-                return Err(Error::RngFailed);
-            }
-
-            let (hi, lo) = ordered(&p, &q, len)?;
-
-            // A.1.3 step 5.4: draw q again if |p - q| <= 2 ^ (nlen / 2 - 100).
-            if public(min_distance.less_than(&hi.sub(&lo))) == 1 {
-                break (hi, lo);
-            }
-        };
+        let (p, q) = pair(&p, size, &min_distance, candidate_random, checks_random)?;
 
         if let Some(key) = finish(p, q, len)? {
             return Ok(key);
         }
         // e divides p - 1 or q - 1, or d is too small. Discard both.
+    }
+}
+
+/// Draws a second prime until it is more than `min_distance` from `p`, and
+/// returns the two as [`ordered`] does.
+///
+/// Its own function because Aeneas cannot translate a loop within a loop.
+fn pair(
+    p: &MaxPosInt,
+    size: RsaKeySize,
+    min_distance: &MaxPosInt,
+    candidate_random: &mut impl RandomSource,
+    checks_random: &mut impl RandomSource,
+) -> Result<(MaxPosInt, MaxPosInt), Error> {
+    loop {
+        let q = random_prime(size, candidate_random, checks_random)?;
+
+        if public(p.equals(&q)) == 1 {
+            // for the set of `RsaSizes` supported here, choosing p == q
+            // means `random` is hosed.
+            return Err(Error::RngFailed);
+        }
+
+        let (hi, lo) = ordered(p, &q, size.prime_bits() / 64)?;
+
+        // A.1.3 step 5.4: draw q again if |p - q| <= 2 ^ (nlen / 2 - 100).
+        if public(min_distance.less_than(&hi.sub(&lo))) == 1 {
+            return Ok((hi, lo));
+        }
     }
 }
 
@@ -107,8 +121,8 @@ fn finish(p: MaxPosInt, q: MaxPosInt, len: usize) -> Result<Option<super::RsaPri
 
 fn random_prime(
     size: RsaKeySize,
-    candidate_random: &mut dyn RandomSource,
-    checks_random: &mut dyn RandomSource,
+    candidate_random: &mut impl RandomSource,
+    checks_random: &mut impl RandomSource,
 ) -> Result<super::RsaPosIntModP, Error> {
     loop {
         match random_prime_one(size, candidate_random, checks_random) {
@@ -125,8 +139,8 @@ fn random_prime(
 )]
 fn random_prime_one(
     size: RsaKeySize,
-    candidate_random: &mut dyn RandomSource,
-    checks_random: &mut dyn RandomSource,
+    candidate_random: &mut impl RandomSource,
+    checks_random: &mut impl RandomSource,
 ) -> Result<Option<super::RsaPosIntModP>, Error> {
     let bytes = size.prime_bits() / 8;
     let mut buffer = [0u8; MAX_PRIVATE_MODULUS_BYTES];
@@ -157,7 +171,7 @@ fn candidate(bytes: &mut [u8]) -> Result<MaxPosInt, Error> {
 fn is_prime(
     candidate: &MaxPosInt,
     size: RsaKeySize,
-    rng: &mut dyn RandomSource,
+    rng: &mut impl RandomSource,
 ) -> Result<bool, Error> {
     let small_primes = PosInt::from_bytes(PRODUCT_OF_SMALL_PRIMES)
         .expect("the product of small primes is 1024 bits, within a MaxPosInt");
@@ -172,7 +186,7 @@ fn is_prime(
 fn miller_rabin(
     w: &MaxPosInt,
     size: RsaKeySize,
-    rng: &mut dyn RandomSource,
+    rng: &mut impl RandomSource,
 ) -> Result<bool, Error> {
     // See FIPS186-5 B.3.1:
     // Steps 1 to 3.
@@ -248,7 +262,7 @@ impl<'a> MillerRabinParams<'a> {
         clippy::indexing_slicing,
         reason = "w is a MaxPosInt, so bytes <= MAX_PRIVATE_MODULUS_BYTES + 8, the buffer length"
     )]
-    fn random_base(&self, rng: &mut dyn RandomSource) -> Result<MaxPosInt, Error> {
+    fn random_base(&self, rng: &mut impl RandomSource) -> Result<MaxPosInt, Error> {
         let bytes = self.w.as_words().len() * 8 + 8;
         let mut buffer = [0u8; MAX_PRIVATE_MODULUS_BYTES + 8];
         rng.fill(&mut buffer[..bytes])?;

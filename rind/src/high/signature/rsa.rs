@@ -401,7 +401,7 @@ impl PublicKey {
         #[cfg(rind_lazy_der)]
         let encoding = low::WaitOnce::new(Buffer::new());
         #[cfg(not(rind_lazy_der))]
-        let encoding = Buffer::write(|output| key.to_pkcs1_der(output))?;
+        let encoding = Buffer::from_slice(key.to_pkcs1_der(&mut [0; rsa::MAX_PUBLIC_KEY_LEN])?);
         Ok(Self {
             encoding: RsaPublicKeyDer(encoding, []),
             key,
@@ -411,10 +411,9 @@ impl PublicKey {
     /// The PKCS#1 DER, encoded now if no use has yet.
     fn pkcs1_der(&self) -> &Buffer<{ rsa::MAX_PUBLIC_KEY_LEN }> {
         #[cfg(rind_lazy_der)]
-        let der = self
-            .encoding
-            .0
-            .get_or_build(|| Buffer::encode(|output| self.key.to_pkcs1_der(output)));
+        let der = self.encoding.0.get_or_build(|| {
+            Buffer::encoded(self.key.to_pkcs1_der(&mut [0; rsa::MAX_PUBLIC_KEY_LEN]))
+        });
         #[cfg(not(rind_lazy_der))]
         let der = &self.encoding.0;
         der
@@ -423,7 +422,7 @@ impl PublicKey {
     /// Encodes the public key as a `SubjectPublicKeyInfo` naming
     /// `rsaEncryption`.
     pub fn to_spki(&self) -> Spki {
-        Spki::encode::<{ rsa::MAX_SPKI_LEN }>(|output| self.key.to_spki_der(output))
+        Spki::encoded(self.key.to_spki_der(&mut [0; rsa::MAX_SPKI_LEN]))
     }
 
     /// The modulus's length in bytes, which is also its signatures' length,
@@ -550,18 +549,17 @@ impl KeyPair {
     ///
     /// A PSS salt too long for the modulus is refused as the key's size.
     pub fn sign(&self, algorithm: &SigningAlgorithm, message: &[u8]) -> Result<Signature, Error> {
-        Buffer::write(|output| {
-            let output = output
-                .get_mut(..self.key.modulus_len_bytes())
-                .ok_or(Error::WrongLength)?;
-            (algorithm.sign)(&self.key, algorithm.scheme.salt(), output, message)
-        })
-        .map(Signature)
+        let mut output = [0; MAX_PUBLIC_MODULUS_BYTES];
+        let output = output
+            .get_mut(..self.key.modulus_len_bytes())
+            .ok_or(Error::WrongLength)?;
+        let signature = (algorithm.sign)(&self.key, algorithm.scheme.salt(), output, message)?;
+        Ok(Signature(Buffer::from_slice(signature)))
     }
 
     /// Encodes the private key as PKCS#8.
     pub fn to_pkcs8(&self) -> Pkcs8 {
-        Pkcs8::encode::<{ rsa::MAX_PKCS8_LEN }>(|output| self.key.to_pkcs8_der(output))
+        Pkcs8::encoded(self.key.to_pkcs8_der(&mut [0; rsa::MAX_PKCS8_LEN]))
     }
 }
 

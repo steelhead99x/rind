@@ -13,7 +13,7 @@ set_option linter.dupNamespace false
 
 /-! The rind types the portable translation leaves opaque.
 `Rind.Portable.DigestDispatch` models `Ops`, and
-`Rind.Portable.DigestAlgorithm` `Algorithm` and `Digest`. -/
+`Rind.Portable.DigestAlgorithm` `Algorithm`. -/
 
 namespace rind.portable
 

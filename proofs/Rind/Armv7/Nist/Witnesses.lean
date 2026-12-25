@@ -172,15 +172,13 @@ theorem p521Agree (h : Runs) : hypotheses_of% p521_agree_panic_free := by
 theorem p256Secret : hypotheses_of% p256_shared_secret := ⟨Array.repeat 32#usize 0#u8, trivial⟩
 theorem p384Secret : hypotheses_of% p384_shared_secret := ⟨Array.repeat 48#usize 0#u8, trivial⟩
 
-theorem p256Generate (h : Runs)
-    (hd : ∀ i, ∃ p, mid.p256.PrivateKey.draw i (Array.repeat 32#usize 0#u8).to_slice = ok p) :
-    hypotheses_of% p256_generate :=
-  ⟨h, fun i => (hd i).choose, fun i => (hd i).choose_spec, trivial⟩
+theorem p256Generate (h : Runs) (hf : getrandom.Returns 32#usize) : hypotheses_of% p256_generate := by
+  obtain ⟨r, out, hr⟩ := getrandom.fill_returns hf
+  exact ⟨h, r, out, hr, trivial⟩
 
-theorem p384Generate (h : Runs)
-    (hd : ∀ i, ∃ p, mid.p384.PrivateKey.draw i (Array.repeat 48#usize 0#u8).to_slice = ok p) :
-    hypotheses_of% p384_generate :=
-  ⟨h, fun i => (hd i).choose, fun i => (hd i).choose_spec, trivial⟩
+theorem p384Generate (h : Runs) (hf : getrandom.Returns 48#usize) : hypotheses_of% p384_generate := by
+  obtain ⟨r, out, hr⟩ := getrandom.fill_returns hf
+  exact ⟨h, r, out, hr, trivial⟩
 
 theorem load (h : Runs) : hypotheses_of% p256_from_scalar := ⟨h, empty, trivial⟩
 

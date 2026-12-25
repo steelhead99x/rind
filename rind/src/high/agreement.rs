@@ -187,22 +187,24 @@ impl PrivateKey {
     /// does, with its public key.
     pub fn to_pkcs8(&self) -> Pkcs8 {
         let public = self.public.as_ref();
-        Pkcs8::encode::<MAX_CURVE_PKCS8_LEN>(|output| match &self.private {
-            Private::X25519(key) => key.to_pkcs8(public, output),
-            Private::P256(key) => key.to_pkcs8(public, output),
-            Private::P384(key) => key.to_pkcs8(public, output),
-            Private::P521(key) => key.to_pkcs8(public, output),
+        let mut output = [0; MAX_CURVE_PKCS8_LEN];
+        Pkcs8::encoded(match &self.private {
+            Private::X25519(key) => key.to_pkcs8(public, &mut output),
+            Private::P256(key) => key.to_pkcs8(public, &mut output),
+            Private::P384(key) => key.to_pkcs8(public, &mut output),
+            Private::P521(key) => key.to_pkcs8(public, &mut output),
         })
     }
 
     /// Encodes the private key as the scalar [`Self::from_scalar`] loads.
     pub fn to_scalar(&self) -> Scalar {
         let _entry = low::Entry::new_secret();
-        Scalar(Buffer::encode(|output| match &self.private {
-            Private::X25519(key) => key.to_scalar(output),
-            Private::P256(key) => key.to_scalar(output),
-            Private::P384(key) => key.to_scalar(output),
-            Private::P521(key) => key.to_scalar(output),
+        let mut output = [0; MAX_SCALAR_LEN];
+        Scalar(Buffer::encoded(match &self.private {
+            Private::X25519(key) => key.to_scalar(&mut output),
+            Private::P256(key) => key.to_scalar(&mut output),
+            Private::P384(key) => key.to_scalar(&mut output),
+            Private::P521(key) => key.to_scalar(&mut output),
         }))
     }
 }
@@ -587,14 +589,12 @@ impl PublicKey {
             AlgorithmId::EcdhP384 => (ec, Some(curve::P384::oid())),
             AlgorithmId::EcdhP521 => (ec, Some(curve::P521::oid())),
         };
-        Spki::encode::<MAX_CURVE_SPKI_LEN>(|output| {
-            spki::encode(
-                self.as_ref(),
-                algorithm,
-                curve.map(asn1::Any::ObjectId),
-                output,
-            )
-        })
+        Spki::encoded(spki::encode(
+            self.as_ref(),
+            algorithm,
+            curve.map(asn1::Any::ObjectId),
+            &mut [0; MAX_CURVE_SPKI_LEN],
+        ))
     }
 
     #[expect(

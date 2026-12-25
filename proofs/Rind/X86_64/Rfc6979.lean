@@ -27,11 +27,11 @@ private theorem asRef (s : Slice U8) :
 include hs keyed in
 private theorem round_length (st : State H C S) (sep : U8) (a b c : Slice U8)
     (hl : a.length + b.length + c.length ≤ 148) :
-    State.round inst st sep a b c ⦃ st' => outLen st'.v.algorithm = L ⦄ := by
+    State.round inst st sep a b c ⦃ st' => outLen st'.v.id = L ⦄ := by
   have hB := hs.out.2.2.1
   have hmax : 512 ≤ maxInput := by unfold maxInput; scalar_tac
-  have hk := outLen_le st.k.algorithm
-  have hv := outLen_le st.v.algorithm
+  have hk := outLen_le st.k.id
+  have hv := outLen_le st.v.id
   have hl' : a.val.length + b.val.length + c.val.length ≤ 148 := hl
   unfold State.round
   step with digest_as_ref_spec st.k as ⟨s, hsl, _⟩
@@ -52,23 +52,23 @@ private theorem round_length (st : State H C S) (sep : U8) (a b c : Slice U8)
     (by simp [Slice.length]; omega) /- armv7: (by simp [Slice.length]; omega) -/ as ⟨ctx5, h5⟩
   step with hmac_finish_spec hs _ _ ctx5 h5 (by simp; omega) as ⟨d, _, _⟩
   step with digest_as_ref_spec d as ⟨s2, hs2, _⟩
-  step with keyed s2 (by have := outLen_le d.algorithm; omega)
-    /- armv7: (by have := outLen_le d.algorithm; omega) -/ as ⟨k1, hk1⟩
+  step with keyed s2 (by have := outLen_le d.id; omega)
+    /- armv7: (by have := outLen_le d.id; omega) -/ as ⟨k1, hk1⟩
   step with hmac_sign_spec hs _ k1 hk1 v (by omega) /- armv7: (by omega) -/ as ⟨d1, hd1, _⟩
   exact hd1
 
 include hs in
 private theorem fill_loop_length (hL : 0 < L) (out : Slice U8) (d : high.digest.Digest)
-    (hd : outLen d.algorithm = L) (key : high.hmac.HmacKey H C S) (K : List Byte)
+    (hd : outLen d.id = L) (key : high.hmac.HmacKey H C S) (K : List Byte)
     (hk : HmacKeyed Abs hash B K key) (hashlen : Usize) (hh : hashlen.val = L) :
     fill_loop inst out d key hashlen 0#usize ⦃ r =>
-      r.1.length = out.length ∧ outLen r.2.algorithm = L ⦄ := by
+      r.1.length = out.length ∧ outLen r.2.id = L ⦄ := by
   have hmax : 512 ≤ maxInput := by unfold maxInput; scalar_tac
   have hB := hs.out.2.2.1
   have h64 := hs.out.2.1
   unfold fill_loop
   apply loop.spec_decr_nat (fun x => out.length - x.2.2.val)
-    (fun x => x.1.length = out.length ∧ outLen x.2.1.algorithm = L)
+    (fun x => x.1.length = out.length ∧ outLen x.2.1.id = L)
   · rintro ⟨buf, v, i⟩ ⟨hb, hv⟩
     simp only at hb hv ⊢
     simp only [fill_loop.body]
@@ -99,7 +99,7 @@ include hs keyed in
 /-- A successful instantiation and each subsequent draw preserve V's hash length. -/
 theorem drbg_spec (hL : 0 < L) (zero : ∃ d, inst.zeroed_output = ok d)
     (n : Usize) (hn : n.val ≤ 66) : Drbg inst n := by
-  refine ⟨fun g => outLen g.state.v.algorithm = L, ?_, ?_⟩
+  refine ⟨fun g => outLen g.state.v.id = L, ?_, ?_⟩
   · intro a b c ha hb hc
     have hl : a.length + b.length + c.length ≤ 148 := by omega
     unfold Rfc6979.new State.instantiate State.update
@@ -113,7 +113,7 @@ theorem drbg_spec (hL : 0 < L) (zero : ∃ d, inst.zeroed_output = ok d)
     exact hv
   · intro g hg
     simp only [fill]
-    apply WP.spec_bind (Pₘ := fun st => outLen st.v.algorithm = L)
+    apply WP.spec_bind (Pₘ := fun st => outLen st.v.id = L)
     · split
       · simp only [lift, bind_ok]
         exact round_length hs keyed _ _ _ _ _ (by decide)
@@ -121,7 +121,7 @@ theorem drbg_spec (hL : 0 < L) (zero : ∃ d, inst.zeroed_output = ok d)
     intro st hv
     step with digest_as_ref_spec st.k as ⟨s, hsl, _⟩
     step with keyed s (by rw [hsl]; exact (outLen_le _).trans (by unfold maxInput; scalar_tac))
-      /- armv7: (by have := outLen_le st.k.algorithm; omega) -/ as ⟨key, hk⟩
+      /- armv7: (by have := outLen_le st.k.id; omega) -/ as ⟨key, hk⟩
     step with digest_as_ref_spec st.v as ⟨v, hvl, _⟩
     step with fill_loop_length hs hL _ st.v hv key _ hk v.len (by rw [Slice.len_val, hvl, hv])
       as ⟨buf, d, _, hd⟩
@@ -134,16 +134,16 @@ theorem drbg_sha256 (h : Sha256Blocks) : Drbg Sha256Hash 32#usize :=
   drbg_spec (sha256_hashSpec h)
     (fun k hk /- armv7: hk32 -/ => hmac_key_fallback_spec (sha256_hashSpec h) k hk /- armv7: hk32 -/ rfl)
     (by decide)
-    ⟨⟨.SHA256, Array.repeat 64#usize 0#u8⟩, by
-      simp [high.hash.Sha256.Insts.RindHighHashHashSha256ContextSha256State.ALGORITHM,
-        high.digest.SHA256, high.digest.Digest.zeroed]⟩ _ (by decide)
+    ⟨⟨.Sha256, Array.repeat 64#usize 0#u8⟩, by
+      simp [high.hash.Sha256.Insts.RindHighHashHashSha256ContextSha256State.ID,
+        high.digest.Digest.zeroed]⟩ _ (by decide)
 
 /-- `Digest::zeroed` for SHA-384. -/
 private theorem sha384_zeroed :
     ∃ d, high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.zeroed_output = ok d :=
-  ⟨⟨.SHA384, Array.repeat 64#usize 0#u8⟩, by
-    simp [high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.ALGORITHM,
-      high.digest.SHA384, high.digest.Digest.zeroed]⟩
+  ⟨⟨.Sha384, Array.repeat 64#usize 0#u8⟩, by
+    simp [high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.ID,
+      high.digest.Digest.zeroed]⟩
 
 /-- P-384's nonce generator, over SHA-384. -/
 -- BEGIN x86_64

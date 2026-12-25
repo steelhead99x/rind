@@ -3,11 +3,12 @@ public import Rind.PanicFree
 public import Rind.X86_64.RsaKey
 public import Rind.Der.Keys
 -- BEGIN rsa_vg
-public import Rind.X86_64.SignatureBuffer
+public import Rind.X86_64.Buffer
 public import Rind.X86_64.RsaSign
 public import Rind.RsaPssHacl
 -- END rsa_vg
--- mcu: public import Rind.X86_64.SignatureBuffer
+-- mcu: public import Rind.X86_64.Buffer
+-- mcu: public import Rind.X86_64.RsaDer
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
@@ -16,16 +17,15 @@ open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 `rsa::PublicKey::verify` reaches each algorithm's verification, and
 `rsa::KeyPair::sign` each algorithm's signing, through the function pointer
-its `VerificationAlgorithm` or `SigningAlgorithm` holds, `sign` writes the
-signature with `Buffer::write`, and a public key keeps its encoding in a
-`WaitOnce`, whose atomic state and `UnsafeCell` Aeneas cannot translate
+its `VerificationAlgorithm` or `SigningAlgorithm` holds, and a public key keeps
+its encoding in a `WaitOnce`, whose atomic state and `UnsafeCell` Aeneas cannot translate
 either, so the translation stops below them and this file models the Rust
 above them for RSASSA-PKCS1-v1_5 and RSASSA-PSS with SHA-256, SHA-384 and
 SHA-512, including any-salt PSS and legacy verification, and for loading
 public keys and key pairs. Only the targets whose extraction includes the
 private key share the signing sections.
-`admin/prove` fails unless this quote, and `SignatureBuffer`'s of `Buffer`,
-are still that Rust, so a change to it is a change to this model:
+`admin/prove` fails unless this quote is still that Rust, so a change to it is
+a change to this model:
 
 ```rust
 enum HashId {
@@ -257,7 +257,7 @@ impl PublicKey {
         #[cfg(rind_lazy_der)]
         let encoding = low::WaitOnce::new(Buffer::new());
         #[cfg(not(rind_lazy_der))]
-        let encoding = Buffer::write(|output| key.to_pkcs1_der(output))?;
+        let encoding = Buffer::from_slice(key.to_pkcs1_der(&mut [0; rsa::MAX_PUBLIC_KEY_LEN])?);
         Ok(Self {
             encoding: RsaPublicKeyDer(encoding, []),
             key,
@@ -267,10 +267,9 @@ impl PublicKey {
     /// The PKCS#1 DER, encoded now if no use has yet.
     fn pkcs1_der(&self) -> &Buffer<{ rsa::MAX_PUBLIC_KEY_LEN }> {
         #[cfg(rind_lazy_der)]
-        let der = self
-            .encoding
-            .0
-            .get_or_build(|| Buffer::encode(|output| self.key.to_pkcs1_der(output)));
+        let der = self.encoding.0.get_or_build(|| {
+            Buffer::encoded(self.key.to_pkcs1_der(&mut [0; rsa::MAX_PUBLIC_KEY_LEN]))
+        });
         #[cfg(not(rind_lazy_der))]
         let der = &self.encoding.0;
         der
@@ -279,7 +278,7 @@ impl PublicKey {
     /// Encodes the public key as a `SubjectPublicKeyInfo` naming
     /// `rsaEncryption`.
     pub fn to_spki(&self) -> Spki {
-        Spki::encode::<{ rsa::MAX_SPKI_LEN }>(|output| self.key.to_spki_der(output))
+        Spki::encoded(self.key.to_spki_der(&mut [0; rsa::MAX_SPKI_LEN]))
     }
 
     /// The modulus's length in bytes, which is also its signatures' length,
@@ -384,18 +383,17 @@ impl KeyPair {
     ///
     /// A PSS salt too long for the modulus is refused as the key's size.
     pub fn sign(&self, algorithm: &SigningAlgorithm, message: &[u8]) -> Result<Signature, Error> {
-        Buffer::write(|output| {
-            let output = output
-                .get_mut(..self.key.modulus_len_bytes())
-                .ok_or(Error::WrongLength)?;
-            (algorithm.sign)(&self.key, algorithm.scheme.salt(), output, message)
-        })
-        .map(Signature)
+        let mut output = [0; MAX_PUBLIC_MODULUS_BYTES];
+        let output = output
+            .get_mut(..self.key.modulus_len_bytes())
+            .ok_or(Error::WrongLength)?;
+        let signature = (algorithm.sign)(&self.key, algorithm.scheme.salt(), output, message)?;
+        Ok(Signature(Buffer::from_slice(signature)))
     }
 
     /// Encodes the private key as PKCS#8.
     pub fn to_pkcs8(&self) -> Pkcs8 {
-        Pkcs8::encode::<{ rsa::MAX_PKCS8_LEN }>(|output| self.key.to_pkcs8_der(output))
+        Pkcs8::encoded(self.key.to_pkcs8_der(&mut [0; rsa::MAX_PKCS8_LEN]))
     }
 }
 
@@ -465,14 +463,14 @@ The model departs from the Rust in these ways, and adds no axiom:
 - On x86_64 Linux, which has `std` and compare-and-swap, build.rs sets
   `rind_lazy_der` (not in the FIPS module, which this does not model), so
   `Pkcs1Der` is the `WaitOnce` quoted: `from_key` makes it empty, writing
-  nothing, and the `Buffer::write` of `to_pkcs1_der` under the other `cfg`
+  nothing, and the copy of `to_pkcs1_der`'s encoding under the other `cfg`
   is not compiled. A `PublicKey` is its `key`: its `encoding`, an empty
   cell at load, which only `pkcs1_der`, and so `AsRef`, fills, holds no
   value any theorem here reads, so it is not modelled. The MCU's copy, whose
   bare-metal `target_os = "none"` build has no `std`, so that build.rs sets
-  no `rind_lazy_der`, models the other `cfg`: `from_key` returns the key once `Buffer::write` of
+  no `rind_lazy_der`, models the other `cfg`: `from_key` returns the key once
   the translated `to_pkcs1_der` returns its encoding, and that error
-  otherwise. The shared DER encoder proof discharges the eager write on
+  otherwise. The shared DER encoder proof discharges the eager encoding of
   every key `from_unsigned` loads.
 - `PublicKey::from_components` takes the components' `n` and `e` as
   slices, what their `as_ref` returns.
@@ -485,7 +483,6 @@ The model departs from the Rust in these ways, and adds no axiom:
   translated `SigningKey::public_key` and `PublicKey::from_key`.
 - `KeyPair::from_components` takes the components' integers as slices, what
   their `as_ref` returns.
-- `Buffer::write` is `SignatureBuffer`'s.
 - A `SigningAlgorithm` is its `sign` with its `scheme.salt()` passed, as
   `(key, output, message)`: `signing` pairs the `scheme` with that scheme's
   own `signer()`. `RsaHash` selects the translated signing method.
@@ -527,9 +524,11 @@ def high.signature.rsa.PublicKey.from_key (key : high.rsa.VerifyingKey) :
 -- mcu: /-- `PublicKey::from_key`, which encodes the key's PKCS#1 DER at once. -/
 -- mcu: def high.signature.rsa.PublicKey.from_key (key : high.rsa.VerifyingKey) :
 -- mcu:     Result (core.result.Result high.signature.rsa.PublicKey error.Error) := do
--- mcu:   let r ← high.signature.Buffer.write 1088#usize (high.rsa.VerifyingKey.to_pkcs1_der key)
+-- mcu:   let (r, _) ← high.rsa.VerifyingKey.to_pkcs1_der key (Array.repeat 1088#usize 0#u8).to_slice
 -- mcu:   match r with
--- mcu:   | .Ok _ => ok (.Ok { key })
+-- mcu:   | .Ok der => do
+-- mcu:     let _ ← high.signature.Buffer.from_slice 1088#usize der
+-- mcu:     ok (.Ok { key })
 -- mcu:   | .Err e => ok (.Err e)
 -- mcu:
 /-- `PublicKey::from_pkcs1`. -/
@@ -714,7 +713,9 @@ theorem from_key_ok {key : high.rsa.VerifyingKey} {N E : Nat} (hk : KeyLoaded ke
   simp only [ok.injEq, core.result.Result.Ok.injEq] at hpk
   -- END lazy DER
   -- mcu: obtain ⟨r, -, hpk⟩ := bind_eq_ok hpk
-  -- mcu: rcases r with _ | _ <;> simp only [ok.injEq, core.result.Result.Ok.injEq, reduceCtorEq] at hpk
+  -- mcu: rcases r with ⟨_ | _, _⟩ <;> simp only [uncurry_apply_pair, ok.injEq, reduceCtorEq] at hpk
+  -- mcu: obtain ⟨_, -, hpk⟩ := bind_eq_ok hpk
+  -- mcu: simp only [ok.injEq, core.result.Result.Ok.injEq] at hpk
   subst hpk
   have hmin := hk.1.2.2.2.2.2.2.2.1
   have hmax := hk.1.2.2.2.2.2.2.2.2.1
@@ -833,8 +834,10 @@ theorem load_from_components (h : Runs) (hheld : low.entry.Entry.assert_held = o
     simp only [high.signature.rsa.PublicKey.from_key, WP.spec_ok, rsaLoadDer, hd]
     -- END lazy DER
     -- mcu: simp only [high.signature.rsa.PublicKey.from_key]
-    -- mcu: apply WP.spec_bind (pkcs1_der_encodes h hk hok.2.2.2.2.2.2)
-    -- mcu: rintro r ⟨b, rfl⟩
+    -- mcu: apply WP.spec_bind (rsaDer.pkcs1_der_fits h hk hok.2.2.2.2.2.2)
+    -- mcu: rintro ⟨r, _⟩ ⟨s, rfl, -, hs⟩
+    -- mcu: apply WP.spec_bind (buffer_from_slice_spec (N := 1088#usize) s hs)
+    -- mcu: intro _ _
     -- mcu: simp only [WP.spec_ok, rsaLoadDer, hd]
     have hmin := hk.1.2.2.2.2.2.2.2.1
     have hmax := hk.1.2.2.2.2.2.2.2.2.1
@@ -890,8 +893,10 @@ theorem rsa_signature_from_components_panic_free (h : Runs) (held : low.entry.En
   -- END lazy DER
   -- mcu: rcases r with key | err
   -- mcu: · simp only [high.signature.rsa.PublicKey.from_key]
-  -- mcu:   apply WP.spec_bind (pkcs1_der_encodes h hr.1 hr.2.2.2.2.2.2.2)
-  -- mcu:   rintro r ⟨b, rfl⟩
+  -- mcu:   apply WP.spec_bind (rsaDer.pkcs1_der_fits h hr.1 hr.2.2.2.2.2.2.2)
+  -- mcu:   rintro ⟨r, _⟩ ⟨s, rfl, -, hs⟩
+  -- mcu:   apply WP.spec_bind (buffer_from_slice_spec (N := 1088#usize) s hs)
+  -- mcu:   intro _ _
   -- mcu:   simp [WP.spec_ok]
   -- mcu: · simp [WP.spec_ok]
 
@@ -1205,15 +1210,19 @@ structure high.signature.rsa.SigningAlgorithm where
 /-- `KeyPair::sign`. -/
 def high.signature.rsa.KeyPair.sign (self : high.signature.rsa.KeyPair)
     (algorithm : high.signature.rsa.SigningAlgorithm) (message : Slice Std.U8) :
-    Result (core.result.Result high.signature.rsa.Signature error.Error) :=
-  high.signature.Buffer.write 1024#usize fun output => do
+    Result (core.result.Result high.signature.rsa.Signature error.Error) := do
     let k ← high.rsa.SigningKey.modulus_len_bytes self.key
-    let o ← core.slice.Slice.get_mut (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) output { «end» := k }
-    match o.1 with
-    | none => ok (.Err .WrongLength, o.2 none)
-    | some out =>
-      let r ← algorithm.sign self.key out message
-      ok (r.1, o.2 (some r.2))
+    let (o, _) ← core.slice.Slice.get_mut (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)
+      (Array.repeat 1024#usize 0#u8).to_slice { «end» := k }
+    match o with
+    | none => ok (.Err .WrongLength)
+    | some output =>
+      let (r, _) ← algorithm.sign self.key output message
+      match r with
+      | .Err e => ok (.Err e)
+      | .Ok signature =>
+        let buffer ← high.signature.Buffer.from_slice 1024#usize signature
+        ok (.Ok buffer)
 
 /-- PKCS#1 v1.5 signing ignores the scheme's salt. -/
 def RsaHash.pkcs1Algorithm (a : RsaHash) : high.signature.rsa.SigningAlgorithm := ⟨a.pkcs1⟩
@@ -1245,8 +1254,7 @@ theorem key_pair_sign_of (h : Runs) (kp : high.signature.rsa.KeyPair) (hinv : Pu
       (∀ sig, r = .Ok sig → ∃ s, P (.Ok s) ∧
         high.signature.rsa.Signature.Insts.CoreConvertAsRefSliceU8.as_ref sig ⦃ b => b.val = s.val ⦄) ∧
       ∀ e, r = .Err e → P (.Err e) ⦄ := by
-  unfold high.signature.rsa.KeyPair.sign high.signature.Buffer.write high.signature.Buffer.new
-  simp only [lift, bind_ok, Array.to_slice_mut]
+  unfold high.signature.rsa.KeyPair.sign
   step with signing_modulus_len_bytes_spec h kp.key hinv as ⟨k, hk⟩
   obtain ⟨-, -, -, -, -, -, -, -, hs2, -⟩ := hinv
   have hk1024 : k.val ≤ 1024 := by rw [hk, octetLen]; unfold keyN; omega
@@ -1257,7 +1265,6 @@ theorem key_pair_sign_of (h : Runs) (kp : high.signature.rsa.KeyPair) (hinv : Pu
     ↓reduceIte, bind_ok]
   set Z := (Array.repeat 1024#usize 0#u8).to_slice with hZ
   have hZL : Z.val.length = 1024 := hzl
-  simp only [Std.bind_assoc]
   have hXl : (List.slice 0 k.val Z.val).length = k.val := by
     rw [List.slice_zero_j, List.length_take]; omega
   apply WP.spec_bind (hs (Slice.from (List.slice 0 k.val Z.val) (by scalar_tac)) (by
@@ -1265,29 +1272,18 @@ theorem key_pair_sign_of (h : Runs) (kp : high.signature.rsa.KeyPair) (hinv : Pu
   rintro ⟨r, sig'⟩ ⟨hP, hok⟩
   rcases r with sv | e
   · obtain ⟨hl, ht⟩ := hok sv rfl
-    have hl' : sig'.val.length = k.val := by
-      have : sig'.length = _ := hl; show sig'.length = k.val; rw [this]
-      simp only [Slice.length, Slice.from_val]; exact hXl
-    simp only [bind_ok, WP.spec_ok]
+    have hsvl : sv.length ≤ 1024 := by
+      have h := congrArg List.length ht
+      rw [List.length_take] at h
+      simp only [Slice.length, Slice.from_val] at hl h ⊢
+      omega
+    apply WP.spec_bind (buffer_from_slice_spec (N := 1024#usize) sv hsvl)
+    intro buffer hb
+    simp only [WP.spec_ok]
     refine ⟨fun sig hsig => ⟨sv, hP, ?_⟩, fun e h => nomatch h⟩
     cases hsig
-    unfold high.signature.rsa.Signature.Insts.CoreConvertAsRefSliceU8.as_ref
-    have hsvl : sv.val.length ≤ k.val := by
-      have := congrArg List.length ht; rw [List.length_take] at this; omega
-    apply WP.spec_mono (buffer_as_ref_spec _ (by show sv.length ≤ 1024; have : sv.length = sv.val.length := rfl; omega))
-    intro b hb
-    rw [hb]
-    have hd : sig'.length = k.val := hl'
-    simp only [hd, ↓reduceDIte]
-    rw [Array.from_slice_val _ _ (by simp only [Slice.from_val]; rw [List.length_setSlice!, hZL]; rfl),
-      Slice.from_val]
-    have h1 := take_setSlice! Z.val sig'.val 0 (by omega)
-    simp only [Nat.zero_add, List.take_zero, List.nil_append] at h1
-    have : sv.len.val = sv.val.length := rfl
-    rw [this, ← Nat.min_eq_left hsvl, ← hl', ← List.take_take, h1]
-    exact ht
-  · simp only [bind_ok, WP.spec_ok]
-    refine ⟨fun sig h => (nomatch h), fun e' h => ?_⟩
+    exact hb
+  · refine (WP.spec_ok _).mpr ⟨fun sig h => (nomatch h), fun e' h => ?_⟩
     cases h
     exact hP
 

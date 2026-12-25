@@ -2,7 +2,10 @@
 # Checks `cached` with a stand-in translator: runs that miss one key at once
 # translate it once and each get its output, a failed or killed run frees the
 # key, and another key translates while one is held. A shared store that refuses
-# a request is asked again, and fails the run if it goes on refusing.
+# a request is asked again, and fails the run if it goes on refusing. A run
+# without the writers' token only reads the store. Then checks what else
+# `admin/prove` takes from an earlier run: Lake's Git checkouts, and the
+# translations `lean --reuse-key` finds.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 source admin/translation-cache.sh
@@ -244,6 +247,133 @@ for status in 503 403; do
 done
 (($(requests GET-GET503) > 1 && $(requests PUT-PUT503) > 1))
 [[ $(requests GET-GET403) == 1 && $(requests PUT-PUT403) == 1 ]]
+
+# A run that `ARTIFACT_CACHE_URL` sends to the store reads what it has and
+# translates what it lacks, but writes nothing there, token or not, and keeps
+# both apart from this host's translations. So does a `url` file alone, but
+# that one's entries are the host's.
+export XDG_CONFIG_HOME=$work/config
+mkdir -p "$XDG_CONFIG_HOME/artifact-cache"
+unset ARTIFACT_CACHE_URL
+own=$translations url=$store
+# Prints the settings a run would use, after reading `$1` and translating `$2`.
+read_only() (
+    store='' store_token='' store_curl=()
+    artifact_cache || exit
+    artifact_cache || exit
+    cached "$1" "$work/read-$1" translate_now "$work/read-$1" "$1" || exit
+    cached "$2" "$work/read-$2" translate_now "$work/read-$2" "$2" || exit
+    echo "$translations"
+)
+printf secret >"$XDG_CONFIG_HOME/artifact-cache/token"
+rm "$own/transient.tar.gz"
+kept=$(ARTIFACT_CACHE_URL=$url/ read_only transient absent)
+[[ $kept == "$own-read-only" && -f $kept/transient.tar.gz && -f $kept/absent.tar.gz ]]
+[[ ! -e $own/transient.tar.gz && ! -e $own/absent.tar.gz && ! -e $work/store/absent.tar.gz ]]
+runs transient 1
+runs absent 1
+diff -r "$work/g" "$work/read-transient"
+[[ $(requests GET-absent) == 1 && $(requests PUT-absent) == 0 ]]
+rm "$XDG_CONFIG_HOME/artifact-cache/token"
+echo "$url" >"$XDG_CONFIG_HOME/artifact-cache/url"
+[[ $(read_only transient tokenless) == "$own" && -f $own/transient.tar.gz ]]
+runs transient 1
+[[ $(requests GET-tokenless) == 1 && $(requests PUT-tokenless) == 0 ]]
+# Nor does reading only excuse a store that fails, or a URL that is not one.
+refuse GET-unread 1 403
+if ARTIFACT_CACHE_URL=$url read_only unread unread 2>"$work/unread.err"; then
+    echo "a store refusing a read passed" >&2
+    exit 1
+fi
+grep -qF "cannot read $url/rind/translations/unread.tar.gz, HTTP 403" "$work/unread.err"
+[[ ! -e $work/unread.runs ]]
+for bad in http://example.com ftp://localhost artifacts.kixel.quest; do
+    if (ARTIFACT_CACHE_URL=$bad artifact_cache) 2>"$work/bad.err"; then
+        echo "ARTIFACT_CACHE_URL=$bad passed" >&2
+        exit 1
+    fi
+    grep -qF 'ARTIFACT_CACHE_URL holds neither' "$work/bad.err"
+done
+# With the token, a run writes.
+printf secret >"$XDG_CONFIG_HOME/artifact-cache/token"
+[[ $(read_only transient written) == "$own" && -f $work/store/written.tar.gz ]]
+
+eval "$(sed -n '/^lean_packages() {$/,/^}$/p; /^checkout_state() {$/,/^}$/p; /^reusable() {$/,/^}$/p' admin/prove)"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null XDG_CACHE_HOME=$work/xdg
+commit() {
+    git -C "$1" add -A
+    git -C "$1" -c user.name=t -c user.email=t@example.com commit -qm "$2"
+}
+
+# A new checkout takes each repository Lake fetched for another, at the
+# manifest's revision and URL, without its build outputs or local edits, and
+# drops an entry that no longer checks out, for Lake to fetch again.
+git init -q "$work/dep"
+echo one >"$work/dep/Dep.lean"
+echo .lake >"$work/dep/.gitignore"
+commit "$work/dep" one
+rev=$(git -C "$work/dep" rev-parse HEAD)
+git init -q "$work"
+git -C "$work" remote add origin https://example.com/rind
+for tree in first second third; do
+    mkdir -p "$work/$tree/proofs/.lake/packages" "$work/$tree/out"
+    printf '{"packages": [{"type": "path", "name": "local"}, {"type": "git", "name": "«dep»", "url": "https://example.com/dep", "rev": "%s"}]}' \
+        "$rev" >"$work/$tree/proofs/lake-manifest.json"
+done
+packages() (
+    out=out
+    cd "$work/$1/proofs"
+    lean_packages "$2"
+)
+packages first restore
+[[ ! -e $work/first/proofs/.lake/packages/dep ]]
+git clone -q "$work/dep" "$work/first/proofs/.lake/packages/dep"
+mkdir "$work/first/proofs/.lake/packages/dep/.lake"
+echo edited >"$work/first/proofs/.lake/packages/dep/Dep.lean"
+packages first save
+packages second restore
+dep=$work/second/proofs/.lake/packages/dep
+[[ $(git -C "$dep" rev-parse HEAD) == "$rev" && $(git -C "$dep" remote get-url origin) == https://example.com/dep ]]
+[[ $(<"$dep/Dep.lean") == one && ! -e $dep/.lake && -z $(git -C "$dep" status --porcelain) ]]
+rm "$XDG_CACHE_HOME/rind/lake-packages/$rev.git/HEAD"
+packages third restore 2>"$work/packages.err"
+grep -qF 'so Lake fetches it' "$work/packages.err"
+[[ ! -e $work/third/proofs/.lake/packages/dep && ! -e $XDG_CACHE_HOME/rind/lake-packages/$rev.git ]]
+[[ $(git -C "$work" remote get-url origin) == https://example.com/rind ]]
+
+# `lean --reuse-key` takes the last key's translations only for the very files
+# that run read, whether an edit is committed, staged, not yet, or a new file.
+(
+    cd "$work/dep"
+    git checkout -q .
+    out=.lake
+    mkdir .lake
+    if reusable; then
+        echo "a checkout without a key run is reusable" >&2
+        exit 1
+    fi
+    stamp() { echo "lean-0123 $(checkout_state)" >.lake/lean-reuse; }
+    stamp
+    reusable
+    echo generated >.lake/ignored
+    reusable
+    changed() {
+        if reusable; then
+            echo "$1 leaves a stale key run reusable" >&2
+            exit 1
+        fi
+    }
+    echo two >Dep.lean
+    changed "an edit"
+    git add Dep.lean
+    changed "a staged edit"
+    commit . two
+    changed "a commit"
+    stamp
+    reusable
+    echo new >New.lean
+    changed "a new file"
+)
 
 # A plain checkout needs no mbx. Only an evicted link needs restoring.
 cd "$work"

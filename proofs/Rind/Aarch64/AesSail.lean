@@ -35,23 +35,11 @@ theorem block_sail (dec : Bool) {n : Nat} (hn : n = 10 ∨ n = 12 ∨ n = 14) :
   obtain ⟨t, tr, run, mem⟩ := correct dec n hn s p.1 p.2 h.length h.block h.keys h.out
   exact ⟨tr, t, run, mem, keeps (by rcases hn with rfl | rfl | rfl <;> cases dec <;> decide +kernel) run⟩
 
-/-- x0 holds the round keys, which the routine inverts in place. -/
-structure InvertPre (alg : Algorithm) (rk : List (BitVec 128)) (s : S) : Prop where
-  keys : ∀ i ≤ nr alg, s.vg.load (s.vg.gpr .x0 + BitVec.ofNat 64 (16 * i)) 16 = some rk[i]!
-  out : ∀ i ≤ nr alg, InRegions s.vg.wr (s.vg.gpr .x0 + BitVec.ofNat 64 (16 * i)) 16
-
-theorem invert_sail (alg : Algorithm) :
-    SailContract (invert (nr alg)) (Agree [] ⟨1, false⟩) (InvertPre alg) fun rk s t =>
-      t.vg.mem = writeKeys s.vg.mem (s.vg.gpr .x0) (eqInvRoundKeys alg rk).reverse (nr alg + 1) ∧ Keeps s t := by
-  refine sailContract ?_ ?_ ?_ (fun rk s h => ?_) (fun _ _ _ h => h.2.link) (invert_constant_time alg)
-  iterate 3 (cases alg <;> decide +kernel)
-  obtain ⟨t, tr, run, -, mem⟩ := invert_correct alg s rk h.keys h.out
-  exact ⟨tr, t, run, mem, keeps (by cases alg <;> decide +kernel) run⟩
-
-def schedule : Algorithm → Prog I
-  | .AES_128 => schedule128
-  | .AES_192 => schedule192
-  | .AES_256 => schedule256
+/-- The key schedule for one key size, for decryption if `dec`. -/
+def expand (dec : Bool) : Algorithm → Prog I
+  | .AES_128 => schedule128 dec
+  | .AES_192 => schedule192 dec
+  | .AES_256 => schedule256 dec
 
 /-- What the key schedules load after the key's first 16 bytes. -/
 def Tail (key : List (BitVec 8)) (s : S) : Algorithm → Prop
@@ -67,23 +55,23 @@ structure ExpandPre (alg : Algorithm) (key : List (BitVec 8)) (s : S) : Prop whe
   tail : Tail key s alg
   out : ∀ i ≤ nr alg, InRegions s.vg.wr (s.vg.gpr .x1 + BitVec.ofNat 64 (16 * i)) 16
 
-theorem expand_sail (alg : Algorithm) :
-    SailContract (schedule alg) (Agree [] ⟨3, false⟩) (ExpandPre alg) fun key s t =>
-      t.vg.mem = writeKeys s.vg.mem (s.vg.gpr .x1) (keyToRoundKeys alg (seqNat8ToSeqNat32LE key)) (nr alg + 1) ∧
-        Keeps s t := by
+theorem expand_sail (dec : Bool) (alg : Algorithm) :
+    SailContract (expand dec alg) (Agree [] ⟨3, false⟩) (ExpandPre alg) fun key s t =>
+      t.vg.mem = writeKeys s.vg.mem (s.vg.gpr .x1)
+        (schedule dec alg (keyToRoundKeys alg (seqNat8ToSeqNat32LE key))) (nr alg + 1) ∧ Keeps s t := by
   refine sailContract ?_ ?_ ?_ (fun key s h => ?_) (fun _ _ _ h => h.2.link) ?_
-  iterate 3 (cases alg <;> decide +kernel)
-  · have run : ∃ t tr, VG.Exec I (schedule alg) s tr t ∧ t.vg.mem = writeKeys s.vg.mem (s.vg.gpr .x1)
-        (keyToRoundKeys alg (seqNat8ToSeqNat32LE key)) (nr alg + 1) := by
+  iterate 3 (cases dec <;> cases alg <;> decide +kernel)
+  · have run : ∃ t tr, VG.Exec I (expand dec alg) s tr t ∧ t.vg.mem = writeKeys s.vg.mem (s.vg.gpr .x1)
+        (schedule dec alg (keyToRoundKeys alg (seqNat8ToSeqNat32LE key))) (nr alg + 1) := by
       cases alg
-      · exact expand_correct s key h.length h.head h.out
-      · exact expand192_correct s key h.length h.head h.tail h.out
-      · exact expand256_correct s key h.length h.head h.tail h.out
+      · exact expand_correct dec s key h.length h.head h.out
+      · exact expand192_correct dec s key h.length h.head h.tail h.out
+      · exact expand256_correct dec s key h.length h.head h.tail h.out
     obtain ⟨t, tr, run, mem⟩ := run
     refine ⟨tr, t, run, mem, ?_⟩
-    cases alg <;> exact keeps (by decide +kernel) run
+    cases alg <;> exact keeps (by cases dec <;> decide +kernel) run
   · cases alg
-    exacts [expand_constant_time, expand192_constant_time, expand256_constant_time]
+    exacts [expand_constant_time dec, expand192_constant_time dec, expand256_constant_time dec]
 
 /-- `Ctr8Pre` for some round keys and chunk count. -/
 abbrev Ctr8Entry (n : Nat) (p : List (BitVec 128) × Nat) : S → Prop := Ctr8Pre n p.1 p.2

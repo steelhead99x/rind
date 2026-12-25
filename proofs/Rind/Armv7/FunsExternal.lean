@@ -13,24 +13,6 @@ explicit hypotheses and the restated contracts of the assembly they call.
 
 namespace rind.armv7
 
-/-- What the system source, `getrandom::fill`, writes to the buffer it is
-given on the `i`th draw of one key generation, and whether it failed. Opaque:
-the functional spec leaves the draws out. -/
-opaque mid.p521.PrivateKey.draw :
-    Nat → (s : Slice Std.U8) → Result (getrandom.Draw s.length)
-
-/-- What the system source, `getrandom::fill`, writes to the buffer it is
-given on the `i`th draw of one key generation, and whether it failed. Opaque:
-the functional spec leaves the draws out. -/
-opaque mid.p384.PrivateKey.draw :
-    Nat → (s : Slice Std.U8) → Result (getrandom.Draw s.length)
-
-/-- What the system source, `getrandom::fill`, writes to the buffer it is
-given on the `i`th draw of one key generation, and whether it failed. Opaque:
-the functional spec leaves the draws out. -/
-opaque mid.p256.PrivateKey.draw :
-    Nat → (s : Slice Std.U8) → Result (getrandom.Draw s.length)
-
 /-- `low::ct::opaque_u64`, the value barrier `low::ct::opaque` runs: an empty
 inline assembly block, or `core::hint::black_box` where rind has none, that
 hides its operand from the compiler and returns it unchanged, so the identity

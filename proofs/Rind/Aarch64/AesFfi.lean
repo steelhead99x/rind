@@ -220,19 +220,6 @@ theorem block_spec (dec : Bool) {n : Nat} (hN : N.val = n + 1) (hn : n = 10 ∨ 
   exact ⟨t, u, run, by simpa [cbcStores] using mem, keeps⟩
 end
 
-theorem invert_spec (alg : Algorithm) {N : Usize} (hN : N.val = nr alg + 1) {rust : Result (Keys N)} {keys : Keys N}
-    {d : CallDesc (Keys N)} {loads : Loads (Rind.AArch64.AesBlock.invert (nr alg)) d.statics}
-    (sound : abi.Sound (d.sail rust (Rind.AArch64.AesBlock.invert (nr alg)) loads))
-    (input : Points d .x0 (bytes keys)) (w : Writes d .x0 (nr alg + 1)) :
-    rust ⦃ r => r.val = (eqInvRoundKeys alg (keyList keys)).reverse.map bytesOf ⦄ := by
-  have small : nr alg < 15 := by cases alg <;> decide
-  refine w.returns sound (by omega) ((eqInvRoundKeys alg (keyList keys)).reverse[·]!) (fun s h => ?_) fun r _ hr =>
-    keys_eq (by simp [eqInvRoundKeys, keyList, hN]) fun i hi => hr i (by omega)
-  obtain ⟨t, u, run, mem, keeps⟩ := (invert_sail alg).1 (keyList keys) s
-    { keys := fun i hi => by rw [input.load h (by simp; omega), block_keys keys (by omega)]
-      out := fun i hi => w.out h (by omega) }
-  exact ⟨t, u, run, by rw [mem, writeKeys_eq], keeps⟩
-
 private theorem two_words (a b : BitVec 32) {k : Nat} (hk : k < 8) :
     (a ++ b : BitVec (8 * 8)).extractLsb' (8 * k) 8 = if k < 4 then wbyte b k else wbyte a (k - 4) := by
   apply BitVec.eq_of_getLsbD_eq; intro j hj
@@ -260,15 +247,15 @@ private theorem key_tail (alg : Algorithm) {K : Usize} (hK : K.val = 4 * nk alg)
   · have := input.load h (i := 1) (by rw [len]; decide)
     rwa [block, quad_take] at this
 
-theorem expand_spec (alg : Algorithm) {N K : Usize} (hN : N.val = nr alg + 1) (hK : K.val = 4 * nk alg)
-    {rust : Result (Keys N)} {key : Std.Array U8 K} {d : CallDesc (Keys N)} {loads : Loads (schedule alg) d.statics}
-    (sound : abi.Sound (d.sail rust (schedule alg) loads))
+theorem expand_spec (dec : Bool) (alg : Algorithm) {N K : Usize} (hN : N.val = nr alg + 1) (hK : K.val = 4 * nk alg)
+    {rust : Result (Keys N)} {key : Std.Array U8 K} {d : CallDesc (Keys N)} {loads : Loads (expand dec alg) d.statics}
+    (sound : abi.Sound (d.sail rust (expand dec alg) loads))
     (input : Points d .x0 (bytes key)) (w : Writes d .x1 (nr alg + 1)) :
-    rust ⦃ r => r.val = (keyToRoundKeys alg (seqNat8ToSeqNat32LE (bvs key.val))).map bytesOf ⦄ := by
+    rust ⦃ r => r.val = (schedule dec alg (keyToRoundKeys alg (seqNat8ToSeqNat32LE (bvs key.val)))).map bytesOf ⦄ := by
   have small : nr alg < 15 := by cases alg <;> decide
-  refine w.returns sound (by omega) ((keyToRoundKeys alg (seqNat8ToSeqNat32LE (bvs key.val)))[·]!) (fun s h => ?_)
-    fun r _ hr => keys_eq (by simp [keyToRoundKeys_eq, hN]) fun i hi => hr i (by omega)
-  obtain ⟨t, u, run, mem, keeps⟩ := (expand_sail alg).1 (bvs key.val) s
+  refine w.returns sound (by omega) ((schedule dec alg (keyToRoundKeys alg (seqNat8ToSeqNat32LE (bvs key.val))))[·]!) (fun s h => ?_)
+    fun r _ hr => keys_eq (by cases dec <;> simp [schedule, eqInvRoundKeys, keyToRoundKeys_eq, hN]) fun i hi => hr i (by omega)
+  obtain ⟨t, u, run, mem, keeps⟩ := (expand_sail dec alg).1 (bvs key.val) s
     { length := by simp [hK]
       head := by
         have := input.load h (i := 0) (by simp [hK]; cases alg <;> decide)

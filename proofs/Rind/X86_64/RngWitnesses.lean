@@ -24,20 +24,20 @@ theorem ed25519Generate (h : Runs) (hs : RunsSha512) (hi : NoCurveIfma) (hf : ge
   obtain ⟨r, out, hr⟩ := getrandom.fill_returns hf
   exact ⟨h, hs, hi, r, out, hr, trivial⟩
 
-theorem p256Generate (h : Runs) (hc : RunsP256)
-    (hd : ∀ i, ∃ p, mid.p256.PrivateKey.draw i (Array.repeat 32#usize 0#u8).to_slice = ok p) :
-    hypotheses_of% p256_generate :=
-  ⟨h, hc, fun i => (hd i).choose, fun i => (hd i).choose_spec, trivial⟩
+theorem p256Generate (h : Runs) (hc : RunsP256) (hf : getrandom.Returns 32#usize) :
+    hypotheses_of% p256_generate := by
+  obtain ⟨r, out, hr⟩ := getrandom.fill_returns hf
+  exact ⟨h, hc, r, out, hr, trivial⟩
 
-theorem p384Generate (h : Runs) (hc : RunsP384)
-    (hd : ∀ i, ∃ p, mid.p384.PrivateKey.draw i (Array.repeat 48#usize 0#u8).to_slice = ok p) :
-    hypotheses_of% p384_generate :=
-  ⟨h, hc, fun i => (hd i).choose, fun i => (hd i).choose_spec, trivial⟩
+theorem p384Generate (h : Runs) (hc : RunsP384) (hf : getrandom.Returns 48#usize) :
+    hypotheses_of% p384_generate := by
+  obtain ⟨r, out, hr⟩ := getrandom.fill_returns hf
+  exact ⟨h, hc, r, out, hr, trivial⟩
 
-theorem p521Generate (h : Runs)
-    (hd : ∀ i, ∃ p, mid.p521.PrivateKey.draw i (Array.repeat 66#usize 0#u8).to_slice = ok p) :
-    hypotheses_of% p521_generate :=
-  ⟨h, fun i => (hd i).choose, fun i => (hd i).choose_spec, trivial⟩
+theorem p521Generate (h : Runs) (hf : getrandom.Returns 66#usize) :
+    hypotheses_of% p521_generate := by
+  obtain ⟨r, out, hr⟩ := getrandom.fill_returns hf
+  exact ⟨h, r, out, hr, trivial⟩
 
 theorem x25519FromScalar (h : Runs) (hc : NoCurveIfma) : hypotheses_of% x25519_from_scalar :=
   ⟨none, h, hc, bytes 32#usize, trivial⟩

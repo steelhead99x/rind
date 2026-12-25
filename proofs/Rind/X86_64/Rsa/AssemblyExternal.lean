@@ -113,7 +113,7 @@ opaque low.x86_64.mont.sqrx8x_call (z x m : Slice Std.U64) (n0 : Std.U64)
 The Rust wrappers check slice lengths and select the assembly by CPU token.
 The definitions below model those checks and that dispatch. The five
 assembly calls are opaque, with arguments checked by
-`admin/assembly-wrapper-bindings`.
+`admin/assembly-wrapper-bindings`. `mod_inverse` is modelled below them.
 
 ```rust
 fn mul4x(z: &mut [u64], x: &[u64], y: &[u64], m: &[u64], n0: u64, adx: Option<HaveBmi2Adx>) {
@@ -160,6 +160,21 @@ fn nohw(z: &mut [u64], x: &[u64], y: &[u64], m: &[u64], n0: u64) {
         asm_call!(unsafe extern "sysv64" bn_mul_mont_nohw(z.as_mut_ptr(), x.as_ptr(), y.as_ptr(), m.as_ptr(), &n0, k))
     };
 }
+
+    pub(crate) fn mod_inverse(&self, n: &Self) -> Self {
+        let mut r = Self::zero();
+        r.used = n.used;
+        const { assert!(N <= MAX_SCRATCH_WORDS) };
+        // On the stack, as `is_coprime`'s.
+        let mut temp = [0u64; 3 * MAX_SCRATCH_WORDS];
+        low::bignum_modinv(
+            r.as_mut_words(),
+            self.as_words_with_len_of(n),
+            n.as_words(),
+            &mut temp[..N * 3],
+        );
+        r
+    }
 
 ```
 -/
@@ -214,7 +229,7 @@ opaque Routines.sqr_by : Routines → Red → Std.I32 → Result Red
 
 end rsa.low.x86_64.rsaz
 
-/-- The coefficient words are arbitrary. The quoted `mod_inverse` only
+/-- The coefficient words are arbitrary. `mod_inverse`, quoted above, only
 writes the used prefix of a zeroed array. The translated constructor
 checks the resulting coefficient independently. -/
 opaque low.posint.PosInt.inverseWords {N : Std.Usize} (x n : low.posint.PosInt N) : Std.Array Std.U64 N

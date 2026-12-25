@@ -1,5 +1,5 @@
 module
-public import Rind.X86_64.P256Dispatch
+public import Rind.X86_64.Rng
 public import Rind.X86_64.P256Base
 public import Rind.P256Multiples
 @[expose] public section
@@ -22,9 +22,6 @@ namespace rind.x86_64
 /-- `b` is X9.62's uncompressed encoding of `d` times the generator. -/
 def p256PublicKey (d : Nat) (b : List U8) : Prop :=
   b.length = 65 ∧ b.head? = some 4#u8 ∧ p256Pow p256G d = some (x962Coords b)
-
-/-- One status and buffer from a 32-byte key-generation draw. -/
-abbrev P256.Draw := getrandom.Draw (Array.repeat 32#usize 0#u8).to_slice.length
 
 namespace P256
 
@@ -213,45 +210,51 @@ theorem public_key_uncompressed_spec (h : Runs) (hvg : RunsP256) (k : mid.p256.P
   rw [hbc, hpt]
   simp only [rinv_tomont _ hc.1, rinv_tomont _ hc.2.1]
 
-/-- The result of the scalar drawing loop. -/
-def drawKeygen (draws : Nat → P256.Draw) (i : Nat) :
-    Nat → core.result.Result mid.p256.PrivateKey error.Error → Prop
-  | 0, key => key = .Err .RngFailed
-  | n + 1, key =>
-    match draws i with
-    | (.Err _, _) => key = .Err .RngFailed
-    | (.Ok _, out) =>
-      if 0 < beNat out.val.val ∧ beNat out.val.val < n256 then
-        ∃ k, key = .Ok k ∧ wordsNat k.scalar.val = beNat out.val.val
-      else drawKeygen draws (i + 1) n key
+/-- Whether a draw's scalar is in [1, n). -/
+def ValidDraw (a : Std.Array U8 32#usize) : Prop := 0 < beNat a.val ∧ beNat a.val < n256
 
-theorem generate_loop_spec (draws : Nat → P256.Draw)
-    (hdraw : ∀ i, mid.p256.PrivateKey.draw i (Array.repeat 32#usize 0#u8).to_slice = ok (draws i)) (n i : Nat) :
-    mid.p256.PrivateKey.generate_loop i n ⦃ key => drawKeygen draws i n key ⦄ := by
-  induction n generalizing i with
-  | zero => simp [mid.p256.PrivateKey.generate_loop, drawKeygen]
-  | succ n ih =>
-    unfold mid.p256.PrivateKey.generate_loop
-    simp only [Array.to_slice_mut, lift, bind_ok]
-    have hf : mid.p256.PrivateKey.draw i (Array.repeat 32#usize 0#u8).to_slice ⦃ p => p = draws i ⦄ := by
-      rw [hdraw]; simp [WP.spec_ok]
-    step with hf as ⟨r, out, hd⟩
-    simp only [drawKeygen, ← hd]
-    have hout : out.val.length = 32 := out.property
-    have hfrom : ((Array.repeat 32#usize 0#u8).from_slice out.val).to_slice.val = out.val.val := by
-      simp [Array.from_slice, hout]
-    have hl : ((Array.repeat 32#usize 0#u8).from_slice out.val).to_slice.length = 32 := by
-      simp only [Slice.length, hfrom]; simpa [Slice.length] using hout
-    rcases r with _ | e
-    · simp only
-      step with from_bytes_spec _ as ⟨p, hp⟩
-      rw [hfrom] at hp
-      split_ifs at hp ⊢ with hr
-      · obtain ⟨k, rfl, hk⟩ := hp
-        simp [hk]
-      · subst hp
-        exact ih (i + 1)
-    · simp
+/-- A key's scalar is the draw's. -/
+def OfDraw (a : Std.Array U8 32#usize) (k : mid.p256.PrivateKey) : Prop := wordsNat k.scalar.val = beNat a.val
+
+/-- `PrivateKey::generate`'s loop is `drawKey`. -/
+theorem generate_loop_eq {T : Type} (inst : mid.rng.RandomSource T) (rng : T) :
+    mid.p256.PrivateKey.generate_loop inst { start := 0#i32, «end» := 64#i32 } rng =
+      drawKey inst 32#usize (fun a => mid.p256.PrivateKey.from_bytes a.to_slice) 64 rng := by
+  unfold mid.p256.PrivateKey.generate_loop
+  refine loop_eq_drawKey inst 32#usize _ _ ?_ 64 _ (by simp) rng
+  intro iter rng
+  simp only [mid.p256.PrivateKey.generate_loop.body, Array.to_slice_mut, lift, low.ct.secret_slice, bind_ok]
+  congr 1
+  funext ⟨o, iter'⟩
+  rcases o with _ | _
+  · rfl
+  refine congrArg (Std.bind _) (funext fun ⟨r, rng', s⟩ => ?_)
+  rcases r with _ | e
+  · simp only [core.result.Result.Insts.CoreOpsTry.branch, uncurry_apply_pair, bind_ok, from_slice_twice]
+    refine congrArg (Std.bind _) (funext fun k => ?_)
+    rcases k <;> rfl
+  · simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
+
+theorem read_draw_spec (a : Std.Array U8 32#usize) :
+    mid.p256.PrivateKey.from_bytes a.to_slice ⦃ r =>
+      (ValidDraw a ∧ ∃ k, r = .Ok k ∧ OfDraw a k) ∨ (¬ ValidDraw a ∧ ∃ e, r = .Err e) ⦄ := by
+  apply WP.spec_mono (from_bytes_spec a.to_slice)
+  intro r hr
+  split_ifs at hr with hv
+  · exact .inl ⟨by simpa [ValidDraw] using hv, by simpa [OfDraw] using hr⟩
+  · exact .inr ⟨by simpa [ValidDraw] using hv, _, hr⟩
+
+/-- `PrivateKey::new_random`, which key agreement draws its keys with. -/
+theorem new_random_spec (h : Runs) {r : core.result.Result Unit getrandom.error.Error} {out : Slice U8}
+    (hf : getrandom.fill (Array.repeat 32#usize 0#u8).to_slice = ok (r, out)) :
+    mid.p256.PrivateKey.new_random ⦃ key =>
+      SystemKey ValidDraw OfDraw r ((Array.repeat 32#usize 0#u8).from_slice out) key ⦄ := by
+  unfold mid.p256.PrivateKey.new_random mid.p256.PrivateKey.generate
+  step with new_secret_spec h
+  rw [generate_loop_eq]
+  step with drawKey_system (read_draw_spec) hf 63 as ⟨res, hres⟩
+  exact hres
 
 end P256
 

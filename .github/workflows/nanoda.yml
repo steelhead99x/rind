@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   nanoda:
-    runs-on: ubuntu-24.04
+    # Not public-async, whose allowlist lacks this workflow: it needs no x86.
+    runs-on: ${{ github.ref == 'refs/heads/main' && github.repository == 'kixel-ai/rind' && fromJSON('["self-hosted","public-async-arm64"]') || 'ubuntu-24.04' }}
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -22,3 +23,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/nix
       - run: nix develop .#prove --command admin/prove external-kernels
+        # Public translations, which `admin/prove` only reads.
+        env:
+          ARTIFACT_CACHE_URL: https://artifacts.kixel.quest

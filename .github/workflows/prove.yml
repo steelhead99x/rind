@@ -548,8 +548,8 @@ jobs:
           VG_COSIM_SEED: ${{ github.run_id }}
 
   # A run that reads the cache translates to compute the key, then
-  # reuses main's verdict or checks the miss. `full` always checks the proofs
-  # and replays the kernel.
+  # reuses main's verdict or checks the miss, on those translations. `full`
+  # always checks the proofs and replays the kernel.
   # On public-async a miss took 3h49m–4h18m with a
   # cold Lake build and 1h56m–2h15m warm, peaking at 26.3 GiB process RSS
   # (TESTING.md, "Strict Lean"). A hosted branch dispatch ran over 4h30m,
@@ -559,6 +559,10 @@ jobs:
     if: ${{ !cancelled() && (!inputs.jobs || contains(fromJSON(needs.select.outputs.jobs || '[]'), 'lean')) && (inputs.mode || github.event_name != 'push' || needs.select.outputs.release == 'true') }}
     runs-on: ${{ (inputs.runner || (github.ref == 'refs/heads/main' && 'async')) == 'async' && github.repository == 'kixel-ai/rind' && fromJSON('["self-hosted","public-async"]') || 'ubuntu-24.04' }}
     timeout-minutes: 360
+    env:
+      # Only `push` mode and branch dispatches read public translations.
+      # `full`, `strict` and dispatches on main translate from source.
+      ARTIFACT_CACHE_URL: ${{ ((inputs.mode || github.event_name) == 'push' || (!inputs.mode && github.ref != 'refs/heads/main')) && 'https://artifacts.kixel.quest' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

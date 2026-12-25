@@ -254,28 +254,30 @@ theorem sha256_ctx_finish_spec (hb : Sha256Blocks) (p : List U8) (c : mid.sha2.S
 
 /-! ## The digest model -/
 
-/-- An algorithm's output length. -/
-def outLen : high.digest.Algorithm → Nat
-  | .MD5 => 16
-  | .SHA1 => 20
-  | .SHA256 => 32
-  | .SHA384 => 48
-  | .SHA512 => 64
-  | .SHA512_256 => 32
-  | .SHA3_256 => 32
-  | .SHA3_384 => 48
-  | .SHA3_512 => 64
+/-- A hash's output length. -/
+def outLen : high.digest.Id → Nat
+  | .Md5 => 16
+  | .Sha1 => 20
+  | .Sha256 => 32
+  | .Sha384 => 48
+  | .Sha512 => 64
+  | .Sha512_256 => 32
+  | .Sha3_256 => 32
+  | .Sha3_384 => 48
+  | .Sha3_512 => 64
 
-theorem output_len_eq (a : high.digest.Algorithm) :
-    ∃ n, a.output_len = ok n ∧ n.val = outLen a ∧ n.val ≤ 64 := by
-  cases a <;> refine ⟨_, rfl, ?_, ?_⟩ <;> simp [outLen]
+theorem output_len_eq (i : high.digest.Id) :
+    ∃ n, i.output_len = ok n ∧ n.val = outLen i ∧ n.val ≤ 64 := by
+  cases i <;> simp [high.digest.Id.output_len, outLen, mid.md5.Md5Context.OUTPUT_SZ, mid.sha1.Sha1Context.OUTPUT_SZ,
+    mid.sha2.Sha256Context.OUTPUT_SZ, mid.sha2.Sha384Context.OUTPUT_SZ, mid.sha2.Sha512Context.OUTPUT_SZ,
+    mid.sha2.Sha512_256Context.OUTPUT_SZ, mid.sha3.Sha3Context.OUTPUT_SZ]
 
 /-- The bytes a digest holds, as `as_ref` reads them. -/
 def digestBytes (d : high.digest.Digest) : List Byte :=
-  bv (d.value.val.take (outLen d.algorithm))
+  bv (d.value.val.take (outLen d.id))
 
-theorem digest_new_spec (a : high.digest.Algorithm) (v : Slice U8) (hv : v.length = outLen a) :
-    high.digest.Digest.new a v ⦃ d => d.algorithm = a ∧ digestBytes d = bv v.val ⦄ := by
+theorem digest_new_spec (a : high.digest.Id) (v : Slice U8) (hv : v.length = outLen a) :
+    high.digest.Digest.new a v ⦃ d => d.id = a ∧ digestBytes d = bv v.val ⦄ := by
   obtain ⟨n, hn, hnv, hn64⟩ := output_len_eq a
   unfold high.digest.Digest.new high.digest.Digest.zeroed high.digest.Digest.as_mut
   simp only [hn, bind_ok]
@@ -290,10 +292,10 @@ theorem digest_new_spec (a : high.digest.Algorithm) (v : Slice U8) (hv : v.lengt
 
 theorem digest_as_mut_spec (d : high.digest.Digest) :
     high.digest.Digest.as_mut d ⦃ s back =>
-      s.length = outLen d.algorithm ∧ bv s.val = digestBytes d ∧
-        ∀ s' : Slice U8, s'.length = outLen d.algorithm →
-          (back s').algorithm = d.algorithm ∧ digestBytes (back s') = bv s'.val ⦄ := by
-  obtain ⟨n, hn, hnv, hn64⟩ := output_len_eq d.algorithm
+      s.length = outLen d.id ∧ bv s.val = digestBytes d ∧
+        ∀ s' : Slice U8, s'.length = outLen d.id →
+          (back s').id = d.id ∧ digestBytes (back s') = bv s'.val ⦄ := by
+  obtain ⟨n, hn, hnv, hn64⟩ := output_len_eq d.id
   unfold high.digest.Digest.as_mut
   simp only [hn, bind_ok]
   step*
@@ -310,8 +312,8 @@ theorem digest_as_mut_spec (d : high.digest.Digest) :
 
 theorem digest_as_ref_spec (d : high.digest.Digest) :
     high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d ⦃ s =>
-      s.length = outLen d.algorithm ∧ bv s.val = digestBytes d ⦄ := by
-  obtain ⟨n, hn, hnv, hn64⟩ := output_len_eq d.algorithm
+      s.length = outLen d.id ∧ bv s.val = digestBytes d ⦄ := by
+  obtain ⟨n, hn, hnv, hn64⟩ := output_len_eq d.id
   unfold high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref
   simp only [hn, bind_ok]
   step*
@@ -319,7 +321,7 @@ theorem digest_as_ref_spec (d : high.digest.Digest) :
   rw [digestBytes, s_post, ← hnv]
   simp [List.slice, Array.val_to_slice]
 
-theorem outLen_le (a : high.digest.Algorithm) : outLen a ≤ 64 := by
+theorem outLen_le (a : high.digest.Id) : outLen a ≤ 64 := by
   obtain ⟨n, -, hnv, hn64⟩ := output_len_eq a; omega
 
 /-! ## The `Hash` impls, `high::hash` -/
@@ -339,14 +341,14 @@ structure HashSpec {Self C S : Type} (inst : high.hash.Hash Self C S)
   finish_with : ∀ p s (m : Slice U8), Abs p s → p.length + m.length ≤ max →
     -- armv7: m.length < 2 ^ 32 →
     inst.HashStateInst.finish_with s m ⦃ d =>
-      outLen d.algorithm = L ∧ digestBytes d = H (bv (p ++ m.val)) ⦄
+      outLen d.id = L ∧ digestBytes d = H (bv (p ++ m.val)) ⦄
   clone : ∀ p s, Abs p s → inst.HashStateInst.corecloneCloneInst.clone s ⦃ s' => Abs p s' ⦄
   resume : ∀ p s, Abs p s → inst.HashStateInst.resume s ⦃ c => CAbs p c ⦄
   update : ∀ p c (b : Slice U8), CAbs p c → p.length + b.length ≤ max →
     -- armv7: b.length < 2 ^ 32 →
     inst.HashContextInst.update c b ⦃ c' => CAbs (p ++ b.val) c' ⦄
   finish : ∀ p c, CAbs p c → p.length ≤ max → inst.HashContextInst.finish c ⦃ d =>
-    outLen d.algorithm = L ∧ digestBytes d = H (bv p) ⦄
+    outLen d.id = L ∧ digestBytes d = H (bv p) ⦄
   zeroed_block : inst.zeroed_block ⦃ hb => hb.len.val = B ∧ hb.buf.val = List.replicate 128 0#u8 ⦄
   hash_default : inst.hash = high.hash.Hash.hash.default inst
   cclone : ∀ p c, CAbs p c → inst.HashContextInst.corecloneCloneInst.clone c ⦃ c' => CAbs p c' ⦄
@@ -382,7 +384,7 @@ theorem sha256_hashSpec (hb : Sha256Blocks) :
     exact h
   finish_with := fun p s m hs hm => by
     simp only [high.hash.Sha256State.Insts.RindHighHashHashStateSha256Context.finish_with,
-      high.hash.Sha256.Insts.RindHighHashHashSha256ContextSha256State.ALGORITHM, high.digest.SHA256]
+      high.hash.Sha256.Insts.RindHighHashHashSha256ContextSha256State.ID]
     step with sha256_finish_with_spec hb p s m hs (by unfold maxInput at hm; omega) as ⟨r, hr⟩
   -- END x86_64
   -- armv7: update_blocks := fun p s b hs hl hm hsl => by
@@ -391,7 +393,7 @@ theorem sha256_hashSpec (hb : Sha256Blocks) :
   -- armv7:   exact h
   -- armv7: finish_with := fun p s m hs hm hsl => by
   -- armv7:   simp only [high.hash.Sha256State.Insts.RindHighHashHashStateSha256Context.finish_with,
-  -- armv7:     high.hash.Sha256.Insts.RindHighHashHashSha256ContextSha256State.ALGORITHM, high.digest.SHA256]
+  -- armv7:     high.hash.Sha256.Insts.RindHighHashHashSha256ContextSha256State.ID]
   -- armv7:   step with sha256_finish_with_spec hb p s m hs hsl (by unfold maxInput at hm; omega) as ⟨r, hr⟩
     step*
     apply WP.spec_mono (digest_new_spec _ s (by rw [s_post]; simp [outLen]))
@@ -417,7 +419,7 @@ theorem sha256_hashSpec (hb : Sha256Blocks) :
   -- armv7:   exact h
   finish := fun p c hc hm => by
     simp only [high.hash.Sha256Context.Insts.RindHighHashHashContext.finish,
-      high.hash.Sha256.Insts.RindHighHashHashSha256ContextSha256State.ALGORITHM, high.digest.SHA256]
+      high.hash.Sha256.Insts.RindHighHashHashSha256ContextSha256State.ID]
     step with sha256_ctx_finish_spec hb p c hc hm as ⟨r, hr⟩
     step*
     apply WP.spec_mono (digest_new_spec _ s (by rw [s_post]; simp [outLen]))
@@ -601,7 +603,7 @@ theorem sha1_hashSpec (hb : Sha1Blocks) :
     exact h
   finish_with := fun p s m hs hm /- armv7: hsl -/ => by
     simp only [high.hash.Sha1State.Insts.RindHighHashHashStateSha1Context.finish_with,
-      high.hash.LegacySha1.Insts.RindHighHashHashSha1ContextSha1State.ALGORITHM, high.digest.SHA1]
+      high.hash.LegacySha1.Insts.RindHighHashHashSha1ContextSha1State.ID]
     step with sha1_finish_with_spec hb p s m hs /- armv7: hsl -/ (by unfold maxInput at hm; omega) as ⟨r, hr⟩
     step*
     apply WP.spec_mono (digest_new_spec _ s (by rw [s_post]; simp [outLen]))
@@ -621,7 +623,7 @@ theorem sha1_hashSpec (hb : Sha1Blocks) :
     exact h
   finish := fun p c hc hm => by
     simp only [high.hash.Sha1Context.Insts.RindHighHashHashContext.finish,
-      high.hash.LegacySha1.Insts.RindHighHashHashSha1ContextSha1State.ALGORITHM, high.digest.SHA1]
+      high.hash.LegacySha1.Insts.RindHighHashHashSha1ContextSha1State.ID]
     step with sha1_ctx_finish_spec hb p c hc hm as ⟨r, hr⟩
     step*
     apply WP.spec_mono (digest_new_spec _ s (by rw [s_post]; simp [outLen]))

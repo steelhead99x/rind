@@ -53,14 +53,15 @@ jobs:
 
       - uses: ./.github/actions/nix
 
-      # public-async supplies mbx, its store, and its remote settings, as
-      # queue-build.yml's `Build` says of its own slot, so these steps match its.
+      # public-async supplies mbx and its store, as queue-build.yml's `Build`
+      # says of its own slot, so these steps match its.
       - name: Set up public-async's mbx
         if: runner.environment != 'github-hosted'
         id: mbx
         uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
-          backend: remote
+          backend: local
+          empty-volume-fallback: false
       - name: Drop another mbx version's private state
         if: runner.environment != 'github-hosted'
         env:

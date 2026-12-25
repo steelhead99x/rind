@@ -160,9 +160,9 @@ theorem p521EcdsaSign (h : Runs) (hs : RunsHmac512) (hf : getrandom.Returns 16#u
   obtain ⟨kp, hkp⟩ := p521KeyPair
   have hd := drbg_spec (sha512_hashSpec hs.sha512)
     (key_sha512_spec hs) (by decide)
-    ⟨⟨.SHA512, Array.repeat 64#usize 0#u8⟩, by
-      simp [high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.ALGORITHM,
-        high.digest.SHA512, high.digest.Digest.zeroed]⟩ 66#usize (by decide)
+    ⟨⟨.Sha512, Array.repeat 64#usize 0#u8⟩, by
+      simp [high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.ID,
+        high.digest.Digest.zeroed]⟩ 66#usize (by decide)
   exact ⟨h, hd, hf, hs.sha512, kp, 1, hkp, emptyBytes, emptyBound, trivial⟩
 
 theorem p256SigningPkcs8 (h : Runs) (hv : RunsP256) (held : rind.x86_64.Held) :

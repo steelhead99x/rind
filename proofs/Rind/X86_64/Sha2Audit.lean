@@ -24,7 +24,7 @@ namespace rind.x86_64.sha2
 
 theorem digest_spec (h : Sha256Blocks) (data : Slice U8) (hl : data.length ≤ maxInput) :
     high.digest.digest .SHA256 data ⦃ d =>
-      outLen d.algorithm = 32 ∧ digestBytes d = sha256.hash (bv data.val) ⦄ :=
+      outLen d.id = 32 ∧ digestBytes d = sha256.hash (bv data.val) ⦄ :=
   x86_64.digest_spec .SHA256 ⟨.inr rfl, h.entry, h⟩ data hl
 
 theorem digest_ctx_update_spec (h : Sha256Blocks) (p : List U8) (c : high.digest.Context)
@@ -35,7 +35,7 @@ theorem digest_ctx_update_spec (h : Sha256Blocks) (p : List U8) (c : high.digest
 theorem digest_ctx_finish_spec (h : Sha256Blocks) (p : List U8) (c : high.digest.Context)
     (hc : CtxOf .SHA256 p c) (hl : p.length ≤ maxInput) :
     high.digest.Context.finish c ⦃ d =>
-      outLen d.algorithm = 32 ∧ digestBytes d = sha256.hash (bv p) ⦄ :=
+      outLen d.id = 32 ∧ digestBytes d = sha256.hash (bv p) ⦄ :=
   x86_64.digest_ctx_finish_spec .SHA256 ⟨.inr rfl, h.entry, h⟩ p c hc hl
 
 /-! ## HMAC and HKDF -/
@@ -58,7 +58,7 @@ theorem key_new_spec (key : Slice U8) (hk : key.length ≤ maxInput) :
 theorem sign_spec (key : List Byte) (k : high.hmac.Key) (hk : KeyOf a key k) (m : Slice U8)
     (hm : hmacBlock a + m.length ≤ maxInput) :
     high.hmac.sign k m ⦃ d =>
-      outLen d.algorithm = tagLen a ∧ digestBytes d = hmacOf a key (bv m.val) ⦄ :=
+      outLen d.id = tagLen a ∧ digestBytes d = hmacOf a key (bv m.val) ⦄ :=
   x86_64.sign_spec a (runsHmac ha h256 h512) key k hk m hm
 
 theorem verify_spec (key : List Byte) (k : high.hmac.Key) (hk : KeyOf a key k) (m t : Slice U8)
@@ -80,7 +80,7 @@ theorem context_update_spec (key : List Byte) (p : List U8) (s : high.hmac.Conte
 theorem context_sign_spec (key : List Byte) (p : List U8) (s : high.hmac.Context)
     (hs : StreamOf a key p s) (hm : hmacBlock a + p.length ≤ maxInput) :
     high.hmac.Context.sign s ⦃ d =>
-      outLen d.algorithm = tagLen a ∧ digestBytes d = hmacOf a key (bv p) ⦄ :=
+      outLen d.id = tagLen a ∧ digestBytes d = hmacOf a key (bv p) ⦄ :=
   x86_64.context_sign_spec a (runsHmac ha h256 h512) key p s hs hm
 
 theorem salt_extract_spec (salt : List Byte) (k : high.hmac.Key) (hk : KeyOf a salt k)

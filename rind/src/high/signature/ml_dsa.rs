@@ -78,9 +78,12 @@ impl<P: ParameterSet> PublicKey<P> {
     /// Encodes the public key as a `SubjectPublicKeyInfo` naming its
     /// parameter set.
     pub fn to_spki(&self) -> Spki {
-        Spki::encode::<MAX_SPKI_LEN>(|output| {
-            spki::encode(self.as_ref(), P::ALGORITHM.oid, None, output)
-        })
+        Spki::encoded(spki::encode(
+            self.as_ref(),
+            P::ALGORITHM.oid,
+            None,
+            &mut [0; MAX_SPKI_LEN],
+        ))
     }
 
     /// Verifies `signature` over `message` and `context`: pure ML-DSA (FIPS
@@ -252,12 +255,14 @@ impl<P: ParameterSet> KeyPair<P> {
             reason = "encode returns the bytes it wrote into private_key_buf"
         )]
         let private_key = &private_key_buf[..len];
-        Pkcs8::encode::<{ MAX_PRIVATE_KEY_LEN + 64 }>(|output| {
-            let bytes = pkcs8::Key::construct(private_key, None, P::ALGORITHM.oid.clone(), None)
-                .encode(output)?;
-            low::ct::public_slice(bytes);
-            Ok(bytes)
-        })
+        let mut output = [0; MAX_PRIVATE_KEY_LEN + 64];
+        let encoding = pkcs8::Key::construct(private_key, None, P::ALGORITHM.oid.clone(), None)
+            .encode(&mut output)
+            .map(|bytes| {
+                low::ct::public_slice(bytes);
+                &*bytes
+            });
+        Pkcs8::encoded(encoding)
     }
 
     /// Returns the public key, which verifies what this key pair signs.

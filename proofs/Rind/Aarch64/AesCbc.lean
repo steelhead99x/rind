@@ -45,7 +45,7 @@ def Cbc.prev (p : Cbc) : Nat → BitVec 128
 def Cbc.output (p : Cbc) (dec : Bool) (i : Nat) :=
   if dec then result true p.n (p.input i) p.rk ^^^ p.prev i else p.chain (i + 1)
 
-/-- The first two decryption keys are reloaded in each iteration. -/
+/-- The first two decryption keys are reloaded after each eight blocks. -/
 structure CbcPre (p : Cbc) (count : Nat) (s : S) : Prop where
   rounds : p.n = 10 ∨ p.n = 12 ∨ p.n = 14
   length : p.rk.length = p.n + 1
@@ -85,7 +85,7 @@ private def work : List VReg := ctrLanes ++ [.v16, .v17, .v31]
 
 private def ready (p : Cbc) (d : Bool) (i : Nat) (t : S) : Prop :=
   if d then
-    t.vg.v .v31 = p.prev i ∧ ∀ k, 2 ≤ k → k ≤ p.n → t.vg.v (decKey k) = p.rk[k]!
+    t.vg.v .v31 = p.prev i ∧ ∀ k ≤ p.n, t.vg.v (slot k) = p.rk[k]!
   else
     t.vg.v .v31 = p.chain i ^^^ p.rk[p.n]! ∧ t.vg.v .v16 = p.rk[p.n]! ∧
     t.vg.v .v17 = p.rk[0]! ^^^ p.rk[p.n]! ∧
@@ -112,7 +112,7 @@ private theorem Cursor.read (c : Cursor p d s i t) (h : CbcPre p count s)
   rw [add_ofNat, Mem.sub_ofNat_toNat _ (by omega)]
   omega
 
-private theorem Cursor.key (c : Cursor p d s i t) (h : CbcPre p count s)
+private theorem key (c : CbcPost d p i s t) (h : CbcPre p count s)
     (hi : i ≤ count) (k : Nat) (hk : k < 2) :
     t.vg.load (t.vg.gpr .x1 + BitVec.ofNat 64 (16 * k)) 16 = some p.rk[k]! := by
   rw [c.frame.gpr .x1 (by decide), load_congr (a := s.vg.gpr .x1 + BitVec.ofNat 64 (16 * k))
@@ -122,7 +122,7 @@ private theorem Cursor.key (c : Cursor p d s i t) (h : CbcPre p count s)
   refine untouched _ _ _ _ _ (by have := h.fits; omega) fun j hj => ?_
   rw [add_ofNat]; have := h.apart (16 * k + j) (by omega); omega
 
-/-! Each loop checks its count before entering and ends with ADD, SUBS, B.NE. -/
+/-! Each iteration ends with ADD and SUBS, whose flags the next branch reads. -/
 
 private theorem loop (r : Reg) (body : List Ins) (Q : Nat → S → Prop) (m : Nat)
     (init : Q 0 t) (x : (t.vg.gpr r).toNat = m)
@@ -155,7 +155,7 @@ private theorem finish {stride : Nat} {r : Reg} {body : List Ins}
   · rw [cnt, f.gpr _ (by simp)]
   · rw [k.frame.gpr _ (by simp [hx, hx']), f.gpr _ (by simp)]
 
-/-! Schedule loads for both entry sequences. -/
+/-! Schedule loads for encryption. -/
 
 private def middleRegs : List VReg :=
   [.v18,.v19,.v20,.v21,.v22,.v23,.v24,.v25,.v26,.v27,.v28,.v29,.v30]
@@ -188,11 +188,9 @@ private theorem loads (t : S) (rk : List (BitVec 128)) (hk : Keys t rk)
 private theorem encMem : ∀ i < 13, encKey (i+1) ∈ middleRegs := by decide
 private theorem encInj : ∀ i < 13, ∀ j < 13, encKey (i+1) = encKey (j+1) → i = j := by decide
 private theorem encMid : ∀ i, 1 ≤ i → i < 14 → encKey i ∈ middleRegs := by decide
-private theorem decMem : ∀ i < 15, decKey i ∈ [.v16,.v17] ++ middleRegs := by decide
-private theorem decInj : ∀ i < 15, ∀ j < 15, decKey i = decKey j → i = j := by decide
-private theorem decMid : ∀ i, 2 ≤ i → i ≤ 14 → decKey i ∈ middleRegs := by decide
-private theorem decLane : ∀ i ≤ 14, decKey i ∉ ctrLanes := by decide
 private theorem midWork : ∀ v ∈ middleRegs, v ∉ work := by decide
+private theorem slotLane : ∀ i ≤ 14, ∀ j < 8, slot i ≠ lane j := by decide
+private theorem slotMid : ∀ i, 2 ≤ i → i ≤ 14 → slot i ∉ work := by decide
 
 private theorem encSetup (h : CbcPre p count s) :
     ∃ t, Runs (cbcEncSetup p.n) s t ∧ Cursor p false s 0 t ∧ (t.vg.gpr .x3).toNat = count := by
@@ -217,7 +215,7 @@ private theorem encSetup (h : CbcPre p count s) :
   have iv : v.vg.load (v.vg.gpr .x0) 16 = some p.iv := by
     rw [kl.frame.gpr _ (by simp), load_congr kl.frame.rd kl.frame.wr (by rw [kl.2])]
     exact h.iv
-  obtain ⟨w, e, z, chain⟩ : ∃ w, Runs [.vg (.ldrq .v31 .x0 0), .vg (.vop (.logic .eor .v31 .v31 .v16))]
+  obtain ⟨w, e, z, chain⟩ : ∃ w, Runs [.vg (.ldrq .v31 .x0 0), .vg (.vop (.logic .eor .v31 .v31 .v16)), .nop]
       v w ∧ Keeps v w [.v31] [] ∧ w.vg.v .v31 = p.iv ^^^ v.vg.v .v16 := by
     apply runOf
     · rw [execBlock_acc]; a64_run [VG.AArch64.addr, BitVec.add_zero, iv]; rfl
@@ -334,9 +332,7 @@ private theorem decSetup (h : CbcPre p count s) :
     apply runOf
     · rw [execBlock_acc]; a64_run [VG.AArch64.addr, BitVec.add_zero, h.iv]; rfl
     · unfold Keeps; a64_out
-  obtain ⟨z, b, l, keys⟩ := loads u p.rk (h.keys.keep k (by decide)) 0 (p.n+1)
-    (by omega) (by omega) decKey ([.v16,.v17] ++ middleRegs) (fun i hi => decMem i (by omega))
-    (fun i hi j hj => decInj i (by omega) j (by omega))
+  obtain ⟨z, b, l, keys⟩ := loaded hn hl (h.keys.keep k (by decide))
   obtain ⟨w, e, f, x4, x5⟩ : ∃ w, Runs [.vg (.lsr .x .x4 .x3 3), .andImm .x5 .x3 3 0] z w ∧
       Keeps z w [] [.x4,.x5] ∧ w.vg.gpr .x4 = z.vg.gpr .x3 >>> 3 ∧
       w.vg.gpr .x5 = z.vg.gpr .x3 &&& Rind.AArch64.bitMask 3 0 := by
@@ -351,154 +347,116 @@ private theorem decSetup (h : CbcPre p count s) :
   · rw [f.frame.gpr _ (by decide), kl.frame.gpr _ (by simp)]; simp
   · simp only [ready, ↓reduceIte, Cbc.prev, f.frame.v _ (by simp), l.frame.v .v31 (by decide), v,
       true_and]
-    exact fun j _ hj => keys j (by omega)
+    exact keys
   · rw [x4, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, x3]
   · rw [x5, BitVec.toNat_and, x3, show (Rind.AArch64.bitMask 3 0).toNat = 2^3 - 1 by decide,
       Nat.and_two_pow_sub_one_eq_mod]
 
-/-! Both decryption loops apply exactly the same sequence to each live lane. -/
-
-private def decOps (mix : Bool) (k : VReg) (j : Nat) : List Ins :=
-  .vg (.vop (.aesd (lane j) k)) ::
-    if mix then [.vg (.vop (.aesimc (lane j) (lane j)))] else []
-
-private theorem decOne (mix : Bool) (k : VReg) (j : Nat) (t : S) :
-    ∃ u, Runs (decOps mix k j) t u ∧
-      u.vg.v (lane j) = (if mix then step true else last true) (t.vg.v (lane j)) (t.vg.v k) ∧
-      Keeps t u [lane j] [] := by
-  cases mix <;> apply runOf
-  all_goals first
-    | (rw [execBlock_acc]; a64_run [decOps]; rfl)
-    | (unfold Keeps; a64_out; simp [step, last, aesd_eq, aesimc_eq])
-
-private theorem decRound (m : Nat) (hm : m = 1 ∨ m = 8) (mix : Bool) (k : VReg)
-    (hk : k ∉ ctrLanes) (t : S) :
-    ∃ u, Runs ((List.range m).flatMap (decOps mix k)) t u ∧ Keeps t u ctrLanes [] ∧
-      ∀ j < m, u.vg.v (lane j) = (if mix then step true else last true) (t.vg.v (lane j)) (t.vg.v k) := by
-  rcases hm with rfl | rfl
-  · obtain ⟨u, run, val, keep⟩ := decOne mix k 0 t
-    refine ⟨u, ?_, keep.mono (by decide) (by simp), fun j hj => ?_⟩
-    · simpa using run
-    · rwa [show j = 0 by omega]
-  · exact allLanes _ _ _ hk (decOne mix k) t
-
-private def decRounds (n m : Nat) : List Ins :=
-  (List.range (n-1)).flatMap (fun i => (List.range m).flatMap (decOps true (decKey i))) ++
-  (List.range m).flatMap (decOps false (decKey (n-1)))
-
-private theorem decCipher (h : CbcPre p count s) (m : Nat) (hm : m = 1 ∨ m = 8)
-    (keys : ∀ j ≤ p.n, t.vg.v (decKey j) = p.rk[j]!)
-    (inp : ∀ j < m, t.vg.v (lane j) = p.input (i+j)) :
-    ∃ u, Runs (decRounds p.n m) t u ∧ Keeps t u ctrLanes [] ∧
-      ∀ j < m, u.vg.v (lane j) ^^^ p.rk[p.n]! = result true p.n (p.input (i+j)) p.rk := by
-  have hn := h.rounds
-  have hl := h.length
-  obtain ⟨u, run, keep, lanes⟩ := runs_range _
-    (fun k u => Keeps t u ctrLanes [] ∧ ∀ j < m,
-      u.vg.v (lane j) = (p.rk.take k).foldl (step true) (p.input (i+j)))
-    ⟨⟨Frame.refl _ _ _, rfl⟩, inp⟩ (p.n-1) (fun k z hk ⟨f, l⟩ => by
-      obtain ⟨w, r, f', l'⟩ := decRound m hm true (decKey k) (decLane _ (by omega)) z
-      refine ⟨w, r, f.trans f', fun j hj => ?_⟩
-      rw [l' j hj, l j hj, f.frame.v _ (decLane k (by omega)), keys k (by omega),
-        List.take_add_one, List.getElem?_eq_getElem (show k < p.rk.length by omega),
-        List.foldl_append, getElem!_pos p.rk k (by omega)]
-      rfl)
-  obtain ⟨w, e, f, l⟩ := decRound m hm false (decKey (p.n-1)) (decLane _ (by omega)) u
-  refine ⟨w, run.append e, keep.trans f, fun j hj => ?_⟩
-  rw [l j hj, lanes j hj, keep.frame.v _ (decLane _ (by omega)), keys _ (by omega)]
-  rfl
-
-
-private def decLoad (m : Nat) : List Ins :=
-  [.vg (.ldrq .v16 .x1 0), .vg (.ldrq .v17 .x1 16)] ++
-    if m = 1 then [.vg (.ldrq .v0 .x2 0)] else
-      [.ldpQ .v0 .v1 .x2 0, .ldpQ .v2 .v3 .x2 32, .ldpQ .v4 .v5 .x2 64, .ldpQ .v6 .v7 .x2 96]
-
-private def scratch : List VReg := ctrLanes ++ [.v16,.v17]
-
-private theorem decStart (h : CbcPre p count s) (c : Cursor p true s i t)
-    (m : Nat) (hm : m = 1 ∨ m = 8) (hi : i+m ≤ count) :
-    ∃ u, Runs (decLoad m ++ decRounds p.n m) t u ∧ Keeps t u scratch [] ∧
-      ∀ j < m, u.vg.v (lane j) ^^^ p.rk[p.n]! = result true p.n (p.input (i+j)) p.rk := by
-  have k0 : t.vg.load (t.vg.gpr .x1) 16 = some p.rk[0]! := by
-    simpa using c.key h (by omega) 0 (by decide)
-  have k1 : t.vg.load (t.vg.gpr .x1 + 16#64) 16 = some p.rk[1]! := c.key h (by omega) 1 (by decide)
-  have x0 : t.vg.load (t.vg.gpr .x2) 16 = some (p.input i) := by
-    simpa using c.read h 0 (by omega)
-  obtain ⟨z, a, f, v16, v17, inp⟩ : ∃ z, Runs (decLoad m) t z ∧ Keeps t z scratch [] ∧
-      z.vg.v .v16 = p.rk[0]! ∧ z.vg.v .v17 = p.rk[1]! ∧
-      ∀ j < m, z.vg.v (lane j) = p.input (i+j) := by
-    rcases hm with rfl | rfl
-    · apply runOf
-      · rw [execBlock_acc]; a64_run [decLoad, VG.AArch64.addr, BitVec.add_zero, load_setV, x0, k0, k1]; rfl
-      · unfold Keeps scratch ctrLanes; simp only [List.cons_append, List.nil_append]; a64_out
-        intro j hj; rw [show j = 0 by omega]; rfl
-    · have x1 := c.read h 1 (by omega)
-      have x2 := c.read h 2 (by omega)
-      have x3 := c.read h 3 (by omega)
-      have x4 := c.read h 4 (by omega)
-      have x5 := c.read h 5 (by omega)
-      have x6 := c.read h 6 (by omega)
-      have x7 := c.read h 7 (by omega)
-      simp only [Nat.reduceMul] at x1 x2 x3 x4 x5 x6 x7
-      apply runOf
-      · rw [execBlock_acc]
-        a64_run [decLoad, show ¬ (8:Nat) = 1 by decide, VG.AArch64.addr, BitVec.add_zero, load_setV,
-          Rind.AArch64.ldQ, k0, k1, x0, x1, x2, x3, x4, x5, x6, x7]
-        rfl
-      · unfold Keeps scratch ctrLanes; simp only [List.cons_append, List.nil_append]; a64_out
-        intro j hj; interval_cases j <;> rfl
-  have regs := c.regs
-  simp only [ready, ↓reduceIte] at regs
-  obtain ⟨w, b, g, vals⟩ := decCipher h m hm (t := z) (by
-    rintro (_|_|j) hj
-    · exact v16
-    · exact v17
-    rw [f.frame.v _ (fun e => midWork _ (decMid _ (by omega) (by have := h.rounds; omega))
-      ((by decide : ∀ v ∈ scratch, v ∈ work) _ e)), regs.2 _ (by omega) hj]) inp
-  exact ⟨w, a.append b, f.trans (g.mono (by decide) (by simp)), vals⟩
-
-private theorem decReady (h : CbcPre p count s) (c : Cursor p true s i t)
-    {u : S} (f : Frame t u work []) {j : Nat} (chain : u.vg.v .v31 = p.prev j) :
-    ready p true j u := by
-  have regs := c.regs
-  simp only [ready, ↓reduceIte] at regs ⊢
-  refine ⟨chain, fun k hk hk' => ?_⟩
-  rw [f.v _ (midWork _ (decMid _ hk (by have := h.rounds; omega))), regs.2 k hk hk']
-
-private theorem decTail (h : CbcPre p count s) (c : Cursor p true s i t) (hi : i < count) :
-    ∃ w, Runs (cbcDecTail p.n) t w ∧ Cursor p true s (i+1) w ∧
+private theorem decTail_step (h : CbcPre p count s) (c : Cursor p true s i t) (hi : i < count) :
+    ∃ w, Runs (cbcDecOne p.n) t w ∧ Cursor p true s (i+1) w ∧
       w.vg.gpr .x5 = t.vg.gpr .x5 - 1 ∧ I.eval (.flags .ne) w = some (!decide (w.vg.gpr .x5 = 0)) := by
-  obtain ⟨u, run, k, vals⟩ := decStart h c 1 (by decide) hi
-  have x : u.vg.load (u.vg.gpr .x2) 16 = some (p.input i) := by
-    rw [k.frame.gpr _ (by simp), load_congr k.frame.rd k.frame.wr (by rw [k.2])]
-    simpa using c.read h 0 hi
-  have wr : InRegions u.vg.wr (u.vg.gpr .x2) 16 := by
-    rw [k.frame.wr, k.frame.gpr _ (by simp)]; simpa using c.writable h 0 hi
+  have hn := h.rounds
   have regs := c.regs
   simp only [ready, ↓reduceIte] at regs
-  have hn := h.rounds
-  have mid := midWork _ (decMid p.n (by omega) (by omega))
-  have key : u.vg.v (decKey p.n) = p.rk[p.n]! := by
-    rw [k.frame.v _ (fun e => mid ((by decide : ∀ v ∈ scratch, v ∈ work) _ e)), regs.2 _ (by omega) le_rfl]
-  have prev : u.vg.v .v31 = p.prev i := (k.frame.v _ (by decide)).trans regs.1
-  have val : u.vg.v .v0 ^^^ p.rk[p.n]! = result true p.n (p.input i) p.rk := vals 0 (by decide)
-  have ne : decKey p.n ≠ .v16 := fun e => mid (by rw [e]; decide)
-  obtain ⟨v, a, f, mem, chain⟩ : ∃ v, Runs [.vg (.ldrq .v16 .x2 0),
-      .vg (.vop (.logic .eor .v0 .v0 (decKey p.n))), .vg (.vop (.logic .eor .v0 .v0 .v31)),
-      .vg (.strq .v0 .x2 0), .vg (.vop (.mov .v31 .v16))] u v ∧ Frame u v work [] ∧
-      v.vg.mem = u.vg.mem.write (u.vg.gpr .x2) 16 (p.output true i) ∧ v.vg.v .v31 = p.input i := by
+  have x : t.vg.load (t.vg.gpr .x2) 16 = some (p.input i) := by simpa using c.read h 0 hi
+  obtain ⟨u, a, k, v0, v1⟩ : ∃ u, Runs [.vg (.ldrq .v0 .x2 0), .vg (.vop (.mov .v1 .v0))] t u ∧
+      Keeps t u [.v0,.v1] [] ∧ u.vg.v .v0 = p.input i ∧ u.vg.v .v1 = p.input i := by
     apply runOf
-    · rw [execBlock_acc]; a64_run [VG.AArch64.addr, BitVec.add_zero, x, ne, key, prev, val]; rfl
-    · unfold work ctrLanes; simp only [List.cons_append, List.nil_append]; a64_out
-  have ff := (k.frame.mono (by decide) (by simp)).trans f
-  obtain ⟨w, e, q, sub, flag, _⟩ := finish (r := .x5) (stride := 1) c (by decide) (by decide)
-    (run.append a) (ff.mono (by decide) (by simp)) (by
-      rw [mem, k.2, k.frame.gpr _ (by simp), c.ptr, c.mem]; rfl) (decReady h c ff chain)
-  refine ⟨w, ?_, q, sub, flag⟩
-  simpa only [cbcDecTail, decLoad, decRounds, decOps, List.range_one, List.flatMap_cons,
-    List.flatMap_nil, List.append_assoc, List.cons_append, List.nil_append, lane, Bool.false_eq_true, Nat.mul_one, ↓reduceIte] using e
+    · rw [execBlock_acc]; a64_run [VG.AArch64.addr, BitVec.add_zero, x]; rfl
+    · unfold Keeps; a64_out
+  have low : ∀ j ≤ 14, slot j ∉ [VReg.v0,.v1,.v31] := by decide
+  obtain ⟨v, b, l, val⟩ := block_rounds true .v0 (n := p.n) (by omega)
+    (fun j hj => slotLane j (by omega) 0 (by decide)) h.length (t := u) (fun j hj => by
+      rw [k.frame.v _ (fun e => low j (by omega) (by simp at e ⊢; tauto)), regs.2 j hj])
+  have kl : Keeps t v [.v0,.v1] [] := k.trans (l.mono (by simp) (by simp))
+  have wr : InRegions v.vg.wr (v.vg.gpr .x2) 16 := by
+    rw [kl.frame.wr, kl.frame.gpr _ (by simp)]; simpa using c.writable h 0 hi
+  have prev : v.vg.v .v31 = p.prev i := (kl.frame.v _ (by decide)).trans regs.1
+  rw [v0] at val
+  have v1' : v.vg.v .v1 = p.input i := (l.frame.v _ (by decide)).trans v1
+  obtain ⟨w, d, f, mem, chain⟩ : ∃ w, Runs [.vg (.vop (.logic .eor .v0 .v0 .v31)), .vg (.strq .v0 .x2 0),
+      .vg (.vop (.mov .v31 .v1))] v w ∧ Frame v w [.v0,.v31] [] ∧
+      w.vg.mem = v.vg.mem.write (v.vg.gpr .x2) 16 (p.output true i) ∧ w.vg.v .v31 = p.input i := by
+    apply runOf
+    · rw [execBlock_acc]; a64_run [VG.AArch64.addr, BitVec.add_zero, prev, val, v1']; rfl
+    · a64_out
+  have ff : Frame t w [.v0,.v1,.v31] [] :=
+    (kl.frame.mono (by simp) (by simp)).trans (f.mono (by simp) (by simp))
+  obtain ⟨y, e, q, sub, flag, _⟩ := finish (r := .x5) (stride := 1) c (by decide) (by decide)
+    ((a.append b).append d) (ff.mono (by decide) (by simp)) (by
+      rw [mem, kl.2, kl.frame.gpr _ (by simp), c.ptr, c.mem]; rfl) (by
+      simp only [ready, ↓reduceIte]
+      exact ⟨chain, fun j hj => by rw [ff.v _ (low j (by omega)), regs.2 j hj]⟩)
+  refine ⟨y, ?_, q, sub, flag⟩
+  simpa only [cbcDecOne, List.append_assoc, List.cons_append, List.nil_append, Nat.mul_one] using e
 
+/-- The unrolled tail runs its copies until x5 reaches zero, which the last copy need not test. -/
+private theorem decTail (h : CbcPre p count s) (m : Nat) :
+    ∀ {i t}, Cursor p true s i t → (t.vg.gpr .x5).toNat = count - i → i < count → count ≤ i + m + 1 →
+      ∃ u tr, Exec I (cbcDecTail p.n m) t tr u ∧ Cursor p true s count u := by
+  induction m with
+  | zero =>
+    intro i t c _ hi hm
+    obtain ⟨u, ⟨_, run⟩, q, _⟩ := decTail_step h c hi
+    exact ⟨u, _, Exec.block run, by rwa [show count = i + 1 by omega]⟩
+  | succ m ih =>
+    intro i t c x5 hi hm
+    obtain ⟨u, ⟨_, run⟩, q, sub, flag⟩ := decTail_step h c hi
+    have cnt : (u.vg.gpr .x5).toNat = count - (i + 1) := by rw [sub]; bv_omega
+    have eq := eval_eq flag
+    by_cases last : count = i + 1
+    · have z : u.vg.gpr .x5 = 0 := by bv_omega
+      exact ⟨u, _, Exec.seq (Exec.block run)
+        (Exec.iteT (by rw [eq, decide_eq_true z]) (Exec.block rfl)), by rwa [last]⟩
+    · have nz : u.vg.gpr .x5 ≠ 0 := fun e => by rw [e] at cnt; simp at cnt; omega
+      obtain ⟨w, _, e, q'⟩ := ih q cnt (by omega) (by omega)
+      exact ⟨w, _, Exec.seq (Exec.block run) (Exec.iteF (by rw [eq, decide_eq_false nz]) e), q'⟩
+
+/-! Eight blocks load, then run their rounds one lane after another. -/
+
+private theorem decLanes (h : CbcPre p count s) (c : Cursor p true s i t) (hi : i+8 ≤ count) :
+    ∃ u, Runs ([.ldpQ .v0 .v1 .x2 0, .ldpQ .v2 .v3 .x2 32, .ldpQ .v4 .v5 .x2 64, .ldpQ .v6 .v7 .x2 96] ++
+        (List.range 8).flatMap (fun j => rounds true (lane j) p.n)) t u ∧ Keeps t u ctrLanes [] ∧
+      ∀ j < 8, u.vg.v (lane j) = result true p.n (p.input (i+j)) p.rk := by
+  have hn := h.rounds
+  have regs := c.regs
+  simp only [ready, ↓reduceIte] at regs
+  obtain ⟨z, a, f, inp⟩ : ∃ z, Runs [.ldpQ .v0 .v1 .x2 0, .ldpQ .v2 .v3 .x2 32, .ldpQ .v4 .v5 .x2 64,
+      .ldpQ .v6 .v7 .x2 96] t z ∧ Keeps t z ctrLanes [] ∧ ∀ j < 8, z.vg.v (lane j) = p.input (i+j) := by
+    have x0 : t.vg.load (t.vg.gpr .x2) 16 = some (p.input i) := by
+      simpa using c.read h 0 (by omega)
+    have x1 := c.read h 1 (by omega)
+    have x2 := c.read h 2 (by omega)
+    have x3 := c.read h 3 (by omega)
+    have x4 := c.read h 4 (by omega)
+    have x5 := c.read h 5 (by omega)
+    have x6 := c.read h 6 (by omega)
+    have x7 := c.read h 7 (by omega)
+    simp only [Nat.reduceMul] at x1 x2 x3 x4 x5 x6 x7
+    apply runOf
+    · rw [execBlock_acc]
+      a64_run [VG.AArch64.addr, BitVec.add_zero, load_setV,
+        Rind.AArch64.ldQ, x0, x1, x2, x3, x4, x5, x6, x7]
+      rfl
+    · unfold Keeps ctrLanes; a64_out
+      intro j hj; interval_cases j <;> rfl
+  obtain ⟨u, b, g, vals⟩ := runs_range (fun j => rounds true (lane j) p.n)
+    (fun m u => Keeps z u ctrLanes [] ∧ ∀ j < 8, u.vg.v (lane j) =
+      if j < m then result true p.n (p.input (i+j)) p.rk else p.input (i+j))
+    ⟨⟨Frame.refl _ _ _, rfl⟩, fun j hj => by simp [inp j hj]⟩ 8 (fun m u hm ⟨k, v⟩ => by
+      have out (j : Nat) (hj : j ≤ 14) : slot j ∉ ctrLanes :=
+        (by decide : ∀ j ≤ 14, slot j ∉ ctrLanes) j hj
+      obtain ⟨w, r, k', v'⟩ := block_rounds true (lane m) (n := p.n) (by omega)
+        (fun j hj => slotLane j (by omega) m hm) h.length (t := u) (fun j hj => by
+          rw [k.frame.v _ (out j (by omega)), f.frame.v _ (out j (by omega)), regs.2 j hj])
+      refine ⟨w, r, k.trans (k'.mono (by simp [lane_mem m hm]) (by simp)), fun j hj => ?_⟩
+      by_cases e : j = m
+      · subst e; rw [v', v j hj]; simp
+      · rw [k'.frame.v _ (by simp [lane_ne hj hm e]), v j hj]
+        by_cases l : j < m
+        · simp only [l, show j < m + 1 by omega, ↓reduceIte]
+        · simp only [l, show ¬ j < m + 1 by omega, ↓reduceIte])
+  exact ⟨u, a.append b, f.trans g, fun j hj => by simp only [vals j hj, hj, ↓reduceIte]⟩
 
 /-! The pair at offsets 64 and 80 is written before the last three
 ciphertext reloads. None of those reloads touches that pair. -/
@@ -547,16 +505,14 @@ private theorem eight_eq (m : Mem) (a : Addr) (f : Nat → BitVec 128) (i : Nat)
     Nat.reduceMul]
 
 set_option maxHeartbeats 2000000 in
-private theorem store8 (u : S) (n : Nat) (hn : n = 10 ∨ n = 12 ∨ n = 14)
+private theorem store8 (u : S)
     (read : ∀ j < 8, u.vg.load (u.vg.gpr .x2 + BitVec.ofNat 64 (16*j)) 16 = some (p.input (i+j)))
     (wr : ∀ j < 8, InRegions u.vg.wr (u.vg.gpr .x2 + BitVec.ofNat 64 (16*j)) 16)
     (prev : u.vg.v .v31 = p.prev i)
-    (vals : ∀ j < 8, u.vg.v (lane j) ^^^ u.vg.v (decKey n) = result true p.n (p.input (i+j)) p.rk) :
-    ∃ v, Runs (cbcDecStores n) u v ∧ Frame u v work [] ∧
+    (vals : ∀ j < 8, u.vg.v (lane j) = result true p.n (p.input (i+j)) p.rk) :
+    ∃ v, Runs cbcDecStores u v ∧ Frame u v work [] ∧
       v.vg.mem = eight u.vg.mem (u.vg.gpr .x2) (fun j => p.output true (i+j)) ∧
       v.vg.v .v31 = p.input (i+7) := by
-  have mid := midWork _ (decMid n (by omega) (by omega))
-  simp only [work, ctrLanes, List.mem_append, List.mem_cons, List.not_mem_nil, or_false, not_or] at mid
   have x0 := read 0 (by decide)
   have x1 := read 1 (by decide)
   have x2 := read 2 (by decide)
@@ -580,7 +536,7 @@ private theorem store8 (u : S) (n : Nat) (hn : n = 10 ∨ n = 12 ∨ n = 14)
   apply runOf
   · rw [execBlock_acc]
     a64_run [cbcDecStores, Rind.AArch64.ldQ, Rind.AArch64.stQ, VG.AArch64.addr, add_ofNat,
-      Fin.ofNat, load_setV, erase, skip, reload, mid, x0, x1, x2, x3, x4, x5, x6, x7]
+      Fin.ofNat, load_setV, erase, skip, reload, x0, x1, x2, x3, x4, x5, x6, x7]
     rfl
   · unfold work ctrLanes; simp only [List.cons_append, List.nil_append]; a64_out
     have v0 := vals 0 (by decide)
@@ -601,32 +557,38 @@ private theorem decEight (h : CbcPre p count s) (c : Cursor p true s i t) (hi : 
     ∃ w, Runs (cbcDec8 p.n) t w ∧ Cursor p true s (i+8) w ∧
       w.vg.gpr .x4 = t.vg.gpr .x4 - 1 ∧ I.eval (.flags .ne) w = some (!decide (w.vg.gpr .x4 = 0)) ∧
       w.vg.gpr .x5 = t.vg.gpr .x5 := by
-  obtain ⟨u, run, k, vals⟩ := decStart h c 8 (by decide) hi
+  obtain ⟨u, run, k, vals⟩ := decLanes h c hi
   have regs := c.regs
   simp only [ready, ↓reduceIte] at regs
   have hn := h.rounds
-  have mid := midWork _ (decMid p.n (by omega) (by omega))
-  have key : u.vg.v (decKey p.n) = p.rk[p.n]! := by
-    rw [k.frame.v _ (fun e => mid ((by decide : ∀ v ∈ scratch, v ∈ work) _ e)), regs.2 _ (by omega) le_rfl]
-  obtain ⟨v, a, f, mem, chain⟩ := store8 (p := p) (i := i) u p.n hn (by
+  obtain ⟨v, a, f, mem, chain⟩ := store8 (p := p) (i := i) u (by
     intro j hj
     rw [k.frame.gpr _ (by simp), load_congr k.frame.rd k.frame.wr (by rw [k.2])]
     exact c.read h j (by omega)) (by
     intro j hj; rw [k.frame.wr, k.frame.gpr _ (by simp)]; exact c.writable h j (by omega))
-    ((k.frame.v _ (by decide)).trans regs.1) (by rw [key]; exact vals)
-  have ff := (k.frame.mono (by decide) (by simp)).trans f
+    ((k.frame.v _ (by decide)).trans regs.1) vals
+  have fv := (k.frame.mono (by decide) (by simp)).trans f
+  have post : CbcPost true p (i+8) s v :=
+    ⟨by rw [mem, k.2, k.frame.gpr _ (by simp), c.ptr, c.mem, eight_eq],
+      c.frame.trans (fv.mono (by decide) (by simp))⟩
+  obtain ⟨z, b, v16, v17, l⟩ := keyPair v .v16 .v17 (by decide) 0 (by decide) rfl _ _
+    (key post h hi 0 (by decide)) (key post h hi 1 (by decide))
+  have ff := fv.trans (l.frame.mono (by decide) (by simp))
   obtain ⟨w, e, q, sub, flag, x5⟩ := finish (r := .x4) (stride := 8) c (by decide) (by decide)
-    (run.append a) (ff.mono (by decide) (by simp)) (by
-      rw [mem, k.2, k.frame.gpr _ (by simp), c.ptr, c.mem, eight_eq]) (decReady h c ff chain)
+    ((run.append a).append b) (ff.mono (by decide) (by simp)) (by rw [l.2, post.mem]) (by
+      simp only [ready, ↓reduceIte]
+      refine ⟨(l.frame.v _ (by decide)).trans chain, ?_⟩
+      rintro (_|_|j) hj
+      · exact v16
+      · exact v17
+      · rw [ff.v _ (slotMid _ (by omega) (by omega)), regs.2 _ hj])
   refine ⟨w, ?_, q, sub, flag, x5 .x5 (by decide) (by decide)⟩
-  simpa only [cbcDec8, decLoad, decRounds, decOps, List.map_eq_flatMap, List.append_assoc,
-    List.cons_append, List.nil_append, Bool.false_eq_true, show ¬ (8:Nat) = 1 by decide,
-    Nat.reduceMul, ↓reduceIte] using! e
+  simpa only [cbcDec8, List.append_assoc, List.cons_append, List.nil_append] using! e
 
 end cbc
 
 /-- The by-eight loop leaves the last input ciphertext in v31 for the
-scalar tail. Together they write exactly the CBC plaintext. -/
+unrolled tail. Together they write exactly the CBC plaintext. -/
 theorem cbcDec_correct {p : Cbc} {count : Nat} {s : S} (h : CbcPre p count s) :
     ∃ t tr, Exec I (cbcDec p.n) s tr t ∧ CbcPost true p count s t := by
   have test : I.eval (.vg (.zero .x .x3)) s = some (s.vg.gpr .x3 == 0) := rfl
@@ -644,10 +606,13 @@ theorem cbcDec_correct {p : Cbc} {count : Nat} {s : S} (h : CbcPre p count s) :
       obtain ⟨w, e, q, sub, flag, keep⟩ := cbc.decEight h c (by omega)
       rw [Nat.mul_add, Nat.mul_one]
       exact ⟨w, e, ⟨q, by rw [keep, tail]⟩, sub, flag⟩)
-  obtain ⟨w, _, e, post⟩ := cbc.loop .x5 (cbcDecTail p.n)
-    (fun j t => cbc.Cursor p true s (8*(count/8)+j) t) (count%8) cur rem
-    (fun j t q hj => cbc.decTail (i := 8 * (count / 8) + j) h q (by omega))
-  rw [Nat.div_add_mod] at post
+  obtain ⟨w, _, e, post⟩ : ∃ w tr, Exec I (.ite (.vg (.zero .x .x5)) (.block []) (cbcDecTail p.n 6))
+      v tr w ∧ cbc.Cursor p true s count w := by
+    by_cases z : count % 8 = 0
+    · exact ⟨v, _, Exec.iteT (by rw [eval_cbz rem, decide_eq_true z]) (Exec.block rfl),
+        by rwa [show 8 * (count / 8) = count by omega] at cur⟩
+    · obtain ⟨w, _, e, q⟩ := cbc.decTail h 6 cur (by omega) (by omega) (by omega)
+      exact ⟨w, _, Exec.iteF (by rw [eval_cbz rem, decide_eq_false z]) e, q⟩
   exact ⟨w, _, Exec.seq (Exec.block rfl) (Exec.seq
     (Exec.iteF (by rw [test]; simp; bv_omega) (Exec.seq (Exec.block a) (Exec.seq b e)))
     (Exec.block rfl)), post.toCbcPost⟩

@@ -333,4 +333,15 @@ theorem nistGhash_reduceAll (H acc x : BitVec 128) (xs : List (BitVec 128)) :
     List.map_cons, sumPow_cons, toPoly_xor, mulRev_add_left, List.length_cons, List.length_map]
   ring
 
+/-- Writes to blocks that do not overlap commute. -/
+theorem write_commute (m : Mem) (a b : Addr) (x y : BitVec 128)
+    (h : ∀ i < 16, 16 ≤ (a + BitVec.ofNat 64 i - b).toNat) :
+    (m.write a 16 x).write b 16 y = (m.write b 16 y).write a 16 x := by
+  funext z
+  by_cases ha : (z - a).toNat < 16
+  · have hb := h _ ha
+    rw [show a + BitVec.ofNat 64 (z - a).toNat = z by bv_omega] at hb
+    simp only [Mem.write, ite_eq_left ha, ite_eq_right (Nat.not_lt.mpr hb)]
+  · simp only [Mem.write, ite_eq_right ha]
+
 end rind.aarch64.gcm8x192

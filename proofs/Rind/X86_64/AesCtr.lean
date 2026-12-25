@@ -16,8 +16,7 @@ of round keys alone.
 
 open VG VG.X86_64 rind.vale rind.x86_64.asm rind.x86_64.hashBlocks rind.x86_64.aesNi
 open rind.x86_64.taint hiding step
-open Rind.X86_64.GhashClmul (x)
-open Rind.X86_64.Vpaes (m)
+open Rind.X86_64.Vpaes (m x)
 open Rind.X86_64.AesCtr (lane load each counts outputs)
 
 namespace rind.x86_64.aesCtr
@@ -79,6 +78,13 @@ structure Counted (y : BitVec 128) (k : Nat) (s : S) : Prop where
   next : s.vg.xmm .xmm8 = swap (inc32 (reverseBytesQuad32 y) k)
   lanes : ∀ i ≤ k, s.vg.xmm (lane i) = counter y i
 
+theorem run_alu_add (r : Reg) (n : BitVec 32) (is : List Ins) (s : S) (g : VG.X86_64.State) :
+    runBlock I (Rind.X86_64.AesCtr.alu .add r (.imm n) :: is) (on s g) =
+      runBlock I is (on s (added g r (n.signExtend 64))) := run_add r n is s g
+theorem run_alu_sub (r : Reg) (n : BitVec 32) (is : List Ins) (s : S) (g : VG.X86_64.State) :
+    runBlock I (Rind.X86_64.AesCtr.alu .sub r (.imm n) :: is) (on s g) =
+      runBlock I is (on s (subbed g r (n.signExtend 64))) := run_sub r n is s g
+
 theorem enter_run (e : S) : WP I (.block Rind.X86_64.AesCtr.enter) e fun s =>
     Keep e s ∧ s.vg.mem = e.vg.mem ∧ s.vg.gpr .rsi = e.vg.gpr .rsi ∧ s.vg.gpr .rcx = e.vg.gpr .rcx - 2#64 ∧
       Counted (e.vg.gpr .rdx ++ e.vg.gpr .rax) 0 s := by
@@ -88,7 +94,7 @@ theorem enter_run (e : S) : WP I (.block Rind.X86_64.AesCtr.enter) e fun s =>
   have block (y : BitVec 128) : counter y 0 = y := by rw [counter, inc32_zero, reverseBytesQuad32_involutive]
   apply start
   simp only [Rind.X86_64.AesCtr.enter, x]
-  rw [run_sub, imm_2]
+  rw [run_alu_sub, imm_2]
   repeat first | rw [run_x] | rw [run_imm] | rw [mov32]
   rw [run_nil]
   refine ⟨_, rfl, ⟨fun r hr => ?_, by rfl, by rfl, by rfl⟩, by rfl, by simp, by simp, ?_, ?_, ?_, fun i hi => ?_⟩
@@ -197,12 +203,12 @@ theorem round_run (hn : n ≤ 8) (hr : r < 2 ^ 60) {t : Nat} (ht : t + 1 < r) {s
       I.eval (.vg .ne) u = some (decide (t < r - 2)) ∧ Rounded n r e (t + 1) u := by
   have rsi : (added s.vg .rsi 16#64).gpr .rsi = e.vg.gpr .rsi + BitVec.ofNat 64 (16 * (t + 1)) := by
     rw [gpr_added, ite_eq_left rfl, h.rsi, next_row]
-  rw [show Rind.X86_64.AesCtr.round n = [Rind.X86_64.GhashClmul.alu .add .rsi (.imm 16), load .rsi 0] ++
-    (each .aesenc n ++ [Rind.X86_64.GhashClmul.alu .sub .rcx (.imm 1)]) from rfl]
+  rw [show Rind.X86_64.AesCtr.round n = [Rind.X86_64.AesCtr.alu .add .rsi (.imm 16), load .rsi 0] ++
+    (each .aesenc n ++ [Rind.X86_64.AesCtr.alu .sub .rcx (.imm 1)]) from rfl]
   refine WP.block_append (start ?_)
-  rw [run_add, imm_16, key_run he (t := t + 1) (j := 0) (g := added s.vg .rsi 16#64) (by omega) h.rd h.mem rsi, run_nil]
+  rw [run_alu_add, imm_16, key_run he (t := t + 1) (j := 0) (g := added s.vg .rsi 16#64) (by omega) h.rd h.mem rsi, run_nil]
   refine ⟨_, rfl, WP.block_append (WP.mono (each_run .aesenc hn n (Nat.le_refl _)) fun a ⟨ga, fa, _, ha⟩ => start ?_)⟩
-  rw [run_sub, imm_1, run_nil]
+  rw [run_alu_sub, imm_1, run_nil]
   have rcx : a.vg.gpr .rcx = BitVec.ofNat 64 (r - 1 - (t + 1) + 1) := by
     rw [ga, show r - 1 - (t + 1) + 1 = r - 1 - t by omega, ← h.rcx]
     simp

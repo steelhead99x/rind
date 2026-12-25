@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-use super::aes::{AesDecKey, AesKey, HwDecKey, HwKey, RoundKey};
+use super::aes::{AesDecKey, AesKey, HwDecKey, HwKey, RoundKey, aes_load_keys, aes_rounds};
 
 /// Encrypts whole blocks in place in CBC mode, the first chained from `iv`.
 pub(crate) fn encrypt(key: &AesKey, iv: &[u8; 16], blocks: &mut [[u8; 16]]) {
@@ -28,6 +28,8 @@ pub(crate) fn decrypt(key: &AesDecKey, iv: &[u8; 16], blocks: &mut [[u8; 16]]) {
     }
 }
 
+// The NOP starts the first round at an even instruction of the aligned routine,
+// where the M5 fuses each round with its MixColumns ([`aes_rounds`]).
 macro_rules! aes_cbc_encrypt_kernel {
     ($asm:ident, $name:ident, $keys:literal, $section:literal) => {
         #[unsafe(naked)]
@@ -39,6 +41,7 @@ macro_rules! aes_cbc_encrypt_kernel {
             count: usize,
         ) {
             core::arch::naked_asm!(
+                ".p2align 6",
                 ".arch_extension aes",
                 // v31 holds the chain before its final XOR. Fold that key
                 // into the first round and compensate for it in the IV.
@@ -52,6 +55,7 @@ macro_rules! aes_cbc_encrypt_kernel {
                 ".endr",
                 "ldr q31, [x0]",
                 "eor v31.16b, v31.16b, v16.16b",
+                "nop",
                 "cbz x3, 2f",
                 "1:",
                 "ldr q0, [x2]",
@@ -113,6 +117,29 @@ aes_cbc_encrypt_kernel!(
     "__TEXT,__text_cbc_e256"
 );
 
+/// Assembly that decrypts the block at x2 and steps past it, leaving Z set
+/// after the last of x5.
+macro_rules! cbc_decrypt_one {
+    () => {
+        concat!(
+            "ldr q0, [x2]\n",
+            "mov v1.16b, v0.16b\n",
+            aes_rounds!("aesd", "aesimc", "v0"),
+            "
+            eor v0.16b, v0.16b, v31.16b
+            str q0, [x2]
+            mov v31.16b, v1.16b
+            add x2, x2, #16
+            subs x5, x5, #1"
+        )
+    };
+}
+
+// Each block runs all its rounds before the next begins: the M5's window is
+// deep enough to overlap them, 4% to 7% faster than interleaving them by
+// round, and Neoverse V3 runs both orders within 1%. The tail is unrolled
+// because the M5 mispredicts a loop that short in some address layouts, which
+// cost up to 19% at 32 bytes.
 macro_rules! aes_cbc_decrypt_kernel {
     ($asm:ident, $name:ident, $keys:literal, $section:literal) => {
         #[unsafe(naked)]
@@ -124,87 +151,65 @@ macro_rules! aes_cbc_decrypt_kernel {
             count: usize,
         ) {
             core::arch::naked_asm!(
+                ".p2align 6",
                 ".arch_extension aes",
                 "cbz x3, 4f",
                 "ldr q31, [x0]",
-                ".irp k,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30",
-                ".if \\k <= {last}",
-                "ldr q\\k, [x1, #(16 * (\\k - 16))]",
-                ".endif",
-                ".endr",
+                aes_load_keys!(),
                 "lsr x4, x3, #3",
                 "and x5, x3, #7",
                 "cbz x4, 2f",
                 "1:",
-                "ldr q16, [x1]",
-                "ldr q17, [x1, #16]",
                 "ldp q0, q1, [x2]",
                 "ldp q2, q3, [x2, #32]",
                 "ldp q4, q5, [x2, #64]",
                 "ldp q6, q7, [x2, #96]",
-                ".irp k,16,17,18,19,20,21,22,23,24,25,26,27,28,29",
-                ".if \\k < {last}",
-                ".irp r,v0.16b,v1.16b,v2.16b,v3.16b,v4.16b,v5.16b,v6.16b,v7.16b",
-                "aesd \\r, v\\k\\().16b",
-                ".if \\k + 1 < {last}",
-                "aesimc \\r, \\r",
-                ".endif",
-                ".endr",
-                ".endif",
-                ".endr",
+                aes_rounds!("aesd", "aesimc", "v0"),
+                aes_rounds!("aesd", "aesimc", "v1"),
+                aes_rounds!("aesd", "aesimc", "v2"),
+                aes_rounds!("aesd", "aesimc", "v3"),
+                aes_rounds!("aesd", "aesimc", "v4"),
+                aes_rounds!("aesd", "aesimc", "v5"),
+                aes_rounds!("aesd", "aesimc", "v6"),
+                aes_rounds!("aesd", "aesimc", "v7"),
                 // Reuse the first two key registers for the previous
                 // ciphertexts. Save block seven before overwriting it.
                 "ldp q16, q17, [x2, #96]",
-                "eor v7.16b, v7.16b, v{last}.16b",
                 "eor v7.16b, v7.16b, v16.16b",
                 "ldp q16, q17, [x2, #64]",
-                "eor v6.16b, v6.16b, v{last}.16b",
                 "eor v6.16b, v6.16b, v17.16b",
-                "eor v5.16b, v5.16b, v{last}.16b",
                 "eor v5.16b, v5.16b, v16.16b",
                 "ldp q16, q17, [x2, #32]",
-                "eor v4.16b, v4.16b, v{last}.16b",
                 "eor v4.16b, v4.16b, v17.16b",
-                "eor v3.16b, v3.16b, v{last}.16b",
                 "eor v3.16b, v3.16b, v16.16b",
                 "stp q4, q5, [x2, #64]",
                 "ldp q16, q17, [x2]",
-                "eor v2.16b, v2.16b, v{last}.16b",
                 "eor v2.16b, v2.16b, v17.16b",
-                "eor v1.16b, v1.16b, v{last}.16b",
                 "eor v1.16b, v1.16b, v16.16b",
-                "eor v0.16b, v0.16b, v{last}.16b",
                 "eor v0.16b, v0.16b, v31.16b",
-                "ldr q17, [x2, #112]",
-                "mov v31.16b, v17.16b",
+                "ldr q31, [x2, #112]",
                 "stp q6, q7, [x2, #96]",
                 "stp q2, q3, [x2, #32]",
                 "stp q0, q1, [x2]",
+                "ldp q16, q17, [x1]",
                 "add x2, x2, #128",
                 "subs x4, x4, #1",
                 "b.ne 1b",
                 "2:",
                 "cbz x5, 4f",
-                "3:",
-                "ldr q16, [x1]",
-                "ldr q17, [x1, #16]",
-                "ldr q0, [x2]",
-                ".irp k,16,17,18,19,20,21,22,23,24,25,26,27,28,29",
-                ".if \\k < {last}",
-                "aesd v0.16b, v\\k\\().16b",
-                ".if \\k + 1 < {last}",
-                "aesimc v0.16b, v0.16b",
-                ".endif",
-                ".endif",
-                ".endr",
-                "ldr q16, [x2]",
-                "eor v0.16b, v0.16b, v{last}.16b",
-                "eor v0.16b, v0.16b, v31.16b",
-                "str q0, [x2]",
-                "mov v31.16b, v16.16b",
-                "add x2, x2, #16",
-                "subs x5, x5, #1",
-                "b.ne 3b",
+                cbc_decrypt_one!(),
+                "b.eq 4f",
+                cbc_decrypt_one!(),
+                "b.eq 4f",
+                cbc_decrypt_one!(),
+                "b.eq 4f",
+                cbc_decrypt_one!(),
+                "b.eq 4f",
+                cbc_decrypt_one!(),
+                "b.eq 4f",
+                cbc_decrypt_one!(),
+                "b.eq 4f",
+                cbc_decrypt_one!(),
                 "4:",
                 "ret",
                 last = const $keys + 15,

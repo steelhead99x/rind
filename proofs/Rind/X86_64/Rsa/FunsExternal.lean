@@ -22,6 +22,13 @@ opaque high.asn1.pkix.RSAPublicKey.Insts.CoreFmtDebug.fmt :
   high.asn1.pkix.RSAPublicKey → core.fmt.Formatter →
     Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
 
+/-- `is_prime`, Miller-Rabin over the witness source. No theorem assumes
+anything of it: `RsaGenerate`'s say what holds of a returned key whichever
+candidates it accepts. -/
+opaque mid.rsa_priv.generate.is_prime {T0 : Type} (inst : mid.rng.RandomSource T0) :
+  low.posint.PosInt 64#usize → mid.rsa_key_size.RsaKeySize → T0 →
+    Result ((core.result.Result Bool error.Error) × T0)
+
 /- The page offset is unknown. Both choices permute three identical zero
 buffers. The mask bounds the addition by 4415, so the test always returns.
 

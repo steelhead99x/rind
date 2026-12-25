@@ -165,8 +165,8 @@ impl RsaPrivateKey {
 
     pub(crate) fn generate(
         size: RsaKeySize,
-        candidate_source: &mut dyn RandomSource,
-        witness_source: &mut dyn RandomSource,
+        candidate_source: &mut impl RandomSource,
+        witness_source: &mut impl RandomSource,
     ) -> Result<Self, Error> {
         generate::generate_key(size, candidate_source, witness_source)
     }

@@ -1085,13 +1085,13 @@ theorem sha3_family_digest' (h : RunsSha3) (algorithm : high.digest.Algorithm)
   cases algorithm <;> simp only [sha3Family, Option.some.injEq, reduceCtorEq] at hf <;> subst hf
   · simp only [high.digest.Sha3_256Context.Insts.RindHighDigestVariant.NEW,
       high.digest.Sha3_256Context.Insts.RindHighHashHashContext.update,
-      high.digest.Sha3_256Context.Insts.RindHighHashHashContext.finish, high.digest.SHA3_256, bind_ok]
+      high.digest.Sha3_256Context.Insts.RindHighHashHashContext.finish, bind_ok]
     step with sha3ctx_new_spec 136#usize 32#usize rfl (by decide) as ⟨c0, hc0⟩
     step with sha3ctx_update_spec h (by decide) _ _ hc0 data as ⟨c1, hc1⟩
     step with sha3ctx_finish_spec h (by decide) _ _ hc1 as ⟨d, hd⟩
     step as ⟨sl, hsl⟩
     have hl : sl.length = 32 := by simp [hsl]
-    apply WP.spec_mono (digest_new_as_ref' .SHA3_256 sl 32#usize rfl (by simp [hl]) (by simp [hl]))
+    apply WP.spec_mono (digest_new_as_ref' .Sha3_256 sl (by simp [hl, outLen]))
     intro dg hdg
     apply WP.spec_mono hdg
     intro b hb
@@ -1099,13 +1099,13 @@ theorem sha3_family_digest' (h : RunsSha3) (algorithm : high.digest.Algorithm)
     rfl
   · simp only [high.digest.Sha3_384Context.Insts.RindHighDigestVariant.NEW,
       high.digest.Sha3_384Context.Insts.RindHighHashHashContext.update,
-      high.digest.Sha3_384Context.Insts.RindHighHashHashContext.finish, high.digest.SHA3_384, bind_ok]
+      high.digest.Sha3_384Context.Insts.RindHighHashHashContext.finish, bind_ok]
     step with sha3ctx_new_spec 104#usize 48#usize rfl (by decide) as ⟨c0, hc0⟩
     step with sha3ctx_update_spec h (by decide) _ _ hc0 data as ⟨c1, hc1⟩
     step with sha3ctx_finish_spec h (by decide) _ _ hc1 as ⟨d, hd⟩
     step as ⟨sl, hsl⟩
     have hl : sl.length = 48 := by simp [hsl]
-    apply WP.spec_mono (digest_new_as_ref' .SHA3_384 sl 48#usize rfl (by simp [hl]) (by simp [hl]))
+    apply WP.spec_mono (digest_new_as_ref' .Sha3_384 sl (by simp [hl, outLen]))
     intro dg hdg
     apply WP.spec_mono hdg
     intro b hb
@@ -1113,13 +1113,13 @@ theorem sha3_family_digest' (h : RunsSha3) (algorithm : high.digest.Algorithm)
     rfl
   · simp only [high.digest.Sha3_512Context.Insts.RindHighDigestVariant.NEW,
       high.digest.Sha3_512Context.Insts.RindHighHashHashContext.update,
-      high.digest.Sha3_512Context.Insts.RindHighHashHashContext.finish, high.digest.SHA3_512, bind_ok]
+      high.digest.Sha3_512Context.Insts.RindHighHashHashContext.finish, bind_ok]
     step with sha3ctx_new_spec 72#usize 64#usize rfl (by decide) as ⟨c0, hc0⟩
     step with sha3ctx_update_spec h (by decide) _ _ hc0 data as ⟨c1, hc1⟩
     step with sha3ctx_finish_spec h (by decide) _ _ hc1 as ⟨d, hd⟩
     step as ⟨sl, hsl⟩
     have hl : sl.length = 64 := by simp [hsl]
-    apply WP.spec_mono (digest_new_as_ref' .SHA3_512 sl 64#usize rfl (by simp [hl]) (by simp [hl]))
+    apply WP.spec_mono (digest_new_as_ref' .Sha3_512 sl (by simp [hl, outLen]))
     intro dg hdg
     apply WP.spec_mono hdg
     intro b hb
@@ -1229,29 +1229,29 @@ theorem sha3_context_finish (h : RunsSha3) (c : high.digest.Context)
     step with sha3_new_secret_spec h as ⟨e⟩
     simp only [sha3Family, Option.some.injEq] at hf
     subst hf
-  · simp only [high.digest.Sha3_256Context.Insts.RindHighHashHashContext.finish, high.digest.SHA3_256, bind_ok]
+  · simp only [high.digest.Sha3_256Context.Insts.RindHighHashHashContext.finish, bind_ok]
     step with sha3ctx_finish_spec h (by decide) _ _ hc as ⟨d, hd⟩
     step as ⟨sl, hsl⟩
     have hl : sl.length = 32 := by simp [hsl]
-    step with digest_new_as_ref' .SHA3_256 sl 32#usize rfl (by simp [hl]) (by simp [hl]) as ⟨dg, hdg⟩
+    step with digest_new_as_ref' .Sha3_256 sl (by simp [hl, outLen]) as ⟨dg, hdg⟩
     apply WP.spec_mono hdg
     intro b hb
     rw [hb, hsl, Array.val_to_slice, hd]
     rfl
-  · simp only [high.digest.Sha3_384Context.Insts.RindHighHashHashContext.finish, high.digest.SHA3_384, bind_ok]
+  · simp only [high.digest.Sha3_384Context.Insts.RindHighHashHashContext.finish, bind_ok]
     step with sha3ctx_finish_spec h (by decide) _ _ hc as ⟨d, hd⟩
     step as ⟨sl, hsl⟩
     have hl : sl.length = 48 := by simp [hsl]
-    step with digest_new_as_ref' .SHA3_384 sl 48#usize rfl (by simp [hl]) (by simp [hl]) as ⟨dg, hdg⟩
+    step with digest_new_as_ref' .Sha3_384 sl (by simp [hl, outLen]) as ⟨dg, hdg⟩
     apply WP.spec_mono hdg
     intro b hb
     rw [hb, hsl, Array.val_to_slice, hd]
     rfl
-  · simp only [high.digest.Sha3_512Context.Insts.RindHighHashHashContext.finish, high.digest.SHA3_512, bind_ok]
+  · simp only [high.digest.Sha3_512Context.Insts.RindHighHashHashContext.finish, bind_ok]
     step with sha3ctx_finish_spec h (by decide) _ _ hc as ⟨d, hd⟩
     step as ⟨sl, hsl⟩
     have hl : sl.length = 64 := by simp [hsl]
-    step with digest_new_as_ref' .SHA3_512 sl 64#usize rfl (by simp [hl]) (by simp [hl]) as ⟨dg, hdg⟩
+    step with digest_new_as_ref' .Sha3_512 sl (by simp [hl, outLen]) as ⟨dg, hdg⟩
     apply WP.spec_mono hdg
     intro b hb
     rw [hb, hsl, Array.val_to_slice, hd]

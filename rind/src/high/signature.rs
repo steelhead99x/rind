@@ -102,23 +102,11 @@ impl<const N: usize> Buffer<N> {
         buffer
     }
 
-    /// Runs `write`, which writes to the start of its argument and returns
-    /// the written span.
-    pub(super) fn write(
-        write: impl FnOnce(&mut [u8]) -> Result<&[u8], Error>,
-    ) -> Result<Self, Error> {
-        let mut buffer = Self::new();
-        buffer.len = write(&mut buffer.bytes)?.len();
-        Ok(buffer)
-    }
-
-    /// Runs `encode` as [`Self::write`] does, for an encoder `N` is sized
-    /// for.
-    ///
-    /// Every `N` holds the encoding of the largest key a loader accepts, so
-    /// an encoder that runs out of room is a bug in rind, not bad input.
-    pub(super) fn encode(encode: impl FnOnce(&mut [u8]) -> Result<&[u8], Error>) -> Self {
-        Self::write(encode).expect("sized for the largest key")
+    /// Copies what an encoder wrote to an output sized for the largest key a
+    /// loader accepts, so one that ran out of room is a bug in rind, not bad
+    /// input.
+    pub(super) fn encoded(encoding: Result<&[u8], Error>) -> Self {
+        Self::from_slice(encoding.expect("sized for the largest key"))
     }
 }
 
@@ -152,12 +140,9 @@ pub struct Pkcs8(
 );
 
 impl Pkcs8 {
-    /// Runs `encode` as [`Buffer::encode`] does, into `N` bytes on the
-    /// stack, and keeps the written span.
-    pub(super) fn encode<const N: usize>(
-        encode: impl FnOnce(&mut [u8]) -> Result<&[u8], Error>,
-    ) -> Self {
-        Self(Some(Buffer::<N>::encode(encode).as_ref().into()))
+    /// Copies an encoding as [`Buffer::encoded`] does.
+    pub(super) fn encoded(encoding: Result<&[u8], Error>) -> Self {
+        Self(Some(encoding.expect("sized for the largest key").into()))
     }
 }
 
@@ -190,12 +175,9 @@ zeroable!(unsafe impl Zeroable for Pkcs8);
 pub struct Spki(Box<[u8]>);
 
 impl Spki {
-    /// Runs `encode` as [`Buffer::encode`] does, into `N` bytes on the
-    /// stack, and keeps the written span.
-    pub(super) fn encode<const N: usize>(
-        encode: impl FnOnce(&mut [u8]) -> Result<&[u8], Error>,
-    ) -> Self {
-        Self(Buffer::<N>::encode(encode).as_ref().into())
+    /// Copies an encoding as [`Buffer::encoded`] does.
+    pub(super) fn encoded(encoding: Result<&[u8], Error>) -> Self {
+        Self(encoding.expect("sized for the largest key").into())
     }
 }
 

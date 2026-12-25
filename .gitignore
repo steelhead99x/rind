@@ -81,13 +81,11 @@ proofs/Rind/Aarch64/X25519Agreement.lean
 proofs/Rind/Aarch64/P384.lean
 proofs/Rind/Aarch64/P384Agreement.lean
 proofs/Rind/Aarch64/P384AgreementKeyLoad.lean
-proofs/Rind/Aarch64/P384Dispatch.lean
 proofs/Rind/Aarch64/P384Table.lean
 proofs/Rind/Aarch64/P384Keygen.lean
 proofs/Rind/Aarch64/P521.lean
 proofs/Rind/Aarch64/P521Agreement.lean
 proofs/Rind/Aarch64/P521AgreementKeyLoad.lean
-proofs/Rind/Aarch64/P521Dispatch.lean
 proofs/Rind/Aarch64/P521Table.lean
 proofs/Rind/Aarch64/P521Keygen.lean
 proofs/Rind/Aarch64/P521KeyLoad.lean
@@ -97,7 +95,6 @@ proofs/Rind/Aarch64/Dispatch.lean
 proofs/Rind/Aarch64/AesQuicDispatch.lean
 proofs/Rind/Aarch64/CipherConstants.lean
 proofs/Rind/Aarch64/QuicDispatch.lean
-proofs/Rind/Aarch64/P256Dispatch.lean
 proofs/Rind/Aarch64/P256Field.lean
 proofs/Rind/Aarch64/P256Mont.lean
 proofs/Rind/Aarch64/P256Decompress.lean
@@ -117,7 +114,7 @@ proofs/Rind/Aarch64/Blockwise.lean
 proofs/Rind/Aarch64/Sha.lean
 proofs/Rind/Aarch64/Md5.lean
 proofs/Rind/Aarch64/Hmac.lean
-proofs/Rind/Aarch64/SignatureBuffer.lean
+proofs/Rind/Aarch64/Buffer.lean
 proofs/Rind/Aarch64/Ed25519.lean
 proofs/Rind/Aarch64/NistField.lean
 proofs/Rind/Aarch64/NistBytes.lean
@@ -323,7 +320,7 @@ proofs/Rind/Portable/RsaIfma.lean
 proofs/Rind/Portable/RsaVerify.lean
 proofs/Rind/Portable/RsaPss.lean
 proofs/Rind/Portable/RsaKey.lean
-proofs/Rind/Portable/SignatureBuffer.lean
+proofs/Rind/Portable/Buffer.lean
 proofs/Rind/Portable/RsaDispatch.lean
 proofs/Rind/Portable/RsaWitnesses.lean
 proofs/Rind/Mcu/AesNohw.lean
@@ -361,7 +358,7 @@ proofs/Rind/Mcu/Symmetric/FunsExternal.lean
 proofs/Rind/Mcu/Bignum.lean
 proofs/Rind/Mcu/Mont.lean
 proofs/Rind/Mcu/Rsa/Borrow.lean
-proofs/Rind/Mcu/SignatureBuffer.lean
+proofs/Rind/Mcu/Buffer.lean
 proofs/Rind/Mcu/RsaPublic.lean
 proofs/Rind/Mcu/RsaBytes.lean
 proofs/Rind/Mcu/RsaIfma.lean
@@ -492,13 +489,12 @@ proofs/Rind/Armv7/Rng.lean
 proofs/Rind/Armv7/Rfc6979.lean
 proofs/Rind/Armv7/NistKeyWitnesses.lean
 proofs/Rind/Armv7/AgreementKeyWitnesses.lean
-proofs/Rind/Armv7/SignatureBuffer.lean
+proofs/Rind/Armv7/Buffer.lean
 proofs/Rind/Armv7/DerLink.lean
 proofs/Rind/Portable/DerLink.lean
 proofs/Rind/Mcu/DerLink.lean
 proofs/Rind/Armv7/DerDecode.lean
 proofs/Rind/Armv7/Dispatch.lean
-proofs/Rind/Armv7/P256Dispatch.lean
 proofs/Rind/Armv7/P256Field.lean
 proofs/Rind/Armv7/P384.lean
 proofs/Rind/Armv7/P384Agreement.lean
@@ -542,8 +538,6 @@ proofs/Rind/Armv7/P256KeyCheck.lean
 proofs/Rind/Armv7/KeyLoad.lean
 proofs/Rind/Armv7/EcdsaPublicKey.lean
 proofs/Rind/Armv7/EcdsaPanicFree.lean
-proofs/Rind/Armv7/P384Dispatch.lean
-proofs/Rind/Armv7/P521Dispatch.lean
 proofs/Rind/Armv7/X25519Bytes.lean
 proofs/Rind/Armv7/X25519.lean
 proofs/Rind/Armv7/X25519Agreement.lean

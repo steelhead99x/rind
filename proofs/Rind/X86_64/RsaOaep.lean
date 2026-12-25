@@ -398,7 +398,7 @@ and otherwise writes RFC 8017's encoding of `message` with `label`, for the
 seed returned by the draw, or fails as the draw does. Only the draw on
 the original seed region of `out` needs to return and preserve length. -/
 theorem encode_oaep_spec (hs : HashSpec inst H B L max Abs CAbs) (hnew : inst.new ⦃ c => CAbs [] c ⦄)
-    (hz : inst.zeroed_output ⦃ d => outLen d.algorithm = L ⦄)
+    (hz : inst.zeroed_output ⦃ d => outLen d.id = L ⦄)
     (hL : 0 < L) (hmax : 2048 ≤ max) {T : Type} (rinst : mid.rng.RandomSource T) (rng : T)
     (out : Slice U8) (hout : out.length ≤ 1024) (message label : Slice U8) (hlabel : label.length ≤ max)
     (hd : ∀ src : Slice U8, src.val = out.val.slice 1 (1 + L) → src.length = L →
@@ -606,7 +606,7 @@ set_option maxHeartbeats 4000000 in
 `out` for every `em` RFC 8017 decodes, and refuses every other with
 `DecryptFailed`. -/
 theorem decode_oaep_spec (hs : HashSpec inst H B L max Abs CAbs) (hnew : inst.new ⦃ c => CAbs [] c ⦄)
-    (hz : inst.zeroed_output ⦃ d => outLen d.algorithm = L ⦄)
+    (hz : inst.zeroed_output ⦃ d => outLen d.id = L ⦄)
     (hL : 0 < L) (hmax : 2048 ≤ max) (hheld : low.entry.Entry.assert_held = ok ())
     (em label out : Slice U8) (hem : em.length ≤ 1024) (hlabel : label.length ≤ max)
     (hout : em.length - 2 * L - 2 ≤ out.length) :

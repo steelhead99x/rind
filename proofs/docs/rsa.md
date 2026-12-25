@@ -298,7 +298,7 @@ For example, `rsa4096_pkcs1_sha256_sign_spec` takes `Sha256Blocks` and
 depends only on SHA-256 compression axioms for its hash. The SHA-384 and
 SHA-512 variants take `RunsSha512`. PSS also assumes that the system
 draw returns on the zeroed salt buffer. The proof tracks the salt through
-the padding and separator writes and the signature through `Buffer::write`.
+the padding and separator writes and the signature through `Buffer::from_slice`.
 
 `Rind/X86_64/RsaGenerate.lean` proves what a successful `KeyPair::generate`
 or `DecryptingKey::generate` returns for every supported size. The key
@@ -306,12 +306,13 @@ meets `RsaKeyPairOf`, including RFC 8017's CRT relations, at the requested
 bit length with e = 65537 and each prime fitting half that width.
 The proof that d < lcm(p − 1, q − 1) connects the translated word loops to
 the arithmetic lemmas in `RsaExponents.lean`. It covers binary GCD, both
-exact divisions and inversion modulo 65537. The last-iteration model
-supplies two arbitrary draws of the requested width. Aeneas translates
-bit forcing, parsing, the masked swap, derivation of d, dp and dq, and
-the product and constructor. Only the coefficient words from `mod_inverse`
-are arbitrary. The constructor validates their CRT relation. The claims
-exclude randomness, probabilistic primality, retry behavior and termination.
+exact divisions and inversion modulo 65537. Aeneas translates
+the search for the primes, bit forcing, parsing, the masked swap, derivation
+of d, dp and dq, and the product and constructor. The proof assumes nothing of
+the draws, of `is_prime`, or of the coefficient words from `mod_inverse`, whose
+CRT relation the constructor validates. The claim is `Yields` (`Rind/Yields.lean`): of any key the
+search returns. It excludes randomness, probabilistic primality, panics and
+termination.
 
 OAEP's encoding and decoding on x86_64 and aarch64, in `RsaOaep.lean`,
 against `Rind/Rsa.lean`'s `emeOaepEncode` and `emeOaepDecode`, RFC 8017's
@@ -329,7 +330,7 @@ meeting `HashSpec`, for buffers of at most 1024 bytes:
   guard is held, as `Digest::ct_equal`'s proof does.
 
 On x86_64 and aarch64, `RsaOaepApi.lean` models the OAEP API's algorithm pointers
-and calls through `Buffer::write` on live keys. Aeneas translates the
+and their calls on live keys. Aeneas translates the
 operations from `high::rsa` down and the returned buffers' `AsRef`.
 `RsaOaepLoad.lean` proves the PKCS#1, SPKI and component public loaders
 and the PKCS#1 and PKCS#8 private loaders. A key must meet the corresponding

@@ -1,7 +1,8 @@
 name: Site deploy
 
 # Builds site/ from main and deploys it to rind.kixel.me, the Worker
-# site/deploy/wrangler.jsonc describes. Release dispatches another build
+# site/deploy/wrangler.jsonc describes. A push to the site or the prose it
+# quotes deploys at once. Release dispatches another build
 # once crates.io holds the new versions and adapter READMEs.
 on:
   push:
@@ -10,40 +11,12 @@ on:
       - site/**
       - .github/workflows/site-deploy.yml
       - README.md
-      - docs/benchmarks.md
       - docs/migrating/guide.md
-      - admin/bench-report
-      - admin/lean_foundations.py
-      - benchmarks/gaps.toml
-      - benchmarks/lean-proofs.json
-      - benchmarks/verified.toml
-      - benchmarks/data/azure-arm.json
-      - benchmarks/data/azure-x64.json
-      - benchmarks/data/desktop.json
-      - benchmarks/data/fedora.json
-      - benchmarks/data/mini.json
-      - benchmarks/data/nixos.json
-      - benchmarks/data/tiers.json
-      - admin/wordmark.svg
-      - admin/wordmark-light.svg
-      - admin/logo.png
-      - rind-ring/README.md
-      - rind-ring/Cargo.toml
-      - rind-aws-lc-rs/README.md
-      - rind-aws-lc-rs/Cargo.toml
-      - rind-rustls/README.md
-      - rind-rustls/Cargo.toml
-      - rind-rcgen/README.md
-      - rind-rcgen/Cargo.toml
-      - rind-jsonwebtoken/README.md
-      - rind-jsonwebtoken/Cargo.toml
-      - rind-dimpl/README.md
-      - rind-dimpl/Cargo.toml
-      - rind-str0m/README.md
-      - rind-str0m/Cargo.toml
-      - rind-object-store/README.md
-      - rind-object-store/Cargo.toml
-      - TESTING.md
+  # The build's other inputs (site/inputs.txt), such as proof marks, benchmark
+  # results, and the adapters' manifests, change many times a day, so they wait
+  # for the next of these.
+  schedule:
+    - cron: "17 */6 * * *"
   workflow_dispatch:
 
 permissions:

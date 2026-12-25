@@ -10,12 +10,14 @@ import subprocess, json, os, signal, sys, glob, tarfile
 #   admin/x86-cpu markdown-table
 #   admin/x86-cpu matrix
 #   admin/x86-cpu archive
+#   admin/x86-cpu shard INDEX
 #   admin/x86-cpu test SDE_MODEL [TEST_ARGS...]
 #
-# `matrix` prints MODELS as x86-cpu.yml's `check` matrix. `archive` builds
+# `matrix` prints shards() as x86-cpu.yml's `check` matrix. `archive` builds
 # rind's and rind-tests' release tests, as the adapters dispatch on no CPU
-# feature, into ARCHIVE, and `test` runs them under `sde SDE_MODEL --`,
-# passing each binary TEST_ARGS, so all jobs share one build. Not
+# feature, into ARCHIVE. `test` runs them under `sde SDE_MODEL --`, passing
+# each binary TEST_ARGS, and `shard` runs one matrix job's models in turn, so
+# all jobs share one build. Not
 # nextest: its process per test starts SDE, and re-instruments the code, for
 # each of the tests, which made rind's library tests over three
 # times slower under SDE than one process for the binary, as `cargo test` runs
@@ -28,7 +30,7 @@ TESTS = "target/x86-cpu-tests.tsv"
 # Bound each invocation separately. On an EPYC 7763, which lacks AVX-512, SDE
 # took 39 minutes over the library binary on the slowest models, 29 of them
 # signing with SLH-DSA's SHAKE sets, whose eight-way Keccak it emulates. So
-# `test` runs those in an invocation of their own.
+# those run in an invocation of their own.
 BINARY_TIMEOUT = 45 * 60
 SHAKE_SIGNING = "mid::slhdsa::tests::acvp_sig_gen::shake_"
 
@@ -67,8 +69,11 @@ _AVX512 = _AVX2 + ["BMI2_ADX", "SHA", "VAES_AES_GCM", "AVX512_AES_GCM"]
 _AVX512 += ["AVX512_RSA"]
 
 # One SDE model for each distinct set of dispatch paths: its name, its SDE
-# flag, and the paths it takes. Each comment names the other models that
-# select the same set, per the scans `sde-scan` saves in `admin/x86-cpus`.
+# flag, the seconds its job took on public-async, which only balance shards(),
+# and the paths it takes. The seconds are from
+# https://github.com/kixel-ai/rind/actions/runs/50638847295. Each comment names
+# the other models that select the same set, per the scans `sde-scan` saves in
+# `admin/x86-cpus`.
 # `rind/src/low/mcdt.rs`'s guard is a path too: SDE reports `MCDT_NO` for
 # Arrow, Lunar, Panther, and Nova Lake, which skip it, and for no other model.
 MODELS = [
@@ -76,44 +81,44 @@ MODELS = [
     # rind's bitsliced AES, aws-lc's integer GHASH, SHA-1, and SHA-256, HACL*'s ChaCha20
     # rounds, the portable ML-KEM arithmetic, s2n-bignum's `_alt` routines,
     # and aws-lc's Montgomery multiplication.
-    ("Prescott", "p4p", ["MCDT"]),
+    ("Prescott", "p4p", 353, ["MCDT"]),
     # Merom, the first Core 2, adds SSSE3 but not SSE4.1 or AES-NI, so it runs
     # aws-lc's vpaes and SSSE3 GHASH, ChaCha20, SHA-1, and SHA-256, beside
     # Prescott's other paths. Saltwell selects the same paths.
-    ("Merom", "mrm", ["SSSE3", "MCDT"]),
+    ("Merom", "mrm", 502, ["SSSE3", "MCDT"]),
     # Nehalem adds SSE4.1, so ChaCha20-Poly1305 runs in one pass, but still
     # lacks AES-NI, so it otherwise runs Merom's paths. Penryn selects the
     # same paths.
-    ("Nehalem", "nhm", ["SSSE3", "SSE41", "MCDT"]),
+    ("Nehalem", "nhm", 492, ["SSSE3", "SSE41", "MCDT"]),
     # Westmere adds AES-NI and PCLMULQDQ without AVX, so rind's AES-GCM and
     # GHASH intrinsics run without VEX encoding. Silvermont selects the same
     # paths.
-    ("Westmere", "wsm", ["SSSE3", "SSE41", "AES_HARDWARE", "MCDT"]),
+    ("Westmere", "wsm", 301, ["SSSE3", "SSE41", "AES_HARDWARE", "MCDT"]),
     # Goldmont, an Atom, runs Westmere's paths, but SHA-1 and SHA-256 on its
     # SHA extensions. Goldmont Plus, Tremont, and Snow Ridge select the same
     # paths.
-    ("Goldmont", "glm", ["SSSE3", "SSE41", "AES_HARDWARE", "SHA", "MCDT"]),
+    ("Goldmont", "glm", 280, ["SSSE3", "SSE41", "AES_HARDWARE", "SHA", "MCDT"]),
     # Sandy Bridge lacks AVX2, MOVBE, BMI2, and ADX, so rind's AES-GCM
     # intrinsics, aws-lc's AVX SHA and SSSE3 ChaCha20 routines, the portable
     # ML-KEM arithmetic, s2n-bignum's `_alt` routines, and aws-lc's Montgomery
     # multiplication run. Ivy Bridge selects the same paths.
-    ("Sandy Bridge", "snb", ["SSSE3", "SSE41", "AES_HARDWARE", "AVX", "MCDT"]),
+    ("Sandy Bridge", "snb", 306, ["SSSE3", "SSE41", "AES_HARDWARE", "AVX", "MCDT"]),
     # Haswell lacks ADX and VAES, so s2n-bignum's `_alt` routines, aws-lc's
     # Montgomery multiplication, its RSAZ exponentiation for RSA-2048, and its
     # AVX AES-GCM run, beside the AVX2 kernels.
-    ("Haswell", "hsw", _AVX2 + ["MCDT"]),
+    ("Haswell", "hsw", 294, _AVX2 + ["MCDT"]),
     # Skylake server has AVX-512 but neither SHA nor VAES, so it runs the AVX2
     # kernels with s2n-bignum's BMI2 and ADX routines, aws-lc's AVX AES-GCM,
     # and OpenSSL's AVX2 SHA-256 and SHA-512. Broadwell, Skylake, Cascade
     # Lake, and Cooper Lake select the same paths.
-    ("Skylake server", "skx", _AVX2 + ["BMI2_ADX", "MCDT"]),
+    ("Skylake server", "skx", 219, _AVX2 + ["BMI2_ADX", "MCDT"]),
     # Cannon Lake adds SHA and AVX-512 IFMA, but lacks VAES,
     # so it runs Skylake server's paths with SHA-1 and SHA-256 on the SHA
     # extensions, and RSA on pyca/verified-garbage's IFMA routines.
-    ("Cannon Lake", "cnl", _AVX2 + ["BMI2_ADX", "SHA", "AVX512_RSA", "MCDT"]),
+    ("Cannon Lake", "cnl", 230, _AVX2 + ["BMI2_ADX", "SHA", "AVX512_RSA", "MCDT"]),
     # Alder Lake adds VAES without AVX-512, so AES-GCM runs on 256-bit
     # vectors. Meteor and Raptor Lake select the same paths.
-    ("Alder Lake", "adl", _AVX2 + ["BMI2_ADX", "SHA", "VAES_AES_GCM", "MCDT"]),
+    ("Alder Lake", "adl", 231, _AVX2 + ["BMI2_ADX", "SHA", "VAES_AES_GCM", "MCDT"]),
     # Arrow Lake adds AVX-IFMA without AVX-512, so X25519 and Ed25519
     # verification run pyca/verified-garbage's routines re-encoded for it. It
     # has the SHA512 instructions, which rind does not run: SHA-384 and
@@ -122,6 +127,7 @@ MODELS = [
     (
         "Arrow Lake",
         "arl",
+        361,
         _AVX2 + ["BMI2_ADX", "SHA", "VAES_AES_GCM", "AVX_IFMA_CURVE25519"],
     ),
     # Sierra Forest runs Arrow Lake's paths with the guard, as it reports no
@@ -129,19 +135,39 @@ MODELS = [
     (
         "Sierra Forest",
         "srf",
+        285,
         _AVX2 + ["BMI2_ADX", "SHA", "VAES_AES_GCM", "AVX_IFMA_CURVE25519", "MCDT"],
     ),
     # Ice Lake server runs AVX-512 AES-GCM and RSA and lacks FP16.
     # Ice Lake and Tiger Lake select the same paths.
-    ("Ice Lake server", "icx", _AVX512 + ["MCDT"]),
+    ("Ice Lake server", "icx", 278, _AVX512 + ["MCDT"]),
     # Granite Rapids also runs HMAC-SHA384's and HMAC-SHA512's AVX-512 FP16
     # key setup. Sapphire, Emerald, and Diamond Rapids select the same paths.
     # Diamond Rapids also has the SHA512 instructions, which rind does not run.
-    ("Granite Rapids", "gnr", _AVX512 + ["FP16_VG_HMAC", "MCDT"]),
+    ("Granite Rapids", "gnr", 258, _AVX512 + ["FP16_VG_HMAC", "MCDT"]),
     # Nova Lake runs Granite Rapids' paths without the guard, as it reports
     # `MCDT_NO`.
-    ("Nova Lake", "nvl", _AVX512 + ["FP16_VG_HMAC"]),
+    ("Nova Lake", "nvl", 312, _AVX512 + ["FP16_VG_HMAC"]),
 ]
+
+# The AVX-512 VL models, on which SLH-DSA uses eight-way Keccak. One shard runs
+# SHAKE_SIGNING for all of them.
+SHAKE_MODELS = ("skx", "cnl", "icx", "gnr", "nvl")
+MODEL_SHARDS = 4
+
+
+def shards():
+    """x86-cpu.yml's `check` jobs, each a title and its (model, test args) runs."""
+    shake = [(m, [SHAKE_SIGNING]) for m in MODELS if m[1] in SHAKE_MODELS]
+    # Longest first, each onto the shard with the least to do.
+    packed = [[] for _ in range(MODEL_SHARDS)]
+    for model in sorted(MODELS, key=lambda m: -m[2]):
+        args = ["--skip", SHAKE_SIGNING] if model[1] in SHAKE_MODELS else []
+        min(packed, key=lambda runs: sum(m[2] for m, _ in runs)).append((model, args))
+    return [("SLH-DSA SHAKE signing", shake)] + [
+        (", ".join(m[0] for m, _ in runs), runs) for runs in packed
+    ]
+
 
 # excludes 32-bit only parts
 KNOWN_CPUS = [
@@ -220,7 +246,7 @@ def tests():
 
 def run(model, exe, package, args, out):
     """Runs one test binary under one model, and returns whether it passed."""
-    name, sde, paths = model
+    name, sde, _, paths = model
     env = os.environ.copy()
     env.update({f"RIND_TEST_X86_{p}": str(int(p in paths)) for p in PATHS})
     # Each test's CARGO_TARGET_TMPDIR, which cargo creates before a test run.
@@ -246,6 +272,23 @@ def run(model, exe, package, args, out):
         if proc.poll() is None:
             os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
+
+
+def run_archive(runs):
+    """Runs ARCHIVE's tests for each (model, test args), and exits 1 if any failed."""
+    with tarfile.open(ARCHIVE) as tar:
+        tar.extractall(filter="tar")
+    # The binaries hold their CARGO_MANIFEST_DIR as an absolute path, which
+    # holds because x86-cpu.yml's jobs check out to the same path.
+    failed = []
+    for model, args in runs:
+        for exe, package in tests():
+            split = package == "rind" and not args
+            for run_args in [["--skip", SHAKE_SIGNING], [SHAKE_SIGNING]] if split else [args]:
+                if not run(model, exe, package, run_args, sys.stdout):
+                    failed.append(f"{exe} on {model[0]}")
+    if failed:
+        sys.exit("Failed:\n" + "\n".join(failed))
 
 
 mode = sys.argv[1]
@@ -307,7 +350,7 @@ elif mode == "markdown-table":
 elif mode == "matrix":
     if sys.argv[2:]:
         sys.exit("usage: admin/x86-cpu matrix")
-    print(json.dumps([dict(model=name, sde=sde) for name, sde, _ in MODELS]))
+    print(json.dumps([dict(shard=i, title=title) for i, (title, _) in enumerate(shards())]))
 elif mode == "archive":
     tests = build()
     with tarfile.open(ARCHIVE, "w") as tar:
@@ -315,22 +358,16 @@ elif mode == "archive":
         for exe, _ in tests:
             tar.add(exe)
     print(f"Archived {len(tests)} test binaries in {ARCHIVE}")
+elif mode == "shard":
+    indices = [str(i) for i in range(len(shards()))]
+    if len(sys.argv) != 3 or sys.argv[2] not in indices:
+        sys.exit("usage: admin/x86-cpu shard " + "|".join(indices))
+    run_archive(shards()[int(sys.argv[2])][1])
 elif mode == "test":
     flag, *args = sys.argv[2:]
     model = next((m for m in MODELS if "-" + m[1] == flag), None)
     if model is None:
         sys.exit(f"{flag} is no model of MODELS: " + ", ".join("-" + m[1] for m in MODELS))
-    with tarfile.open(ARCHIVE) as tar:
-        tar.extractall(filter="tar")
-    # The binaries hold their CARGO_MANIFEST_DIR as an absolute path, which
-    # holds because x86-cpu.yml's jobs check out to the same path.
-    failed = []
-    for exe, package in tests():
-        split = package == "rind" and not args
-        for run_args in [["--skip", SHAKE_SIGNING], [SHAKE_SIGNING]] if split else [args]:
-            if not run(model, exe, package, run_args, sys.stdout):
-                failed.append(exe)
-    if failed:
-        sys.exit("Failed: " + " ".join(failed))
+    run_archive([(model, args)])
 else:
     sys.exit(f"unknown mode {mode}")

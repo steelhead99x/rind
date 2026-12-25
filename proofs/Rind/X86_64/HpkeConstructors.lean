@@ -491,21 +491,20 @@ def xGen (holds : Nat → DhKey → Prop)
   | .Err _ => result = .Err .RngFailed
   | .Ok _ => ∃ key, result = .Ok key ∧ holds (leNat out.val) key
 
-/-- Keep the exact key-generation outcome in the encapsulation contract,
-including which draw first produced a usable scalar. -/
+/-- Keep the exact key-generation outcome in the encapsulation contract. -/
 inductive Random : high.hpke.DhKem → (core.result.Result DhKey error.Error → Prop) → Prop where
   | x {o : Option low.x86_64.curve25519_ifma.Curve25519Ifma} (hc : CurveIfmaLadder o) (r : core.result.Result Unit getrandom.error.Error) (out : Slice U8)
       (hf : getrandom.fill (Array.repeat 32#usize 0#u8).to_slice = ok (r, out)) :
       Random x25519 (xGen (x25519Key o) r out)
-  | p256 (hv : RunsP256) (draws : Nat → P256.Draw)
-      (hd : ∀ i, mid.p256.PrivateKey.draw i (Array.repeat 32#usize 0#u8).to_slice = ok (draws i)) :
-      Random p256 (p256Keygen draws 0 64)
-  | p384 (hv : RunsP384) (draws : Nat → P384.Draw)
-      (hd : ∀ i, mid.p384.PrivateKey.draw i (Array.repeat 48#usize 0#u8).to_slice = ok (draws i)) :
-      Random p384 (p384Keygen draws 0 64)
-  | p521 (draws : Nat → P521.Draw)
-      (hd : ∀ i, mid.p521.PrivateKey.draw i (Array.repeat 66#usize 0#u8).to_slice = ok (draws i)) :
-      Random p521 (p521Keygen draws 0 64)
+  | p256 (hv : RunsP256) (r : core.result.Result Unit getrandom.error.Error) (out : Slice U8)
+      (hf : getrandom.fill (Array.repeat 32#usize 0#u8).to_slice = ok (r, out)) :
+      Random p256 (p256Keygen r out)
+  | p384 (hv : RunsP384) (r : core.result.Result Unit getrandom.error.Error) (out : Slice U8)
+      (hf : getrandom.fill (Array.repeat 48#usize 0#u8).to_slice = ok (r, out)) :
+      Random p384 (p384Keygen r out)
+  | p521 (r : core.result.Result Unit getrandom.error.Error) (out : Slice U8)
+      (hf : getrandom.fill (Array.repeat 66#usize 0#u8).to_slice = ok (r, out)) :
+      Random p521 (p521Keygen r out)
 
 variable {G : core.result.Result DhKey error.Error → Prop}
 
@@ -522,62 +521,46 @@ theorem generate_dh (h : Runs) (rng : Random d G) :
     | Ok _ =>
       obtain ⟨k, rfl, hk⟩ := hr
       exact .inr ⟨_, _, _, _, rfl, .x hc hk⟩
-  | p256 hv draws hd =>
-    apply WP.spec_mono (p256_generate h hv draws hd)
-    intro r hr
+  | p256 hv r out hf =>
+    apply WP.spec_mono (p256_generate h hv r out hf)
+    intro r' hr
     refine ⟨hr, ?_⟩
-    suffices ∀ m i x, p256Keygen draws i m x → Generated p256 x from this 64 0 r hr
-    clear hr r
-    intro m
-    induction m with
-    | zero => exact fun _ _ hr => .inl hr
-    | succ m ih =>
-      intro i r hr
-      rw [p256Keygen] at hr
-      split at hr
+    unfold p256Keygen at hr
+    split at hr
+    · exact .inl hr
+    split at hr
+    · rename_i hlt
+      obtain ⟨k, rfl, hk⟩ := hr
+      exact .inr ⟨_, _, _, _, rfl, .p256 hv hlt.2 hk⟩
+    · obtain hr | ⟨d, k, hlt, rfl, hk⟩ := hr
       · exact .inl hr
-      split at hr
-      · rename_i hlt
-        obtain ⟨k, rfl, hk⟩ := hr
-        exact .inr ⟨_, _, _, _, rfl, .p256 hv hlt.2 hk⟩
-      · exact ih _ _ hr
-  | p384 hv draws hd =>
-    apply WP.spec_mono (p384_generate h hv draws hd)
-    intro r hr
+      · exact .inr ⟨_, _, _, _, rfl, .p256 hv hlt.2 hk⟩
+  | p384 hv r out hf =>
+    apply WP.spec_mono (p384_generate h hv r out hf)
+    intro r' hr
     refine ⟨hr, ?_⟩
-    suffices ∀ m i x, p384Keygen draws i m x → Generated p384 x from this 64 0 r hr
-    clear hr r
-    intro m
-    induction m with
-    | zero => exact fun _ _ hr => .inl hr
-    | succ m ih =>
-      intro i r hr
-      rw [p384Keygen] at hr
-      split at hr
+    unfold p384Keygen at hr
+    split at hr
+    · exact .inl hr
+    split at hr
+    · obtain ⟨k, rfl, hk⟩ := hr
+      exact .inr ⟨_, _, _, _, rfl, .p384 hk⟩
+    · obtain hr | ⟨d, k, hlt, rfl, hk⟩ := hr
       · exact .inl hr
-      split at hr
-      · obtain ⟨k, rfl, hk⟩ := hr
-        exact .inr ⟨_, _, _, _, rfl, .p384 hk⟩
-      · exact ih _ _ hr
-  | p521 draws hd =>
-    apply WP.spec_mono (p521_generate h draws hd)
-    intro r hr
+      · exact .inr ⟨_, _, _, _, rfl, .p384 hk⟩
+  | p521 r out hf =>
+    apply WP.spec_mono (p521_generate h r out hf)
+    intro r' hr
     refine ⟨hr, ?_⟩
-    suffices ∀ m i x, p521Keygen draws i m x → Generated p521 x from this 64 0 r hr
-    clear hr r
-    intro m
-    induction m with
-    | zero => exact fun _ _ hr => .inl hr
-    | succ m ih =>
-      intro i r hr
-      rw [p521Keygen] at hr
-      split at hr
+    unfold p521Keygen at hr
+    split at hr
+    · exact .inl hr
+    split at hr
+    · obtain ⟨k, rfl, hk⟩ := hr
+      exact .inr ⟨_, _, _, _, rfl, .p521 hk⟩
+    · obtain hr | ⟨d, k, hlt, rfl, hk⟩ := hr
       · exact .inl hr
-      split at hr
-      · rename_i hlt
-        obtain ⟨k, rfl, hk⟩ := hr
-        exact .inr ⟨_, _, _, _, rfl, .p521 hk⟩
-      · exact ih _ _ hr
+      · exact .inr ⟨_, _, _, _, rfl, .p521 hk⟩
 
 def raw : high.agreement.Secret → Slice U8
   | .X25519 x => x.to_slice

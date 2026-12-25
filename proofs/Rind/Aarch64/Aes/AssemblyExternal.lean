@@ -31,13 +31,13 @@ opaque aes128_block_dec_asm : Decrypt 11#usize
 opaque aes192_block_dec_asm : Decrypt 13#usize
 opaque aes256_block_dec_asm : Decrypt 15#usize
 
-opaque aes128_invert_asm : Keys 11#usize → Result (Keys 11#usize)
-opaque aes192_invert_asm : Keys 13#usize → Result (Keys 13#usize)
-opaque aes256_invert_asm : Keys 15#usize → Result (Keys 15#usize)
 
 opaque aes128_expand : Std.Array U8 16#usize → Result (Keys 11#usize)
 opaque aes192_expand : Std.Array U8 24#usize → Result (Keys 13#usize)
 opaque aes256_expand : Std.Array U8 32#usize → Result (Keys 15#usize)
+opaque aes128_expand_inverse : Std.Array U8 16#usize → Result (Keys 11#usize)
+opaque aes192_expand_inverse : Std.Array U8 24#usize → Result (Keys 13#usize)
+opaque aes256_expand_inverse : Std.Array U8 32#usize → Result (Keys 15#usize)
 
 end low.aarch64.aes
 

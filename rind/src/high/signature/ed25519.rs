@@ -34,7 +34,7 @@ impl PublicKey {
     /// Encodes the public key as a `SubjectPublicKeyInfo` naming
     /// `id-Ed25519`.
     pub fn to_spki(&self) -> Spki {
-        Spki::encode::<MAX_CURVE_SPKI_LEN>(|output| self.0.to_spki_der(output))
+        Spki::encoded(self.0.to_spki_der(&mut [0; MAX_CURVE_SPKI_LEN]))
     }
 
     /// Verifies `signature` over `message`, refusing a malformed signature.
@@ -150,13 +150,13 @@ impl KeyPair {
 
     /// Encodes the key pair as PKCS#8 v2 (RFC 5958).
     pub fn to_pkcs8(&self) -> Pkcs8 {
-        Pkcs8::encode::<MAX_CURVE_PKCS8_LEN>(|output| self.key.to_pkcs8_der(true, output))
+        Pkcs8::encoded(self.key.to_pkcs8_der(true, &mut [0; MAX_CURVE_PKCS8_LEN]))
     }
 
     /// Encodes the private key as PKCS#8 v1 (RFC 8410), its seed without its
     /// public key, as OpenSSL and BoringSSL write it.
     pub fn to_pkcs8v1(&self) -> Pkcs8 {
-        Pkcs8::encode::<MAX_CURVE_PKCS8_LEN>(|output| self.key.to_pkcs8_der(false, output))
+        Pkcs8::encoded(self.key.to_pkcs8_der(false, &mut [0; MAX_CURVE_PKCS8_LEN]))
     }
 
     /// Returns the private key's 32-byte seed, as a JWK's `d` holds it.

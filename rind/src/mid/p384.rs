@@ -201,7 +201,7 @@ impl PrivateKey {
         }
     }
 
-    fn generate(rng: &mut dyn RandomSource) -> Result<Self, Error> {
+    fn generate(rng: &mut impl RandomSource) -> Result<Self, Error> {
         for _ in 0..64 {
             let mut r = [0u8; Scalar::BYTES];
             rng.fill(&mut r)?;
@@ -288,8 +288,9 @@ impl StaticPrivateKey {
         self.0.public_point().x_scalar()
     }
 
-    pub(crate) fn generate(rng: &mut dyn RandomSource) -> Result<Self, Error> {
-        PrivateKey::generate(rng).map(Self)
+    pub(crate) fn generate(rng: &mut impl RandomSource) -> Result<Self, Error> {
+        // Not `.map(Self)`, as in `from_bytes`.
+        Ok(Self(PrivateKey::generate(rng)?))
     }
 
     pub(crate) fn raw_ecdsa_sign(&self, k: &Self, e: &Scalar, r: &Scalar) -> Scalar {

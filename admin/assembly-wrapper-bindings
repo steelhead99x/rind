@@ -891,14 +891,14 @@ def argon2_arm():
 
 def aes():
     """Describe the AES instructions' routines, which macros write: single
-    blocks and key inversions, which Rust calls directly, then the wrappers."""
+    blocks, which Rust calls directly, then the wrappers."""
     modules = {name: rust.parse((ROOT / f"rind/src/low/aarch64/{name}.rs").read_text(), "aarch64")
                for name in ("aes", "aes_cbc", "aes_ctr")}
     expect("RoundKey", "pub(super)type RoundKey=[u8;16];" in modules["aes"]["items"], True)
     calls = {}
     for bits in (128, 192, 256):
         for module, routine, suffix, unsafe in (
-                ("aes", "block_asm", "", True), ("aes", "block_dec_asm", "", True), ("aes", "invert_asm", "", True),
+                ("aes", "block_asm", "", True), ("aes", "block_dec_asm", "", True), ("aes", "expand_inverse", "_asm", True),
                 ("aes", "expand", "_asm", True), ("aes_ctr", "ctr8", "_asm", True),
                 ("aes_cbc", "cbc_encrypt", "_asm", False), ("aes_cbc", "cbc_decrypt", "_asm", False)):
             name = f"aes{bits}_{routine}"

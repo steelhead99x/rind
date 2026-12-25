@@ -727,8 +727,7 @@ for of, category in ((key, "routine-contract"), ("Rind.X86_64.RsaKey:rind.x86_64
 record = {"axiom": False, "lines": 1, "sha256": "0" * 64, "source": "def x := 0"}
 for name, category in [
     ("Rind.X86_64.RsaKey:rind.x86_64.KeyLoaded", "routine-contract"),
-    ("Rind.X86_64.EcdsaDispatch:rind.x86_64.high.signature.ecdsa.generate_from_loop", "core-or-shim"),
-    ("Rind.X86_64.P256Dispatch:rind.x86_64.high.curve.generate_loop", "core-or-shim"),
+    ("Rind.X86_64.EcdsaDispatch:rind.x86_64.high.signature.ecdsa.generate", "core-or-shim"),
     ("Rind.X86_64.DerLink:rind.x86_64.high.spki.decode", "core-or-shim"),
 ]:
     module, _, declaration = name.partition(":")

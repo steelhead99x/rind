@@ -4,6 +4,7 @@ import all Rind.FunsExternal
 public import Rind.BvAxioms
 public import Rind.Core
 public import Rind.CallBoundary
+public import Rind.Yields
 @[expose] public section
 
 open Aeneas Aeneas.Std Result
@@ -24,6 +25,18 @@ example : ¬ (hypotheses_of% named) := by
 example : ¬ (hypotheses_of% incompatible) := by
   rintro ⟨n, h₀, h₁, _⟩
   omega
+
+-- What a search returns is its postcondition, not an input, but every premise
+-- before it still is one.
+theorem yields (n : Nat) (h : n = 0) (h' : n = 1) : Yields (ok n) fun _ => False := by omega
+
+example : ¬ (hypotheses_of% yields) := by
+  rintro ⟨n, h, h', _⟩
+  omega
+
+theorem yieldsAny (n : Nat) : Yields (ok n) fun m => m = n := .ok rfl
+
+example : hypotheses_of% yieldsAny := ⟨0, trivial⟩
 
 theorem letBound (n : Nat) :
     let next := n + 1
@@ -51,7 +64,7 @@ example (r : core.result.Result Unit getrandom.error.Error) :
 theorem existentialInput (_ : ∃ s : Slice U8, ∃ p, getrandom.fillBorrowed s = ok p) :
     hypotheses_of% noArguments := trivial
 
-/-- error: expected closed inputs or a quantified draw index at getrandom.fillBorrowed s -/
+/-- error: expected closed inputs at getrandom.fillBorrowed s -/
 #guard_msgs in
 #check_witness noArguments using existentialInput
 

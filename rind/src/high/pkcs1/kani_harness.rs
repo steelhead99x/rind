@@ -10,7 +10,7 @@
 //! model checker explores, are no part of these proofs.
 
 use super::{decode_oaep, verify_pss_sig};
-use crate::high::digest::{Algorithm, Digest, SHA1};
+use crate::high::digest::{Digest, Id};
 use crate::high::hash::{Hash, HashBlock, HashContext, HashState, LegacySha1};
 use crate::low::Entry;
 
@@ -67,7 +67,7 @@ struct AnyHash;
 impl Hash for AnyHash {
     type Context = AnyOutput;
     type State = AnyOutput;
-    const ALGORITHM: &'static Algorithm = &SHA1;
+    const ID: Id = Id::Sha1;
 
     fn initial() -> Self::State {
         AnyOutput
@@ -109,5 +109,5 @@ impl HashState for AnyOutput {
 }
 
 fn any_digest() -> Digest {
-    Digest::new(AnyHash::ALGORITHM, &kani::any::<[u8; 20]>())
+    Digest::new(AnyHash::ID, &kani::any::<[u8; 20]>())
 }

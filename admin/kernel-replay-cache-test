@@ -82,6 +82,17 @@ with tempfile.TemporaryDirectory() as directory, chdir(directory):
     assert keys() == Path("modules").read_text()
     replay(error="unpermitted axiom unpinned")
 
+    # A module heavy enough to end a chunk does not split its importer from its import.
+    Path("Low.lean").write_text("inductive Low where | mk\n")
+    Path("Heavy.lean").write_text("import Low\ninductive Heavy where | mk : Low → Heavy\n" + "".join(
+        f"theorem t{n} : {n} + 1 = {n + 1} := by decide\n" for n in range(41)))
+    Path("High.lean").write_text("import Heavy\ndef high : Heavy := .mk .mk\n")
+    for module in ("Low", "Heavy", "High"):
+        subprocess.run(["lake", "env", "lean", "-o", f"{module}.olean", f"{module}.lean"],
+                       env=os.environ | {"LEAN_PATH": os.getcwd()}, check=True)
+    subprocess.run(["lake", "env", "lean", "--run", admin / "kernel-replay.lean", "--allowed-axioms=allowed",
+                    "Low", "Heavy", "High"], env=os.environ | {"LEAN_PATH": os.getcwd()}, check=True)
+
     # A chunk the kernel is slow on is named while it still runs. These gcds
     # take it a minute or so in little memory, and the build doesn't check them.
     Path("Slow.lean").write_text("""import Lean

@@ -1,23 +1,25 @@
 module
 public import Rind.MlDsaSeedWitnesses
+import Rind.MlDsaSeed44.Row0
+import Rind.MlDsaSeed44.Row1
+import Rind.MlDsaSeed44.Row2
+import Rind.MlDsaSeed44.Row3
+import Rind.MlDsaSeed44.Secret
 import Mathlib.Tactic.IntervalCases
 @[expose] public section
 
 open rind.spec rind.spec.mldsa
 namespace rind.witness.mlDsa
 
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 3000000 in
 theorem key44 : ∃ pk sk, keyGenInternal mlDsa44 minBounds seed = some (pk, sk) := by
   apply keygen
-  · intro i hi j hj
-    change i < 4 at hi
-    change j < 4 at hj
-    unfold enoughA expanded G H
-    interval_cases i <;> interval_cases j <;> decide +kernel
   · intro i hi
-    change i < 8 at hi
-    unfold enoughS expanded H
-    interval_cases i <;> decide +kernel
+    change i < 4 at hi
+    interval_cases i
+    · exact row44_0
+    · exact row44_1
+    · exact row44_2
+    · exact row44_3
+  · exact secret44
 
 end rind.witness.mlDsa

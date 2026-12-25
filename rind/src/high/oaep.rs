@@ -127,13 +127,15 @@ impl DecryptingKey {
     /// [`Error::DecryptFailed`], and bad padding takes as long to find as
     /// good, so a caller that reveals the failure is no padding oracle.
     pub fn decrypt(&self, ciphertext: &[u8], label: &[u8]) -> Result<Plaintext, Error> {
-        Buffer::write(|output| (self.algorithm().decrypt)(&self.key, output, ciphertext, label))
-            .map(Plaintext)
+        let _entry = low::Entry::new_secret();
+        let mut output = [0; MAX_PUBLIC_MODULUS_BYTES];
+        let plaintext = (self.algorithm().decrypt)(&self.key, &mut output, ciphertext, label)?;
+        Ok(Plaintext(Buffer::from_slice(plaintext)))
     }
 
     /// Encodes the private key as PKCS#8.
     pub fn to_pkcs8(&self) -> Pkcs8 {
-        Pkcs8::encode::<{ rsa::MAX_PKCS8_LEN }>(|output| self.key.to_pkcs8_der(output))
+        Pkcs8::encoded(self.key.to_pkcs8_der(&mut [0; rsa::MAX_PKCS8_LEN]))
     }
 }
 
@@ -207,7 +209,7 @@ impl EncryptingKey {
 
     fn new_unchecked(algorithm: &'static OaepAlgorithm, key: rsa::VerifyingKey) -> Self {
         Self {
-            encoding: Buffer::encode(|output| key.to_pkcs1_der(output)),
+            encoding: Buffer::encoded(key.to_pkcs1_der(&mut [0; rsa::MAX_PUBLIC_KEY_LEN])),
             algorithm: low::ZeroableRef::new(algorithm),
             key,
             _align: [],
@@ -224,8 +226,9 @@ impl EncryptingKey {
     /// A message longer than [`Self::max_message_len`] fails with
     /// [`Error::WrongLength`].
     pub fn encrypt(&self, message: &[u8], label: &[u8]) -> Result<Ciphertext, Error> {
-        Buffer::write(|output| (self.algorithm().encrypt)(&self.key, output, message, label))
-            .map(Ciphertext)
+        let mut output = [0; MAX_PUBLIC_MODULUS_BYTES];
+        let ciphertext = (self.algorithm().encrypt)(&self.key, &mut output, message, label)?;
+        Ok(Ciphertext(Buffer::from_slice(ciphertext)))
     }
 
     /// Returns the longest message this key encrypts: the modulus length,
@@ -237,7 +240,7 @@ impl EncryptingKey {
     /// Encodes the key as a `SubjectPublicKeyInfo` naming `rsaEncryption`
     /// with `NULL` parameters.
     pub fn to_spki(&self) -> Spki {
-        Spki::encode::<{ rsa::MAX_SPKI_LEN }>(|output| self.key.to_spki_der(output))
+        Spki::encoded(self.key.to_spki_der(&mut [0; rsa::MAX_SPKI_LEN]))
     }
 }
 

@@ -377,10 +377,10 @@ class CallDescTests(unittest.TestCase):
         check("aes", "aes128Block", refused=[
             ("type RoundKey = [u8; 16]", "type RoundKey = [u8; 32]"),
             ("out: &mut [u8; 16],", "out: *mut [u8; 16],"),
-            ("($name:ident, $keys:literal)", "($name:ident, $keys:expr)"),
-            ("aes_encrypt_kernel!(aes128_block_asm, 11);", ""),
+            ("($name:ident, $keys:literal, $section:literal)", "($name:ident, $keys:expr, $section:literal)"),
+            ('aes_encrypt_kernel!(aes128_block_asm, 11, "__TEXT,__text_aes_e128");', ""),
         ], changed=[
-            ("(aes128_block_asm, 11)", "(aes128_block_asm, 12)", "(round_keys : Std.Array (Std.Array U8 16#usize) 12#usize)"),
+            ("(aes128_block_asm, 11,", "(aes128_block_asm, 12,", "(round_keys : Std.Array (Std.Array U8 16#usize) 12#usize)"),
             ("block: &[u8; 16],\n            round_keys: &[RoundKey; $keys],",
              "round_keys: &[RoundKey; $keys],\n            block: &[u8; 16],", "(.x0, .ref (bytes round_keys))"),
         ])
@@ -388,11 +388,11 @@ class CallDescTests(unittest.TestCase):
         # function must return just that buffer.
         check("aes", "aes128Expand", refused=[
             ("MaybeUninit::uninit()", "MaybeUninit::zeroed()"),
-            ("aes128_expand_asm(key, &mut out)", "aes128_expand_asm(key, key)"),
-            ("aes128_expand_asm(key, &mut out)", "aes128_expand_asm(&mut out, key)"),
-            ("-> [RoundKey; 11]", "-> [RoundKey; 12]"),
+            ("$asm(key, &mut out)", "$asm(key, key)"),
+            ("$asm(key, &mut out)", "$asm(&mut out, key)"),
+            ("-> [RoundKey; $keys]", "-> [RoundKey; 12]"),
             ("out: &mut core::mem::MaybeUninit<[RoundKey; 11]>", "out: &mut [RoundKey; 11]"),
-            ("unsafe fn aes128_expand(", "fn aes128_expand("),
+            ("        unsafe fn $name(", "        fn $name("),
         ])
         check("aes_ctr", "aes128Ctr8", refused=[
             ("u64::from(counter)", "counter"),

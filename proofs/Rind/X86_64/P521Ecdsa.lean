@@ -1697,36 +1697,23 @@ def Keygen (res : core.result.Result mid.p521.PrivateKey error.Error) : Prop :=
   (∀ k, res = .Ok k → 0 < wordsNat k.scalar.val ∧ wordsNat k.scalar.val < n521) ∧
     ∀ e, res = .Err e → e = .RngFailed
 
-theorem generate_from_loop_spec (h : Runs) {T : Type} (inst : mid.rng.RandomSource T) {Inv : T → Prop}
-    (hd : DrawsAt inst 66#usize Inv)
-    (n : Nat) (rng : T) (hrng : Inv rng) : mid.p521.PrivateKey.generate_from_loop inst n rng ⦃ res => Keygen res.1 ∧ Inv res.2 ⦄ := by
-  induction n generalizing rng with
-  | zero => simp [mid.p521.PrivateKey.generate_from_loop, Keygen, hrng]
-  | succ n ih =>
-    simp only [mid.p521.PrivateKey.generate_from_loop, Array.to_slice_mut, lift, bind_ok]
-    apply WP.spec_bind (hd rng hrng)
-    rintro ⟨r1, rng1, s1⟩ ⟨hr1, hn⟩
-    rcases r1 with _ | e
-    · step with from_draw_spec h _ as ⟨p, hp⟩
-      split_ifs at hp with hin
-      · obtain ⟨k, rfl, hk⟩ := hp
-        show (ok (core.result.Result.Ok k, rng1) : Result _) ⦃ res => Keygen res.1 ∧ Inv res.2 ⦄
-        simp only [WP.spec_ok, Keygen]
-        refine ⟨⟨fun k' hk' => ?_, fun e h => nomatch h⟩, hn⟩
-        cases hk'
-        rw [hk]; exact hin
-      · subst hp
-        exact ih rng1 hn
-    · show (ok (core.result.Result.Err e, rng1) : Result _) ⦃ res => Keygen res.1 ∧ Inv res.2 ⦄
-      simp only [WP.spec_ok, Keygen]
-      exact ⟨⟨fun k h => (nomatch h), fun e' h => by cases h; exact hr1 e rfl⟩, hn⟩
-
 /-- `p521::StaticPrivateKey::generate`, P-521's `generate_random_key`. -/
 theorem static_generate_spec (h : Runs) {T : Type} (inst : mid.rng.RandomSource T) {Inv : T → Prop}
     (hd : DrawsAt inst 66#usize Inv)
     (rng : T) (hrng : Inv rng) : mid.p521.StaticPrivateKey.generate inst rng ⦃ res => Keygen res.1 ∧ Inv res.2 ⦄ := by
-  unfold mid.p521.StaticPrivateKey.generate
-  exact generate_from_loop_spec h inst hd 64 rng hrng
+  have hk := drawKey_spec inst (P := fun k : mid.p521.PrivateKey => 0 < wordsNat k.scalar.val ∧ wordsNat k.scalar.val < n521)
+    hd (fun a => WP.spec_mono (read_draw_spec h a) (by
+      rintro _ (⟨hv, k, rfl, hk⟩ | ⟨-, e, rfl⟩) k' h
+      · cases h; rw [hk]; exact hv
+      · cases h)) 64 rng hrng
+  unfold mid.p521.StaticPrivateKey.generate mid.p521.PrivateKey.generate
+  rw [generate_loop_eq]
+  step with hk as ⟨r, rng', hk, he, hn⟩
+  rcases r with k | e <;>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from, bind_ok, bind_tc_ok, WP.spec_ok] <;>
+    exact ⟨⟨hk, he⟩, hn⟩
 
 /-- The nonce loop: if it returns a signature, it is (r, s) for some nonce in
 [1, n), with neither zero. -/
@@ -1745,6 +1732,7 @@ theorem sign_nonces_spec (h : Runs) {T : Type}
   simp only
   unfold high.ecdsa.SigningKey.sign_with_nonces_loop.body
   simp only [
+    high.curve.P521.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.generate_random_key,
     mid.p521.StaticPrivateKey.Insts.RindHighCurvePrivateKeyScalar.public_key_x_scalar,
     mid.p521.StaticPrivateKey.Insts.RindHighCurvePrivateKeyScalar.raw_ecdsa_sign,
     mid.p521.Scalar.Insts.RindHighCurveScalar.is_zero]

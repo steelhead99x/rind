@@ -123,8 +123,9 @@
   [the spec tests](spec-tests.md#the-spec-tests).
 - `Rind/X86_64/{Dispatch,QuicDispatch,DigestDispatch,DigestAlgorithm,AeadDispatch,HmacDispatch,GcmKey}.lean`:
   the hand models of the agreement, header-protection, digest, AEAD, and HMAC
-  APIs' dispatch, `Rind/X86_64/SignatureBuffer.lean`, of the signature
-  modules' `Buffer::write`, and of `aead::gcm::Key` over the AEAD model;
+  APIs' dispatch, and of `aead::gcm::Key` over the AEAD model;
+  `Rind/X86_64/Buffer.lean`: the signature modules' `Buffer` holds the bytes
+  it is built from;
   `Rind/X86_64/Kdf/{TypesExternal,FunsExternal}.lean`, of what the HKDF and
   PBKDF2 pass leaves opaque, and `Rind/Aarch64/Kdf/VgExternal.lean`, of what
   aarch64's alone does; `Rind/<Arch>/MlKem/{TypesExternal,FunsExternal}.lean`,
@@ -368,9 +369,8 @@
   `Rind/X86_64/NistField.lean` covers Montgomery representatives in
   `P384.Field` and reduced values in `P521.Field` on x86_64 and aarch64.
   `Rind/X86_64/NistBytes.lean`: P-521's big-endian reads.
-- `Rind/X86_64/P256Dispatch.lean`, `Rind/X86_64/P256Agree.lean`, and
-  `Rind/X86_64/P256.lean`: the hand model of P-256's key generation, and the
-  P-256 curve proofs on both targets. `Rind/X86_64/P256Agreement.lean`
+- `Rind/X86_64/P256Agree.lean` and `Rind/X86_64/P256.lean`: the P-256 curve
+  and key generation proofs on both targets. `Rind/X86_64/P256Agreement.lean`
   applies them to the agreement API.
 - `Rind/VgNist.lean`: that pyca/verified-garbage's NIST curve specs are
   rind's for any curve that matches; `Rind/VgP256.lean` and

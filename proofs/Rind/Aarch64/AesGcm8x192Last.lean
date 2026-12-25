@@ -18,16 +18,6 @@ tail still has the input tag in v16. Decrypt writes the counter before
 the last block. These stores are disjoint.
 -/
 
-theorem write_commute (m : Mem) (a b : Addr) (x y : BitVec 128)
-    (h : ∀ i < 16, 16 ≤ (a + BitVec.ofNat 64 i - b).toNat) :
-    (m.write a 16 x).write b 16 y = (m.write b 16 y).write a 16 x := by
-  funext z
-  by_cases ha : (z - a).toNat < 16
-  · have hb := h _ ha
-    rw [show a + BitVec.ofNat 64 (z - a).toNat = z by bv_omega] at hb
-    simp only [Mem.write, ite_eq_left ha, ite_eq_right (Nat.not_lt.mpr hb)]
-  · simp only [Mem.write, ite_eq_right ha]
-
 structure LastPre (s : S) (H : BitVec 128) : Prop where
   whole : s.vg.gpr .x1 &&& bitMask 7 0 = 0#64
   table : s.vg.mem.read (s.vg.gpr .x6) 16 = swap (ghashTwist H)

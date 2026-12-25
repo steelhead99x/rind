@@ -471,8 +471,7 @@ The field operations additionally use the specified fiat-crypto contracts. -/
 /-- info: rind.armv7.witness.p256Generate witnesses rind.armv7.p256_generate; outside facts: [(∃ e,
      rind.armv7.low.entry.Entry.new_secret = Aeneas.Std.Result.ok e) ∧
    ∃ e, rind.armv7.low.entry.Entry.new_public = Aeneas.Std.Result.ok e,
- ∀ (i : ℕ),
-   ∃ p, rind.armv7.mid.p256.PrivateKey.draw i (Aeneas.Std.Array.repeat 32#usize 0#u8).to_slice = Aeneas.Std.Result.ok p] -/
+ ∃ p, getrandom.fillBorrowed (Aeneas.Std.Array.repeat 32#usize 0#u8).to_slice = Aeneas.Std.Result.ok p] -/
 #guard_msgs in
 #check_witness rind.armv7.p256_generate using rind.armv7.witness.p256Generate
 

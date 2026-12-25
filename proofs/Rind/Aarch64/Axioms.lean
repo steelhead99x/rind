@@ -700,8 +700,8 @@ private theorem discharge_witness_p256EcdsaSha512Safe (h : Runs) (hv : P256Check
   witness.p256EcdsaSha512Safe h (runsP256 hv) (runsSha512 hs)
 
 private theorem discharge_witness_p256Generate (h : Runs) (hc : P256Checks)
-    (hd : ∀ i, ∃ p, mid.p256.PrivateKey.draw i (Aeneas.Std.Array.repeat 32#usize 0#u8).to_slice = Aeneas.Std.Result.ok p) :
-    hypotheses_of% p256_generate := witness.p256Generate h (runsP256 hc) hd
+    (hf : getrandom.Returns 32#usize) :
+    hypotheses_of% p256_generate := witness.p256Generate h (runsP256 hc) hf
 
 private theorem discharge_witness_p256FromScalar (h : Runs) (hc : P256Checks) :
     hypotheses_of% p256_from_scalar := witness.p256FromScalar h (runsP256 hc)
@@ -710,8 +710,8 @@ private theorem discharge_witness_p256Agree (h : Runs) (hc : P256Checks) :
     hypotheses_of% p256_agree := witness.p256Agree h (runsP256 hc)
 
 private theorem discharge_witness_p384Generate (h : Runs) (hc : P384Checks)
-    (hd : ∀ i, ∃ p, mid.p384.PrivateKey.draw i (Aeneas.Std.Array.repeat 48#usize 0#u8).to_slice = Aeneas.Std.Result.ok p) :
-    hypotheses_of% p384_generate := witness.p384Generate h (runsP384 hc) hd
+    (hf : getrandom.Returns 48#usize) :
+    hypotheses_of% p384_generate := witness.p384Generate h (runsP384 hc) hf
 
 private theorem discharge_witness_p384FromScalar (h : Runs) (hc : P384Checks) :
     hypotheses_of% p384_from_scalar := witness.p384FromScalar h (runsP384 hc)
@@ -890,10 +890,9 @@ private theorem discharge_witness_ecdsaSigningScalar (h : Runs) (hv256 : P256Che
    ∃ e, low.entry.Entry.new_public = Aeneas.Std.Result.ok e,
  (∃ t, low.aarch64.p256_vg.P256.check = Aeneas.Std.Result.ok t) ∧
    ∃ t, low.aarch64.p256_vg.P256.check_public_key = Aeneas.Std.Result.ok t,
- ∀ (i : ℕ),
-   ∃ p,
-     mid.p256.PrivateKey.draw i (Aeneas.Std.Array.repeat 32#usize 0#u8).to_slice =
-       Aeneas.Std.Result.ok p]; additional axioms: [rind.aarch64.aapcs64_call.vgp256] and bv_decide's -/
+ ∃ p,
+   getrandom.fillBorrowed (Aeneas.Std.Array.repeat 32#usize 0#u8).to_slice =
+     Aeneas.Std.Result.ok p]; additional axioms: [rind.aarch64.aapcs64_call.vgp256] and bv_decide's -/
 #guard_msgs in
 #bv_witness p256_generate using discharge_witness_p256Generate with [rind.aarch64.aapcs64_call.vgp256]
 
@@ -1051,10 +1050,9 @@ private theorem discharge_witness_ecdsaSigningScalar (h : Runs) (hv256 : P256Che
    ∃ e, low.entry.Entry.new_public = Aeneas.Std.Result.ok e,
  (∃ t, low.aarch64.p384_vg.MulBase.check = Aeneas.Std.Result.ok t) ∧
    ∃ t, low.aarch64.p384_vg.Verify.check = Aeneas.Std.Result.ok t,
- ∀ (i : ℕ),
-   ∃ p,
-     mid.p384.PrivateKey.draw i (Aeneas.Std.Array.repeat 48#usize 0#u8).to_slice =
-       Aeneas.Std.Result.ok p]; additional axioms: [rind.aarch64.aapcs64_call.vgp384] and bv_decide's -/
+ ∃ p,
+   getrandom.fillBorrowed (Aeneas.Std.Array.repeat 48#usize 0#u8).to_slice =
+     Aeneas.Std.Result.ok p]; additional axioms: [rind.aarch64.aapcs64_call.vgp384] and bv_decide's -/
 #guard_msgs in
 #bv_witness p384_generate using discharge_witness_p384Generate with [rind.aarch64.aapcs64_call.vgp384]
 
@@ -5358,7 +5356,7 @@ theorem rind.aarch64.witness.randomNonceSeal
 /-- info: rind.aarch64.witness.p521Generate witnesses rind.aarch64.p521_generate; outside facts: [(∃ e,
      low.entry.Entry.new_secret = Aeneas.Std.Result.ok e) ∧
    ∃ e, low.entry.Entry.new_public = Aeneas.Std.Result.ok e,
- ∀ (i : ℕ), ∃ p, mid.p521.PrivateKey.draw i (Aeneas.Std.Array.repeat 66#usize 0#u8).to_slice = Aeneas.Std.Result.ok p] -/
+ ∃ p, getrandom.fillBorrowed (Aeneas.Std.Array.repeat 66#usize 0#u8).to_slice = Aeneas.Std.Result.ok p] -/
 #guard_msgs in
 #check_witness p521_generate using witness.p521Generate
 

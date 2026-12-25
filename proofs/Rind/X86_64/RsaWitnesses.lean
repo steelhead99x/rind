@@ -78,7 +78,8 @@ theorem rsaComponents (h : Runs) (held : low.entry.Entry.assert_held = ok ()) :
   obtain ⟨r, hr, hp⟩ := spec_eq_ok (from_components_spec h held nBytes eBytes)
   cases r with
   | Ok k =>
-    -- mcu: obtain ⟨w, hw, ⟨b, hb⟩⟩ := spec_eq_ok (pkcs1_der_encodes h hp.1 hp.2.2.2.2.2.2.2)
+    -- mcu: obtain ⟨⟨_, _⟩, hw, s, rfl, -, hs⟩ := spec_eq_ok (rsaDer.pkcs1_der_fits h hp.1 hp.2.2.2.2.2.2.2)
+    -- mcu: obtain ⟨b, hb, -⟩ := spec_eq_ok (buffer_from_slice_spec (N := 1088#usize) s hs)
     exact ⟨h, held, nBytes, eBytes, ⟨k⟩, by
       simp [high.signature.rsa.PublicKey.from_components, hr, high.signature.rsa.PublicKey.from_key
         /- mcu: , hw, hb -/], trivial⟩
@@ -122,9 +123,9 @@ private abbrev oaepBuffer := (Array.repeat 256#usize 0#u8).to_slice
 
 private theorem sha256Output :
     high.hash.Sha256.Insts.RindHighHashHashSha256ContextSha256State.zeroed_output
-      ⦃ d => outLen d.algorithm = 32 ⦄ := by
-  simp [high.hash.Sha256.Insts.RindHighHashHashSha256ContextSha256State.ALGORITHM,
-    high.digest.SHA256, high.digest.Digest.zeroed, outLen]
+      ⦃ d => outLen d.id = 32 ⦄ := by
+  simp [high.hash.Sha256.Insts.RindHighHashHashSha256ContextSha256State.ID,
+    high.digest.Digest.zeroed, outLen]
 
 theorem oaepEncode (h : Sha256Checks) (hf : getrandom.Returns 32#usize) :
     hypotheses_of% encode_oaep_spec := by
@@ -640,11 +641,11 @@ theorem oaepLoadPrivate (h : Runs) (held : low.entry.Entry.assert_held = ok ()) 
 
 theorem rsaGenerate (h : Runs) (held : low.entry.Entry.assert_held = ok ()) (hi : IfmaCheckReturns)
     (hl : LinuxBuild) : hypotheses_of% rsa_generate_spec :=
-  ⟨h, held, hi, fun _ _ _ => hl, .rsa2048, ⟨Array.repeat _ 0#u8, Array.repeat _ 1#u8⟩, trivial⟩
+  ⟨h, held, hi, fun _ _ _ => hl, .Rsa2048, trivial⟩
 
 theorem oaepGenerate (h : Runs) (held : low.entry.Entry.assert_held = ok ()) (hi : IfmaCheckReturns)
     (hl : LinuxBuild) : hypotheses_of% rsa_oaep_generate_spec :=
-  ⟨h, held, hi, fun _ _ _ => hl, high.oaep.OAEP_SHA256, .rsa2048, ⟨Array.repeat _ 0#u8, Array.repeat _ 1#u8⟩, trivial⟩
+  ⟨h, held, hi, fun _ _ _ => hl, high.oaep.OAEP_SHA256, .Rsa2048, trivial⟩
 -- END x86_64
 
 -- portable: theorem rsa2048Mont : hypotheses_of% rsa2048_mont_products :=

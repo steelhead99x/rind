@@ -13,7 +13,7 @@ Observed Dec 24 baseline (`51653317889` `prove / lean` on `kx-async`):
 - `olean-audit` (`admin/prove:2385-2394`): `90.3s` (`13,878s..13,968s`) — checks 6,162 modules in one single-threaded Lean process.
 - `admin/lean_dependencies.py` (`13,968s..14,258s`): `289.1s` single-threaded Python (`--inputs` alone was locally profiled at `1.61s` across 9,129 files via `quest gate`, so the 289s is inside `summarize()` / `evidence_of()` on the full replay graphs).
 
-Once `read-only-r2-and-single-pass-lean` and `mldsa-seed-and-replay-scheduling` cut `prove / lean` to `~25–35m`, these `9.6m` serial tails become ~30% of total wall time.
+Now that the MlDsaSeed witnesses are sharded and replay chunks weighted, once `read-only-r2-and-single-pass-lean` lands to cut `prove / lean` to `~25–35m`, these `9.6m` serial tails become ~30% of total wall time.
 
 Implementation guidance:
 1. **Parallelize `replay_fixtures` (`admin/prove:2454-2496`)**:
@@ -32,4 +32,3 @@ Implementation guidance:
 ## Related
 
 - [Proof checks run fast on pushes and dev, with strict full verification on release gates](/quest/m0/proof-speed/README.md) - overarching proof speedup epic
-- [Shard MlDsaSeed witnesses and sort kernel-replay chunks by .olean size](/quest/m0/proof-speed/mldsa-seed-and-replay-scheduling.md) - removes the larger replay bottleneck so this tail matters by Amdahl's law

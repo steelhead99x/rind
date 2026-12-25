@@ -59,20 +59,6 @@ structure Ctr8Post (n : Nat) (rk : List (BitVec 128)) (count : Nat) (s t : S) : 
     (keystream n (s.vg.mem.read (s.vg.gpr .x0) 12) ((s.vg.gpr .x4).setWidth 32) rk) (8 * count)
   frame : Frame s t ctrVectors ctrGprs
 
-/-! ## Running blocks -/
-
-/-- A block made of `m` pieces, each keeping `Q` one step further. -/
-private theorem runs_range (f : Nat → List Ins) (Q : Nat → S → Prop) {s : S} (h0 : Q 0 s) :
-    ∀ m, (∀ j u, j < m → Q j u → ∃ u', Runs (f j) u u' ∧ Q (j + 1) u') →
-      ∃ u, Runs ((List.range m).flatMap f) s u ∧ Q m u
-  | 0, _ => ⟨s, ⟨[], rfl⟩, h0⟩
-  | m + 1, step => by
-    obtain ⟨u, r, q⟩ := runs_range f Q h0 m (fun j u hj => step j u (by omega))
-    obtain ⟨u', r', q'⟩ := step m u (by omega) q
-    refine ⟨u', ?_, q'⟩
-    rw [List.range_succ, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-    exact r.append r'
-
 /-! ## Registers -/
 
 /-- The eight lanes. -/
@@ -520,78 +506,6 @@ def ctrKeyRegs : List VReg :=
 
 private theorem key_regs : ∀ i, 2 ≤ i → i ≤ 14 → ctrKey i ∈ ctrKeyRegs := by decide
 
-private theorem Keys.keep {t u : S} {rk : List (BitVec 128)} {vs : List VReg} {gs : List Reg}
-    (hk : Keys t rk) (h : Keeps t u vs gs) (hx : Reg.x1 ∉ gs) : Keys u rk := fun i hi => by
-  rw [h.frame.gpr .x1 hx, load_congr h.frame.rd h.frame.wr (by rw [h.2])]; exact hk i hi
-
-/-- Keys `2 j + 2` and `2 j + 3`. -/
-private theorem keyPair (u : S) (j : Nat) (hj : 2 * j + 3 ≤ 14) (x y : BitVec 128)
-    (hx : u.vg.load (u.vg.gpr .x1 + BitVec.ofNat 64 (16 * (2 * j + 2))) 16 = some x)
-    (hy : u.vg.load (u.vg.gpr .x1 + BitVec.ofNat 64 (16 * (2 * j + 3))) 16 = some y) :
-    ∃ u', Runs [.ldpQ (ctrKey (2 * j + 2)) (ctrKey (2 * j + 3)) .x1 ((16 * (2 * j + 2) : Nat) : Int)]
-        u u' ∧ u'.vg.v (ctrKey (2 * j + 2)) = x ∧ u'.vg.v (ctrKey (2 * j + 3)) = y ∧
-      Keeps u u' [ctrKey (2 * j + 2), ctrKey (2 * j + 3)] [] := by
-  have c : ((16 * (2 * j + 2) : Nat) : Int) % 16 = 0 ∧ -1024 ≤ ((16 * (2 * j + 2) : Nat) : Int) ∧
-      ((16 * (2 * j + 2) : Nat) : Int) < 1024 := by omega
-  have a0 : BitVec.ofInt 64 ((16 * (2 * j + 2) : Nat) : Int) = BitVec.ofNat 64 (16 * (2 * j + 2)) :=
-    BitVec.ofInt_natCast _ _
-  have a1 : BitVec.ofInt 64 (((16 * (2 * j + 2) : Nat) : Int) + 16) =
-      BitVec.ofNat 64 (16 * (2 * j + 3)) := by
-    rw [show ((16 * (2 * j + 2) : Nat) : Int) + 16 = ((16 * (2 * j + 3) : Nat) : Int) by push_cast; ring]
-    exact BitVec.ofInt_natCast _ _
-  have ne : ctrKey (2 * j + 3) ≠ ctrKey (2 * j + 2) := fun e =>
-    (show 2 * j + 3 ≠ 2 * j + 2 by omega) (key_inj _ (by omega) _ (by omega) e)
-  apply runOf
-  · rw [execBlock_acc]
-    a64_run [Rind.AArch64.ldQ, c, a0, a1, hx, hy, ne, Ne.symm ne]
-    rfl
-  · refine ⟨by simp [Ne.symm ne], by simp, ⟨⟨fun r _ => rfl, fun r hr => ?_, rfl, rfl, rfl⟩, rfl⟩⟩
-    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr; simp [hr]
-
-/-- Keys 2 to n into v19 on. -/
-private theorem keysIn (n : Nat) (hn : n = 10 ∨ n = 12 ∨ n = 14) (rk : List (BitVec 128))
-    (hl : rk.length = n + 1) (t : S) (hk : Keys t rk) :
-    ∃ u, Runs ((List.range ((n - 2) / 2)).map (fun j => Rind.AArch64.Instr.ldpQ (ctrKey (2 * j + 2))
-        (ctrKey (2 * j + 3)) .x1 ((16 * (2 * j + 2) : Nat) : Int)) ++
-        [.vg (.ldrq (ctrKey n) .x1 (16 * n))]) t u ∧
-      Keeps t u ctrKeyRegs [] ∧ ∀ i, 2 ≤ i → i ≤ n → u.vg.v (ctrKey i) = rk[i]! := by
-  have h14 : n ≤ 14 := by omega
-  have he : 2 * ((n - 2) / 2) + 2 = n := by omega
-  rw [List.map_eq_flatMap]
-  obtain ⟨u, r, k, hu⟩ := runs_range _ (fun j u => Keeps t u ctrKeyRegs [] ∧
-      ∀ i, 2 ≤ i → i < 2 * j + 2 → u.vg.v (ctrKey i) = rk[i]!)
-    ⟨⟨Frame.refl _ _ _, rfl⟩, fun i hi hi' => by omega⟩ ((n - 2) / 2) (fun j u hj ⟨k, hu⟩ => by
-      have hk' := hk.keep k (by simp)
-      obtain ⟨u', r, x, y, k'⟩ := keyPair u j (by omega) rk[2 * j + 2]! rk[2 * j + 3]!
-        (hk' _ (by omega)) (hk' _ (by omega))
-      refine ⟨u', r, k.trans (k'.mono (fun r hr => ?_) (fun _ h => h)), fun i hi hi' => ?_⟩
-      · simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-        rcases hr with rfl | rfl <;> exact key_regs _ (by omega) (by omega)
-      · by_cases e2 : i = 2 * j + 2
-        · subst e2; exact x
-        by_cases e3 : i = 2 * j + 3
-        · subst e3; exact y
-        rw [k'.frame.v _ ?_, hu i hi (by omega)]
-        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
-        exact ⟨fun e => e2 (key_inj _ (by omega) _ (by omega) e),
-          fun e => e3 (key_inj _ (by omega) _ (by omega) e)⟩)
-  have hk' := hk.keep k (by simp)
-  have last := hk' n (by omega)
-  obtain ⟨u', r', v', k'⟩ : ∃ u', Runs [.vg (.ldrq (ctrKey n) .x1 (16 * n))] u u' ∧
-      u'.vg.v (ctrKey n) = rk[n]! ∧ Keeps u u' [ctrKey n] [] := by
-    apply runOf
-    · rw [execBlock_acc]
-      a64_run [VG.AArch64.addr, Nat.mul_mod_right, show 16 * n < 4096 * 16 by omega, last]
-      rfl
-    · refine ⟨by simp, ⟨⟨fun r _ => rfl, fun r hr => ?_, rfl, rfl, rfl⟩, rfl⟩⟩
-      simp only [List.mem_singleton] at hr; simp [hr]
-  refine ⟨u', r.append r', k.trans (k'.mono (fun r hr => ?_) (fun _ h => h)), fun i hi hi' => ?_⟩
-  · simp only [List.mem_singleton] at hr; exact hr ▸ key_regs n (by omega) h14
-  · by_cases e : i = n
-    · subst e; exact v'
-    · rw [k'.frame.v _ (by simpa using fun e' => e (key_inj _ (by omega) _ (by omega) e')),
-        hu i hi (by omega)]
-
 private theorem nops (k : Nat) (u : S) : Runs (List.replicate k .nop) u u := by
   induction k with
   | zero => exact ⟨[], rfl⟩
@@ -601,7 +515,10 @@ private theorem nops (k : Nat) (u : S) : Runs (List.replicate k .nop) u u := by
 private theorem setup {n : Nat} {rk : List (BitVec 128)} {count : Nat} {s : S}
     (h : Ctr8Pre n rk count s) : ∃ t, Runs (ctrSetup n ++ ctrPad n) s t ∧ Inv n rk s count 0 t := by
   obtain ⟨t1, r1, hn1, k1⟩ := nonceIn s h.nonce
-  obtain ⟨t2, r2, k2, hk2⟩ := keysIn n h.rounds rk h.length t1 (h.keys.keep k1 (by decide))
+  have hn := h.rounds
+  obtain ⟨t2, r2, k2, hk2⟩ := keysIn ctrKey 2 n (by omega) (by omega) ctrKeyRegs
+    (fun i hi hi' => key_regs i hi (by omega)) (fun i hi j hj => key_inj i (by omega) j (by omega))
+    h.length (h.keys.keep k1 (by decide))
   have shape : ctrSetup n ++ ctrPad n = [.vg (.ldr .x .x5 .x0 0), .vg (.ldr .w .x6 .x0 8),
       .vg (.vop (.ins .d2 .v16 0 .x5)), .vg (.vop (.ins .s4 .v16 2 .x6))] ++
       (((List.range ((n - 2) / 2)).map (fun j => Rind.AArch64.Instr.ldpQ (ctrKey (2 * j + 2))

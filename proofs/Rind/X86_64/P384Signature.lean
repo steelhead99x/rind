@@ -138,6 +138,7 @@ theorem signing_generate_spec (h : Runs) (hfill : getrandom.Returns 48#usize) :
       (∀ key, r = .Ok key → ∃ d, SigningKeyOf384 key d) ∧ ∀ e, r = .Err e → e = .RngFailed ⦄ := by
   unfold high.ecdsa.SigningKey.generate
   step with new_secret_spec h
+  simp only [high.curve.P384.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.generate_random_key]
   step with static_generate_spec h _ (system_draws_at hfill) () trivial as ⟨rr, hrr⟩
   obtain ⟨hok, herr⟩ := hrr
   rcases rr with k | e
@@ -403,13 +404,13 @@ theorem ecdsa_sha384_spec (hsha : RunsSha512) (msg : Slice U8) (hm : msg.length 
     ∃ d dg, Sha384Sig.HashInst.hash msg = ok d ∧
       high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d = ok dg ∧
       beNat (dg.val.take 48) % n384 = sha384E msg.val := by
-  obtain ⟨d, hd, hL, hdb⟩ : ∃ d, Sha384Sig.HashInst.hash msg = ok d ∧ outLen d.algorithm = 48 ∧
+  obtain ⟨d, hd, hL, hdb⟩ : ∃ d, Sha384Sig.HashInst.hash msg = ok d ∧ outLen d.id = 48 ∧
       digestBytes d = sha384Bytes (bv msg.val) := by
     have h1 := (sha384_hashSpec hsha).hash_spec msg hm
     generalize Sha384Sig.HashInst.hash msg = r at h1 ⊢
     cases r <;> simp_all
   obtain ⟨dg, hdg, hdl, hdv⟩ : ∃ dg, high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d = ok dg ∧
-      dg.length = outLen d.algorithm ∧ bv dg.val = digestBytes d := by
+      dg.length = outLen d.id ∧ bv dg.val = digestBytes d := by
     have h1 := digest_as_ref_spec d
     generalize high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d = r at h1 ⊢
     cases r <;> simp_all
@@ -550,9 +551,9 @@ theorem p384_ecdsa_sign (h : Runs) (hvg : RunsP384) (hfill : getrandom.Returns 1
   -- armv7: have hsha := hmac
   obtain ⟨dd, dg, hhash, hdg', he⟩ := ecdsa_sha384_spec hsha msg hm
   rw [← he]
-  unfold high.signature.ecdsa.KeyPair.sign high.signature.Buffer.write high.signature.Buffer.new
+  unfold high.signature.ecdsa.KeyPair.sign
   rw [hkey]
-  simp only [lift, bind_ok, Array.to_slice_mut]
+  simp only
   apply WP.dspec_bind (ecdsa_sign_spec h hvg hfill Sha384Sig (drbg_sha384 hmac) signing (by rw [hsd]; exact hd) msg _ dg dd
     hhash hdg')
   rintro ⟨r, s1⟩ ⟨hok, herr⟩
@@ -562,22 +563,14 @@ theorem p384_ecdsa_sign (h : Runs) (hvg : RunsP384) (hfill : getrandom.Returns 1
   rw [hr] at hok herr
   rcases r with out | err
   · obtain ⟨hl96, hs1l, htake, k, hk0, hk, hsign, hr0, hs0⟩ := hok out rfl
+    apply WP.dspec_bind (WP.spec_dspec _ _ _ (buffer_from_slice_spec out (by rw [hl96]; decide)))
+    intro buffer hb
     simp only [WP.dspec_ok]
     refine ⟨fun sig hsig => ?_, fun e h => (nomatch h)⟩
     cases hsig
-    unfold high.signature.ecdsa.Signature.Insts.CoreConvertAsRefSliceU8.as_ref
-    have hlen : out.len.val = 96 := by simpa [Slice.len, Slice.length] using hl96
-    apply WP.spec_mono (buffer_as_ref_spec _ (by simp [hlen]))
-    intro b hb
-    have hbv : b.val = out.val := by
-      rw [hb]
-      simp only [hlen]
-      rw [Array.from_slice_val _ _ (by simp only [Slice.length] at hs1l; rw [hs1l]; rfl)]
-      exact htake
-    have hbl : b.length = 96 := by simp only [Slice.length, hbv]; exact hl96
-    rw [hbv] at ⊢
-    exact ⟨hbl, k, hk0, hk, hsign, hr0, hs0⟩
-  · simp only [WP.dspec_ok]
+    refine WP.spec_mono hb fun b hb => ?_
+    exact ⟨by simpa only [Slice.length, hb] using hl96, hb ▸ ⟨k, hk0, hk, hsign, hr0, hs0⟩⟩
+  · simp only [uncurry_apply_pair, WP.dspec_ok]
     refine ⟨fun sig h => (nomatch h), fun e h => ?_⟩
     cases h
     rcases herr err rfl with ⟨hlt, -⟩ | hrng

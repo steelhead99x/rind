@@ -121,7 +121,7 @@ theorem load_sec1_spec (h : Runs) (algorithm : high.agreement.Algorithm)
 /-- A key `Keyed::private_key` keeps, from what `load` returned for `d`. -/
 theorem keyed_private_key_spec (k : mid.p521.PrivateKey) (pk : high.agreement.PublicKey) (d : Nat)
     (hk : AgreeLoaded (k, pk) d) :
-    high.agreement.Keyed.private_key high.agreement.p521Agree k pk ⦃ key => p521Key d key ⦄ := by
+    high.agreement.Keyed.private_key high.curve.P521.Insts.RindHighAgreementAgreePrivateKey k pk ⦃ key => p521Key d key ⦄ := by
   obtain ⟨hk, hpk⟩ := hk
   subst hk
   exact private_key_spec k pk hpk
@@ -140,7 +140,6 @@ theorem p521_from_pkcs8 (h : Runs) (der : Slice U8) :
         (rind.der.decodeSec1Pkcs8 rind.der.secp521r1Oid) der.val key ⦄ := by
   unfold high.agreement.PrivateKey.from_pkcs8 high.agreement.ECDH_P521 high.agreement.Algorithm.load
     high.agreement.Keyed.load
-  simp only [P521.p521Agree_load]
   step with P521.load_pkcs8_spec h _ der as ⟨r, hr⟩
   rcases r with ⟨k, pk⟩ | e
   · obtain ⟨d, hd⟩ := ecLoadDer_ok hr
@@ -161,7 +160,6 @@ theorem p521_from_sec1 (h : Runs) (der : Slice U8) :
         (rind.der.decodeSec1 rind.der.secp521r1Oid) der.val key ⦄ := by
   unfold high.agreement.PrivateKey.from_sec1 high.agreement.ECDH_P521 high.agreement.Algorithm.load
     high.agreement.Keyed.load
-  simp only [P521.p521Agree_load]
   step with P521.load_sec1_spec h _ der as ⟨r, hr⟩
   rcases r with ⟨k, pk⟩ | e
   · obtain ⟨d, hd⟩ := ecLoadDer_ok hr

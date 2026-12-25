@@ -57,7 +57,17 @@ structure Replayed where
   constants : Array (Name × ConstantInfo)
   /-- `declRangeExt`'s entries, each a `Name × DeclarationRanges`. -/
   ranges : Array EnvExtensionEntry
+  /-- An estimate of the kernel's work, in bytes, which only orders the replay. -/
+  weight : Nat
   deriving Inhabited
+
+/-- What `Replayed.weight` counts for a lemma the kernel proves by evaluation. -/
+def evaluationWeight := 8000000
+
+/-- Whether the whole of `ci`'s proof is one `of_decide_eq_true`. `decide +kernel`
+gives each evaluation such a lemma of its own. -/
+def isEvaluation (ci : ConstantInfo) : Bool :=
+  if let .thmInfo i := ci then i.value.getAppFn.isConstOf ``of_decide_eq_true else false
 
 unsafe def readModule (module : Name) : IO Replayed := do
   let mFile ← findOLean module
@@ -80,7 +90,12 @@ unsafe def readModule (module : Name) : IO Replayed := do
   -- A file that left the module system can keep stale parts beside its `.olean`.
   let some (last, _) := (if first.isModule then parts.back? else parts[0]?) | unreachable!
   let ranges := (last.entries.find? (·.1 == `Lean.declRangeExt)).elim #[] (·.2)
-  return { imports := first.imports, constants := last.constNames.zip last.constants, ranges }
+  -- The proof terms' size, and a charge for each evaluation, which leaves a
+  -- term of a few bytes however long the kernel takes over it.
+  let mut weight := (last.constants.filter isEvaluation).size * evaluationWeight
+  for f in fnames do
+    weight := weight + (← f.metadata).byteSize.toNat
+  return { imports := first.imports, constants := last.constNames.zip last.constants, ranges, weight }
 
 /-- The modules of `mods` that `roots` reach through imports, roots included,
 each after its imports. -/
@@ -92,9 +107,34 @@ partial def postorder (mods : Std.HashMap Name Replayed) (roots : Array Name) : 
       (s.1, s.2.push m)
   (roots.foldl (fun s r => visit r s) ({}, #[])).2
 
-/-- Modules per chunk. Each chunk adds the declarations it imports from the
-others, so smaller chunks cost more of that and run more in parallel. -/
+/-- The most modules in a chunk. Each chunk adds the declarations it imports from
+the others, so smaller chunks cost more of that and run more in parallel. -/
 def chunkSize := 16
+
+/-- The most weight in a chunk, unless one module alone has more. Simulated from the
+aarch64 group's measured chunks, this and `evaluationWeight` keep 4 workers within
+30 s of each other. Building a chunk's environment took up to 2 minutes there, so
+smaller chunks were slower. -/
+def chunkWeight := 320000000
+
+/-- Splits `order`, which lists each module after its imports, into chunks, heaviest
+first, so that a long one starts early rather than holding up its group's end. Each
+is a run of `order`: were a module replayed apart from the chunk around it, that
+chunk would trust it before the declarations it uses. -/
+def chunksOf (mods : Std.HashMap Name Replayed) (order : Array Name) : Array (Array Name) := Id.run do
+  let mut chunks : Array (Array Name × Nat) := #[]
+  let mut chunk := #[]
+  let mut total := 0
+  for m in order do
+    let weight := mods[m]!.weight
+    if !chunk.isEmpty && (chunk.size == chunkSize || total + weight > chunkWeight) then
+      chunks := chunks.push (chunk, total)
+      chunk := #[]
+      total := 0
+    chunk := chunk.push m
+    total := total + weight
+  unless chunk.isEmpty do chunks := chunks.push (chunk, total)
+  return (chunks.qsort (·.2 > ·.2)).map (·.1)
 
 /-- Adds the declaration `n` of `trusted`, after those of `trusted` it uses,
 without checking it, unless the environment has it. -/
@@ -1055,19 +1095,13 @@ unsafe def main (args : List String) : IO UInt32 := do
           mods.contains i.module && !skipped.contains i.module) then
         skipped := skipped.erase m
     let replayOrder := order.filter (!skipped.contains ·)
-    let mut chunks : Array (Array Name) := #[]
-    for i in [0:replayOrder.size:chunkSize] do
-      chunks := chunks.push replayOrder[i:i + chunkSize].toArray
-    -- Process largest chunks first (LPT) through a bounded worker pool so at
-    -- most `workers` chunk environments are live in memory at once.
-    let chunkCost (c : Array Name) : Nat :=
-      c.foldl (fun acc m => acc + mods[m]!.constants.size) 0
-    chunks := chunks.qsort fun a b => chunkCost a > chunkCost b
-    let sortedChunks := chunks
+    -- A bounded worker pool keeps at most `workers` chunk environments live in
+    -- memory at once.
+    let chunks := chunksOf mods replayOrder
     let baseKernel := env.toKernelEnv
-    let workerCount := min workers sortedChunks.size
+    let workerCount := min workers chunks.size
     if workerCount <= 1 then
-      for chunk in sortedChunks do
+      for chunk in chunks do
         try
           replayChunk mods baseKernel chunk
         catch e =>
@@ -1084,9 +1118,9 @@ unsafe def main (args : List String) : IO UInt32 := do
               let i ← get
               set (i + 1)
               return i
-            if h : idx < sortedChunks.size then
+            if h : idx < chunks.size then
               try
-                replayChunk mods baseKernel sortedChunks[idx]
+                replayChunk mods baseKernel chunks[idx]
               catch e =>
                 IO.eprintln e
                 workerFailed := true

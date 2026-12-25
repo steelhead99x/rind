@@ -18,7 +18,8 @@ namespace rind.aarch64.asm
 def writesOnly (vs : List VReg) (gs : List Reg) : Ins → Bool
   | .vg (.ldpq ..) => false
   | .vg i => (dsts i).all (· ∈ gs) && (vdstOf i).all (· ∈ vs) && !i.writesDit
-  | .stpQ .. => true
+  | .ldpQ r r' .. => r ∈ vs && r' ∈ vs
+  | .stpQ .. | .nop => true
   | _ => false
 
 private theorem frame_ins {vs : List VReg} {gs : List Reg} {i : Ins} {s u : S} (h : writesOnly vs gs i = true)
@@ -40,6 +41,14 @@ private theorem frame_ins {vs : List VReg} {gs : List Reg} {i : Ins} {s u : S} (
     obtain ⟨rd, wr, sp, -⟩ := exec_regions run
     exact ⟨fun r hr => exec_gpr (clobbers_eq_false fun m => hr (general r m)) run, fun r hr => exec_vec (keeps r hr) run, sp,
       by simp only [others, exec_dit dit run, rd, wr, (RTaint.exec_ud run).1, exec_syms run], rfl⟩
+  | ldpQ r r' =>
+    simp only [writesOnly, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [Rind.AArch64.exec, Rind.AArch64.ldQ, Option.map_eq_some_iff, Option.bind_eq_some_iff,
+      Option.ite_none_right_eq_some, Option.ite_none_left_eq_some] at e
+    obtain ⟨_, _, ⟨_, _, _, _, _, rfl⟩, rfl⟩ := e
+    refine ⟨fun _ _ => rfl, fun x hx => ?_, rfl, rfl, rfl⟩
+    simp [show x ≠ r from fun e => hx (e ▸ h.1), show x ≠ r' from fun e => hx (e ▸ h.2)]
+  | nop => obtain rfl := Option.some.inj e; exact .refl ..
   | stpQ =>
     simp only [Rind.AArch64.exec, Rind.AArch64.stQ, Option.map_eq_some_iff, Option.bind_eq_some_iff,
       VG.AArch64.State.store, Option.ite_none_right_eq_some, Option.some.injEq] at e

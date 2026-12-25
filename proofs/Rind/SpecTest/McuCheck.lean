@@ -8,7 +8,7 @@ public import Rind.Mcu.RsaDispatch
 /-!
 # The 32-bit microcontroller's hand models of Rust code, run
 
-This translation runs the AEADs, and its RSA loader `Buffer::write`. It has an
+This translation runs the AEADs and the RSA loader. It has an
 executable of its own, as `Rind.SpecTest.PortableCheck` says. `proofs/docs/hand-models.md` lists which
 request covers which model.
 -/
@@ -95,10 +95,10 @@ def rsa (load : Result (core.result.Result PublicKey error.Error))
   match key with
   | .Err e => ok s!"0 {errorWord e}"
   | .Ok key =>
-    -- `from_key` runs the same `write` but keeps none of what it wrote.
-    let der ← high.signature.Buffer.write 1088#usize (high.rsa.VerifyingKey.to_pkcs1_der key.key)
+    -- `from_key` encodes the same DER but keeps none of it.
+    let (der, _) ← high.rsa.VerifyingKey.to_pkcs1_der key.key (Array.repeat 1088#usize 0#u8).to_slice
     let der ← match der with
-      | .Ok der => high.signature.Buffer.Insts.CoreConvertAsRefSliceU8.as_ref der
+      | .Ok der => ok der
       | .Err _ => fail .panic
     let checked ← PublicKey.verify key algorithm message signature
     ok s!"1 {hexOf der} {verdict checked}"

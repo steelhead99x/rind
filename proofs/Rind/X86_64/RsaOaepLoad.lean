@@ -10,7 +10,7 @@ open Aeneas Aeneas.Std Result rind.spec
 The signature loaders already pair a private key with its public clone.
 Reuse those models here. Their public wrapper holds only the verifying key,
 so discarding it leaves exactly the argument of `checked`. `new_unchecked`
-is quoted in `RsaOaepApi`, and `Buffer::encode` in `SignatureBuffer`.
+is quoted in `RsaOaepApi`.
 `admin/prove` checks these loaders against their Rust definitions.
 
 ```rust
@@ -67,12 +67,14 @@ open rind.x86_64.rsa high.oaep
 
 namespace high.oaep
 
-/-- `Buffer::encode` expects the public key to fit. -/
+/-- `Buffer::encoded` expects the public key to fit. -/
 def EncryptingKey.new_unchecked (a : OaepAlgorithm) (key : high.rsa.VerifyingKey) :
     Result EncryptingKey := do
-  let r ← high.signature.Buffer.write 1088#usize (high.rsa.VerifyingKey.to_pkcs1_der key)
+  let (r, _) ← high.rsa.VerifyingKey.to_pkcs1_der key (Array.repeat 1088#usize 0#u8).to_slice
   match r with
-  | .Ok b => ok ⟨key, a, b⟩
+  | .Ok der =>
+    let b ← high.signature.Buffer.from_slice 1088#usize der
+    ok ⟨key, a, b⟩
   | .Err _ => fail .panic
 
 def EncryptingKey.checked (a : OaepAlgorithm) (key : high.rsa.VerifyingKey) :
@@ -138,31 +140,13 @@ theorem oaep_checked_spec (h : Runs) (a : OaepAlgorithm) (key : high.rsa.Verifyi
   simp only [bind_ok, hb, ge_iff_le]
   split
   · rename_i hmin
-    have write : high.signature.Buffer.write 1088#usize (high.rsa.VerifyingKey.to_pkcs1_der key) ⦃ r =>
-        ∃ b, r = .Ok b ∧ high.signature.Buffer.Insts.CoreConvertAsRefSliceU8.as_ref b ⦃ s =>
-          s.val = rind.der.encRsaPub N E ⦄ ⦄ := by
-      unfold high.signature.Buffer.write high.signature.Buffer.new
-      simp only [lift, bind_ok, Array.to_slice_mut]
-      have hz : (Array.repeat 1088#usize 0#u8).to_slice.length = 1088 := by
-        simp only [Slice.length, Array.val_to_slice]; exact (Array.repeat 1088#usize 0#u8).property
-      apply WP.spec_bind (rsaDer.to_pkcs1_der_spec h key hk he _ hz)
-      rintro ⟨r, out⟩ ⟨s, rfl, hs, hl, ht⟩
-      have hlen : s.length ≤ 1088 := by
-        have hh := congrArg List.length ht
-        rw [List.length_take] at hh
-        unfold Slice.length at *
-        omega
-      simp only [WP.spec_ok]
-      refine ⟨_, rfl, ?_⟩
-      apply WP.spec_mono (buffer_as_ref_spec _ (by exact hlen))
-      intro b hb'
-      rw [hb', Array.from_slice_val _ _ hl]
-      exact ht.trans hs
     unfold EncryptingKey.new_unchecked
-    step with write as ⟨r, b, hr, hs⟩
-    subst r
-    simp only [bind_ok, WP.spec_ok]
-    exact ⟨_, rfl, rfl, hk, hmin, rfl, hs⟩
+    rw [Std.bind_assoc]
+    apply WP.spec_bind (rsaDer.pkcs1_der_fits h hk he)
+    rintro ⟨r, _⟩ ⟨der, rfl, hs, hl⟩
+    simp only [uncurry_apply_pair]
+    step with buffer_from_slice_spec (N := 1088#usize) der hl as ⟨b, hb⟩
+    exact ⟨_, rfl, rfl, hk, hmin, rfl, WP.spec_mono hb fun _ hb => hb.trans hs⟩
   · simp [WP.spec_ok]
 
 /-- Exact additional rejection condition after a successful public parse. -/
@@ -325,7 +309,7 @@ variable {Self C S : Type} {inst : high.hash.Hash Self C S} {H : List Byte → L
   {B max : Nat} {Abs : List U8 → S → Prop} {CAbs : List U8 → C → Prop}
 
 theorem rsa_oaep_encrypt_panic_free (h : Runs) {L : Usize} (hs : HashSpec inst H B L.val max Abs CAbs)
-    (hnew : inst.new ⦃ c => CAbs [] c ⦄) (hz : inst.zeroed_output ⦃ d => outLen d.algorithm = L.val ⦄)
+    (hnew : inst.new ⦃ c => CAbs [] c ⦄) (hz : inst.zeroed_output ⦃ d => outLen d.id = L.val ⦄)
     (hL : 0 < L.val) (hmax : 2048 ≤ max) (hf : getrandom.Returns L)
     (pk : high.oaep.EncryptingKey) (ha : pk.algorithm = high.oaep.algorithmFor inst)
     (N E : Nat) (hk : KeyLoaded pk.key N E)
@@ -340,7 +324,7 @@ theorem rsa_oaep_encrypt_panic_free (h : Runs) {L : Usize} (hs : HashSpec inst H
 -- aarch64:   .of_spec (rsa_oaep_encrypt_spec h hs hnew hz hL hmax hf pk ha N E hk message label hl)
 
 theorem rsa_oaep_decrypt_panic_free (h : Runs) {L : Nat} (hs : HashSpec inst H B L max Abs CAbs)
-    (hnew : inst.new ⦃ c => CAbs [] c ⦄) (hz : inst.zeroed_output ⦃ d => outLen d.algorithm = L ⦄)
+    (hnew : inst.new ⦃ c => CAbs [] c ⦄) (hz : inst.zeroed_output ⦃ d => outLen d.id = L ⦄)
     (hL : 0 < L) (hmax : 2048 ≤ max) (held : low.entry.Entry.assert_held = ok ())
 -- BEGIN x86_64
     (adx : Option low.x86_64.cpu.HaveBmi2Adx) (hadx : low.x86_64.cpu.HaveBmi2Adx.check = ok adx)

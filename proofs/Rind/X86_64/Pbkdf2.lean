@@ -143,17 +143,17 @@ theorem chain_loop_spec (hs : HashSpec inst H B L max Abs CAbs) (P : List Byte)
     (acc : List Byte × List Byte) :
     ∀ (iter : core.ops.range.Range U32) (t u : high.digest.Digest),
       iter.«end».val = c → 1 ≤ iter.start.val → iter.start.val - 1 ≤ c - 1 →
-      outLen u.algorithm = L → outLen t.algorithm = L →
+      outLen u.id = L → outLen t.id = L →
       digestBytes u = (pbIter (hmac H B) P (iter.start.val - 1) acc).1 →
       digestBytes t = (pbIter (hmac H B) P (iter.start.val - 1) acc).2 →
       high.hmac.HmacKey.chain_loop0 inst iter k t u ⦃ r =>
-        outLen r.algorithm = L ∧ digestBytes r = (pbIter (hmac H B) P (c - 1) acc).2 ⦄ := by
+        outLen r.id = L ∧ digestBytes r = (pbIter (hmac H B) P (c - 1) acc).2 ⦄ := by
   have hm : B + L ≤ max := by obtain ⟨h1, -, -, h2, -⟩ := hs.out; omega
   intro iter t u he h1 hle hul htl hu ht
   unfold high.hmac.HmacKey.chain_loop0
   apply loop.spec_decr_nat (fun x => c - x.1.start.val)
     (fun x => x.1.«end».val = c ∧ 1 ≤ x.1.start.val ∧ x.1.start.val - 1 ≤ c - 1 ∧
-      outLen x.2.2.algorithm = L ∧ outLen x.2.1.algorithm = L ∧
+      outLen x.2.2.id = L ∧ outLen x.2.1.id = L ∧
       digestBytes x.2.2 = (pbIter (hmac H B) P (x.1.start.val - 1) acc).1 ∧
       digestBytes x.2.1 = (pbIter (hmac H B) P (x.1.start.val - 1) acc).2)
   · rintro ⟨it, t, u⟩ ⟨he, h1, hle, hul, htl, hu, ht⟩
@@ -177,7 +177,7 @@ theorem chain_loop_spec (hs : HashSpec inst H B L max Abs CAbs) (P : List Byte)
         (by show (0 : Nat) ≤ _; exact Nat.zero_le _)
         (by show sum.val = xorUpTo sum.val next.val 0; rw [xorUpTo_zero]))
       intro sum1 hsum1
-      have hsum1l : sum1.length = outLen t.algorithm := by
+      have hsum1l : sum1.length = outLen t.id := by
         have := congrArg List.length hsum1
         simp only [bv_length, List.length_zipWith] at this
         simp only [Slice.length, hnv] at this hsuml hs1l ⊢
@@ -204,9 +204,9 @@ theorem chain_loop_spec (hs : HashSpec inst H B L max Abs CAbs) (P : List Byte)
 `iterations` iterations. -/
 theorem hmac_chain_spec (hs : HashSpec inst H B L max Abs CAbs) (P : List Byte)
     (k : high.hmac.HmacKey Self C S) (hk : HmacKeyed Abs H B P k) (t : high.digest.Digest)
-    (ht : outLen t.algorithm = L) (iterations : U32) :
+    (ht : outLen t.id = L) (iterations : U32) :
     high.hmac.HmacKey.chain inst k t iterations ⦃ r =>
-      outLen r.algorithm = L ∧
+      outLen r.id = L ∧
         digestBytes r = (pbIter (hmac H B) P (iterations.val - 1) (digestBytes t, digestBytes t)).2 ⦄ := by
   unfold high.hmac.HmacKey.chain
   exact chain_loop_spec hs P k hk iterations.val _ _ t t rfl (by simp) (by simp) ht ht
@@ -332,9 +332,9 @@ theorem sha256_chain_loop_spec (hb : Sha256Blocks) (P : List Byte)
 theorem sha256_chain_spec (hb : Sha256Blocks) (P : List Byte)
     (k : high.hmac.HmacKey high.hash.Sha256 high.hash.Sha256Context high.hash.Sha256State)
     (hk : HmacKeyed Sha256Absorbed sha256.hash 64 P k) (t : high.digest.Digest)
-    (ht : outLen t.algorithm = 32) (iterations : U32) :
+    (ht : outLen t.id = 32) (iterations : U32) :
     high.hmac.HmacKeySha256Sha256ContextSha256State.chain_sha256 k t iterations ⦃ r =>
-      outLen r.algorithm = 32 ∧
+      outLen r.id = 32 ∧
         digestBytes r = (pbIter (hmac sha256.hash 64) P (iterations.val - 1)
           (digestBytes t, digestBytes t)).2 ⦄ := by
   unfold high.hmac.HmacKeySha256Sha256ContextSha256State.chain_sha256
@@ -359,7 +359,7 @@ theorem sha256_chain_spec (hb : Sha256Blocks) (P : List Byte)
     rw [s5_post2, s7_post, setSlice!_eq _ _ _ (by rw [hs6l, hs4l']), hs6l, List.take_zero,
       List.nil_append, Nat.zero_add, List.drop_eq_nil_of_le (by omega), List.append_nil, s6_post,
       Array.val_to_slice]
-  have hil : (index_mut_back s7).length = outLen t.algorithm := by
+  have hil : (index_mut_back s7).length = outLen t.id := by
     rw [ht]; show (index_mut_back s7).val.length = 32; rw [hiv]; exact sum2.property
   obtain ⟨hba, hbb⟩ := hback _ hil
   exact ⟨by rw [hba, ht], by rw [hbb, hiv, hsum2]⟩
@@ -368,9 +368,9 @@ theorem sha256_chain_spec (hb : Sha256Blocks) (P : List Byte)
 `iterations` iterations. -/
 theorem key_chain_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (P : List Byte)
     (k : high.hmac.Key) (hk : KeyOf a P k) (t : high.digest.Digest)
-    (ht : outLen t.algorithm = tagLen a) (iterations : U32) :
+    (ht : outLen t.id = tagLen a) (iterations : U32) :
     high.hmac.Key.chain k t iterations ⦃ r =>
-      outLen r.algorithm = tagLen a ∧
+      outLen r.id = tagLen a ∧
         digestBytes r = (pbIter (hmacOf a) P (iterations.val - 1)
           (digestBytes t, digestBytes t)).2 ⦄ := by
   obtain ⟨-, hc⟩ := hr
@@ -397,7 +397,7 @@ theorem block_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (P : List Byte)
     (iterations : core.num.nonzero.NonZero U32 core.num.niche_types.NonZeroU32Inner)
     (index : U32) :
     high.pbkdf2.Rind.block k salted iterations index ⦃ r =>
-      outLen r.algorithm = tagLen a ∧
+      outLen r.id = tagLen a ∧
         digestBytes r = pbT (hmacOf a) P (bv salt) iterations.val index.val ⦄ := by
   unfold high.pbkdf2.Rind.block
   apply WP.spec_bind (stream_clone_spec a hr P salt salted hs)

@@ -18,10 +18,10 @@ Rind.Aarch64 FunsExternal GcmSealer GhashPmull Hkdf Hmac HmacApi HmacDispatch Hp
 Rind.Aarch64 KeccakDispatch KeyLoad Md5 MlDsaApi MlDsaKeyPair MlDsaKeygen MlDsaRoutines MlDsaSignApi MlDsaSignFips
 Rind.Aarch64 MlDsaTables MlDsaVerify MlDsaVerifyFips MlKemApi MlKemCoding MlKemDecapKey MlKemEncrypt MlKemKem
 Rind.Aarch64 MlKemKeygen MlKemLayout MlKemPke MlKemPoly MlKemTables P256 P256Agree P256Agreement P256Decompress
-Rind.Aarch64 P256Dispatch P256Ecdsa P256Field P256Signature P384 P384Agreement P384Decompress P384Dispatch P384Ecdsa
-Rind.Aarch64 P384Keygen P384Signature P521 P521Agreement P521Dispatch P521Ecdsa P521Keygen P521Msm P521Signature
+Rind.Aarch64 P256Ecdsa P256Field P256Signature P384 P384Agreement P384Decompress P384Ecdsa
+Rind.Aarch64 P384Keygen P384Signature P521 P521Agreement P521Ecdsa P521Keygen P521Msm P521Signature
 Rind.Aarch64 QuicDispatch Rejection Rng RsaDispatch RsaKey RsaPss RsaPublic S2nBignum S2nCurve25519 Sha Sha3 Sha512
-Rind.Aarch64 Sha512Context ShaBlocks SignatureBuffer SlhDsaApi SlhDsaGlueSpec SlhDsaSign Types TypesExternal VgHmac
+Rind.Aarch64 Sha512Context ShaBlocks SlhDsaApi SlhDsaGlueSpec SlhDsaSign Types TypesExternal VgHmac
 Rind.Aarch64 X25519Agreement XWing XWingApi
 Rind.Aarch64.Aes Funs FunsExternal Types
 Rind.Aarch64.ChaCha20 Funs FunsExternal Types TypesExternal
@@ -30,7 +30,7 @@ Rind.Aarch64.Curves Funs FunsExternal Types
 Rind.Aarch64.Kdf Funs FunsExternal Types TypesExternal
 Rind.Aarch64.MlDsa AssemblyExternal Funs FunsExternal Types
 Rind.Aarch64.MlKem AssemblyExternal Funs FunsExternal Types TypesExternal
-Rind.Aarch64.Nist Funs FunsExternal Types
+Rind.Aarch64.Nist Funs Types
 Rind.Aarch64.Rsa Funs Types
 Rind.Aarch64.Setup Funs FunsExternal Types TypesExternal
 Rind.Aarch64.SlhDsa Funs FunsExternal Kernels Types
@@ -43,10 +43,10 @@ Rind.Armv7 AeadDispatch AeadVec AesGcm AesGcmApi AesHw AesNohw
 Rind.Armv7 AesSpec Blockwise ChaCha20 ChaCha20Poly1305 ChaCha20Poly1305Api Curve25519 DerLink
 Rind.Armv7 DigestAlgorithm DigestDispatch Dispatch EcdsaDispatch EcdsaPublicKey Ed25519 Entry Funs FunsExternal
 Rind.Armv7 Hmac HmacApi HmacDispatch KeyLoad Md5 P256 P256Agreement
-Rind.Armv7 P256Decompress P256Dispatch P256Ecdsa P256Field P256Scalar P256Signature P384Agreement P384Decompress
-Rind.Armv7 P384Dispatch P384Ecdsa P384Field P384Keygen P384Scalar P384Signature P521 P521Agreement P521Dispatch
+Rind.Armv7 P256Decompress P256Ecdsa P256Field P256Scalar P256Signature P384Agreement P384Decompress
+Rind.Armv7 P384Ecdsa P384Field P384Keygen P384Scalar P384Signature P521 P521Agreement
 Rind.Armv7 P521Ecdsa P521Keygen P521Msm P521Scalar P521Signature Poly1305 Poly1305Encoding
-Rind.Armv7 QuicDispatch Rng RsaDispatch RsaKey RsaPss RsaPublic Sha Sha512Entry ShaBlocks SignatureBuffer Types
+Rind.Armv7 QuicDispatch Rng RsaDispatch RsaKey RsaPss RsaPublic Sha Sha512Entry ShaBlocks Types
 Rind.Armv7 TypesExternal X25519Agreement
 Rind.Armv7.Aes Funs FunsExternal Types
 Rind.Armv7.ChaCha20 Funs FunsExternal Types
@@ -88,11 +88,11 @@ Rind.X86_64 FunsExternal GcmSealer GhashClmul Hkdf Hmac HmacApi
 Rind.X86_64 HmacDispatch Hpke HpkeConstructors HpkeSetup KeccakDispatch KeyLoad LinuxBuild Md5 MlDsaApi MlDsaKeyPair
 Rind.X86_64 MlDsaKeygen MlDsaNatural MlDsaRoutines MlDsaSignApi MlDsaSignFips MlDsaTables MlDsaVerify MlDsaVerifyFips
 Rind.X86_64 MlKemApi MlKemCoding MlKemDecapKey MlKemEncrypt MlKemKem MlKemKeygen MlKemLayout MlKemPke MlKemPoly
-Rind.X86_64 MlKemRoutines MlKemTables P256 P256Agree P256Agreement P256Decompress P256Dispatch P256Ecdsa P256Field
-Rind.X86_64 P256Signature P384 P384Agreement P384Decompress P384Dispatch P384Ecdsa P384Keygen P384Signature P521
-Rind.X86_64 P521Agreement P521Dispatch P521Ecdsa P521Keygen P521Msm P521Signature Poly1305Unbounded QuicDispatch
+Rind.X86_64 MlKemRoutines MlKemTables P256 P256Agree P256Agreement P256Decompress P256Ecdsa P256Field
+Rind.X86_64 P256Signature P384 P384Agreement P384Decompress P384Ecdsa P384Keygen P384Signature P521
+Rind.X86_64 P521Agreement P521Ecdsa P521Keygen P521Msm P521Signature Poly1305Unbounded QuicDispatch
 Rind.X86_64 Rejection Rng RsaDispatch RsaIfma RsaKey RsaLoad RsaPrivKey RsaPrivate RsaPss RsaPublic RsaSign
-Rind.X86_64 S2nBignum S2nCurve25519 Sha Sha256Padding Sha3 Sha512 Sha512Context ShaBlocks SignatureBuffer SlhDsaApi
+Rind.X86_64 S2nBignum S2nCurve25519 Sha Sha256Padding Sha3 Sha512 Sha512Context ShaBlocks SlhDsaApi
 Rind.X86_64 SlhDsaGlueSpec SlhDsaSign Types TypesExternal VaesKey VaesPowers VaesUpdate ValeAesGcm
 Rind.X86_64 X25519Agreement XWing XWingApi
 Rind.X86_64.Aes Funs FunsExternal Types TypesExternal
@@ -103,7 +103,7 @@ Rind.X86_64.Curves Funs FunsExternal Types
 Rind.X86_64.Kdf Funs FunsExternal Types TypesExternal
 Rind.X86_64.MlDsa AssemblyExternal Funs FunsExternal Types
 Rind.X86_64.MlKem AssemblyExternal Funs FunsExternal Types TypesExternal
-Rind.X86_64.Nist Funs FunsExternal Types
+Rind.X86_64.Nist Funs Types
 Rind.X86_64.Rsa AssemblyExternal Funs Types TypesExternal
 Rind.X86_64.Setup Funs FunsExternal Types TypesExternal
 Rind.X86_64.SlhDsa AssemblyExternal Funs FunsExternal Kernels Types
