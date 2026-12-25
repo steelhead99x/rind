@@ -1,0 +1,10 @@
+rind-remote-prove: remote log host:~/rind-runs/wt-rsa4096.1798161619-3319952.log
+rind-remote-prove: host host (host) commit c7415422efb39ea49cd1f3f6fb5a3428f4510c08 (head 99d7681bba) cmd: sh/prove.sh bytes  env: '' 
+warning: ignoring untrusted flake configuration setting 'extra-substituters'.
+Pass '--accept-flake-config' to trust it
+warning: ignoring untrusted flake configuration setting 'extra-trusted-public-keys'.
+Pass '--accept-flake-config' to trust it
+admin/prove: no ~/.config/artifact-cache/url, so translations stay on this host
+olean-audit: 372 modules, 0 pinned constructs, none unpinned
+admin/prove: rind's x86_64 build defines no rind::low::x86_64::aes::aes128_encrypt
+REMOTE_RC=1

@@ -1,0 +1,113 @@
+diff --git a/proofs/Rind/X86_64/AesKey.lean b/proofs/Rind/X86_64/AesKey.lean
+index 0d3a5290ba..132dc1efe5 100644
+--- a/proofs/Rind/X86_64/AesKey.lean
++++ b/proofs/Rind/X86_64/AesKey.lean
+@@ -19,7 +19,8 @@ theorem first_keys {N : Usize} (hN : N.val ≤ 15) (s : Std.Array (Std.Array U8
+     core.slice.Slice.first_chunk N (Std.Array.to_slice s) =
+       ok (some (Std.Array.from (s.val.take N.val) (by simp; omega))) := by
+   rw [core.slice.Slice.first_chunk, dite_eq_left (by simp [Std.Array.to_slice, Slice.length]; omega)]
+-  rfl
++  congr 3
++  simp
+ 
+ /-- The first `nr alg + 1` round keys are the whole of Vale's schedule. -/
+ theorem schedule_eq (alg : Algorithm) (kw : List (BitVec 32)) (s : Std.Array (Std.Array U8 16#usize) 15#usize)
+@@ -41,9 +42,11 @@ theorem aes128_new_spec (key : Std.Array U8 16#usize) (hw : low.x86_64.cpu.HaveA
+   simp only [lift, bind_ok]
+   apply WP.spec_bind (expand_spec .AES_128 _ (Std.Array.to_slice key) (by simp [Std.Array.to_slice, Slice.length, nk]) hw)
+   intro s hs
+-  simp only [first_keys (N := 11#usize) (by decide), bind_ok, core.option.Option.unwrap]
++  rw [Std.Array.val_to_slice] at hs
++  simp only [first_keys (N := 11#usize) (by decide), bind_ok, core.option.Option.unwrap, ofOption]
+   rw [WP.spec_ok]
+-  exact ⟨(congrArg (List.map decodeKeyBlock) (Std.Array.from_val _ _)).trans (schedule_eq .AES_128 _ s hs), rfl⟩
++  exact ⟨(congrArg (List.map decodeKeyBlock) (Std.Array.from_val (s.val.take 11) (by simp))).trans
++    (schedule_eq .AES_128 _ s hs), rfl⟩
+ 
+ theorem aes192_new_spec (key : Std.Array U8 24#usize) (hw : low.x86_64.cpu.HaveAesHardware) :
+     low.x86_64.aes.AesKey192.new key hw ⦃ k =>
+@@ -53,9 +56,11 @@ theorem aes192_new_spec (key : Std.Array U8 24#usize) (hw : low.x86_64.cpu.HaveA
+   simp only [lift, bind_ok]
+   apply WP.spec_bind (expand_spec .AES_192 _ (Std.Array.to_slice key) (by simp [Std.Array.to_slice, Slice.length, nk]) hw)
+   intro s hs
+-  simp only [first_keys (N := 13#usize) (by decide), bind_ok, core.option.Option.unwrap]
++  rw [Std.Array.val_to_slice] at hs
++  simp only [first_keys (N := 13#usize) (by decide), bind_ok, core.option.Option.unwrap, ofOption]
+   rw [WP.spec_ok]
+-  exact ⟨(congrArg (List.map decodeKeyBlock) (Std.Array.from_val _ _)).trans (schedule_eq .AES_192 _ s hs), rfl⟩
++  exact ⟨(congrArg (List.map decodeKeyBlock) (Std.Array.from_val (s.val.take 13) (by simp))).trans
++    (schedule_eq .AES_192 _ s hs), rfl⟩
+ 
+ theorem aes256_new_spec (key : Std.Array U8 32#usize) (hw : low.x86_64.cpu.HaveAesHardware) :
+     low.x86_64.aes.AesKey256.new key hw ⦃ k =>
+@@ -65,10 +70,11 @@ theorem aes256_new_spec (key : Std.Array U8 32#usize) (hw : low.x86_64.cpu.HaveA
+   simp only [lift, bind_ok]
+   apply WP.spec_bind (expand_spec .AES_256 _ (Std.Array.to_slice key) (by simp [Std.Array.to_slice, Slice.length, nk]) hw)
+   intro s hs
+-  rw [WP.spec_ok]
+-  refine ⟨?_, rfl⟩
++  rw [Std.Array.val_to_slice] at hs
+   have := schedule_eq .AES_256 _ s hs
+-  rwa [List.take_of_length_le (by simp [nr])] at this
++  rw [List.take_of_length_le (by simp [nr])] at this
++  rw [WP.spec_ok]
++  exact ⟨this, rfl⟩
+ 
+ /-! ## The block cipher -/
+ 
+diff --git a/proofs/Rind/X86_64/AssemblyBoundary.lean b/proofs/Rind/X86_64/AssemblyBoundary.lean
+index 20e19afbaa..f7c31881ba 100644
+--- a/proofs/Rind/X86_64/AssemblyBoundary.lean
++++ b/proofs/Rind/X86_64/AssemblyBoundary.lean
+@@ -91,12 +91,21 @@ theorem rind.x86_64.vgaeskey_possible {α} {c : rind.abi.Call VG.X86_64.isa α}
+       (sig_reduce [rind.leakage.aesExpandKeyContract, rind.leakage.inputs, rind.leakage.aesExpandKeySig,
+         VG.X86_64.abi, VG.X86_64.argRegs]
+        sig_and_intros
+-       all_goals first | trivial | decide +kernel)
++       all_goals first
++         | trivial
++         | (refine .cons (fun b hb _ => ?_) (.cons (fun _ h => nomatch h) .nil)
++            obtain rfl := List.mem_singleton.mp hb
++            exact VG.Region.disjoint_of_le (by decide +kernel) (by decide +kernel) (by decide +kernel))
++         | (intro r hr a ha
++            obtain rfl := List.mem_singleton.mp hr
++            simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
++            rcases ha with rfl | rfl <;>
++              exact VG.Region.disjoint_of_le (by decide +kernel) (by decide +kernel) (by decide +kernel)))
+   · rcases hk with hk | hk | hk <;> simp [hk]
+   · refine List.ext_getElem (by simp [rind.memoryBytes]) fun i h1 h2 => ?_
+     have small : i < key.length := by simpa using h2
+     have here : (4096#64 + BitVec.ofNat 64 i - 4096#64).toNat = i := by
+-      rw [BitVec.add_sub_cancel_left, BitVec.toNat_ofNat]; omega
++      rw [BitVec.add_comm, BitVec.add_sub_cancel, BitVec.toNat_ofNat]; omega
+     simp only [rind.memoryBytes, List.getElem_map, List.getElem_range]
+     change ((key.val.map (·.bv))[(4096#64 + BitVec.ofNat 64 i - 4096#64).toNat]?).getD 0 = _
+     rw [here, List.getElem?_eq_getElem (by simpa using small)]
+diff --git a/proofs/Rind/X86_64/VaesApi.lean b/proofs/Rind/X86_64/VaesApi.lean
+index a7be275af5..ac7a90230d 100644
+--- a/proofs/Rind/X86_64/VaesApi.lean
++++ b/proofs/Rind/X86_64/VaesApi.lean
+@@ -210,6 +210,7 @@ info: 'rind.x86_64.aes_gcm_seal_avx2' depends on axioms: [propext,
+  Classical.choice,
+  Quot.sound,
+  avx2_update_spec,
++ sysv_x86_64_call.aesni,
+  sysv_x86_64_call.ghashclmul]
+ -/
+ #guard_msgs in
+@@ -222,6 +223,7 @@ info: 'rind.x86_64.aes_gcm_seal_avx512' depends on axioms: [propext,
+  avx512_update_spec,
+  vg_aes_gcm_prepare_vpclmul_avx512_ffi,
+  vg_aes_gcm_seal_contiguous_prepared_vaes_vpclmul_avx512_ffi,
++ sysv_x86_64_call.aesni,
+  sysv_x86_64_call.ghashclmul]
+ -/
+ #guard_msgs in
+@@ -235,6 +237,7 @@ info: 'rind.x86_64.aes_gcm_open_separate_tag_avx512' depends on axioms: [propext
+  rind.x86_64.ct_compare_bytes_generated,
+  vg_aes_gcm_open_prepared_vaes_vpclmul_avx512_ffi,
+  vg_aes_gcm_prepare_vpclmul_avx512_ffi,
++ sysv_x86_64_call.aesni,
+  sysv_x86_64_call.compare,
+  sysv_x86_64_call.ghashclmul]
+ -/
