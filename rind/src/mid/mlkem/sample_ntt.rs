@@ -64,6 +64,30 @@ pub(super) fn sample_ntt(rho: &[u8; 32], transposed: bool, out: &mut [Poly]) {
     }
 }
 
+/// The rows from `row` of the transposed `k` by `k` matrix that fill `out`, whose
+/// length is 4 or 8.
+pub(super) fn sample_rows(rho: &[u8; 32], k: usize, row: usize, out: &mut [Poly]) {
+    let (mut i, mut j) = (row as u8, 0);
+    let mut inputs = [[0; 40]; 8];
+    for input in 0..out.len() {
+        inputs[input] = shake_input(rho, true, i, j);
+        (i, j) = next_index(k, i, j);
+    }
+    #[cfg(rind_backend = "x86_64")]
+    if out.len() == 8 {
+        sample_poly_ntt_8x(&inputs, out.try_into().unwrap());
+        return;
+    }
+    let mut done = 0;
+    while done + 4 <= out.len() {
+        sample_poly_ntt_4x(
+            inputs[done..done + 4].try_into().unwrap(),
+            (&mut out[done..done + 4]).try_into().unwrap(),
+        );
+        done += 4;
+    }
+}
+
 /// The SHAKE128 input of the polynomial in row `i` and column `j`: `rho`,
 /// then `j` and `i`, or `i` and `j` for the transpose, then the padding.
 fn shake_input(rho: &[u8; 32], transposed: bool, i: u8, j: u8) -> [u8; 40] {

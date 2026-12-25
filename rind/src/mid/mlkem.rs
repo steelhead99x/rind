@@ -355,6 +355,7 @@ impl<P: Params> DecapKey<P> {
                 h_ek: self.ek_pke.h_ek,
                 hashed: self.ek_pke.hashed,
                 decoded: None,
+                expanded: low::ReuseCache::new(),
             },
             None => self.ek_pke.clone(),
         }
@@ -375,6 +376,7 @@ impl<P: Params> DecapKey<P> {
             h_ek: self.ek_pke.h_ek,
             hashed: self.ek_pke.hashed,
             decoded,
+            expanded: low::ReuseCache::new(),
         }
     }
 
@@ -423,6 +425,7 @@ impl<P: Params> DecapKey<P> {
                 bytes,
                 h_ek: h_ek.try_into().unwrap(),
                 hashed: true,
+                expanded: low::ReuseCache::new(),
             },
             dk_pke: encoded,
             z: z.try_into().unwrap(),
@@ -683,7 +686,7 @@ impl<P: Params> DecapKey<P> {
         t_hat_bytes.copy_from_slice(decoded.t_hat_coeffs.to_bytes().as_ref().as_flattened());
         rho_bytes.copy_from_slice(&rho);
         decoded.transpose_a_hat.transpose();
-        let encap = EncapKey::new(bytes, decoded);
+        let encap = EncapKey::new(bytes, Some(decoded));
 
         s_hat.reduce_in_place();
         let decap = s_hat.to_bytes();
@@ -777,6 +780,7 @@ impl<P: Params> DecapKey<P> {
             hashed: true,
             bytes,
             decoded: Some(decoded),
+            expanded: low::ReuseCache::new(),
         };
         s_hat.reduce_in_place();
         (encap, s_hat.to_bytes())
@@ -880,6 +884,9 @@ pub struct EncapKey<P: Params> {
     /// key, and once a key pair holding it is wiped. Boxed, as
     /// ML-KEM-1024's is 10 KiB, so moving a key copies little.
     decoded: Option<Box<Decoded<P>>>,
+    /// The decoded form of a parsed ML-KEM-512 or ML-KEM-1024 key, which its
+    /// second encapsulation builds: an ephemeral key encapsulates once.
+    expanded: low::ReuseCache<Option<Box<Decoded<P>>>>,
 }
 
 /// An encapsulation key decoded for rind's arithmetic.
@@ -948,12 +955,6 @@ impl<P: Params> Decoded<P> {
         reason = "c is 32 * (DU * K + DV) bytes, so c_2 is 32 * DV: 128 when DV is 4 and 160 when it is 5"
     )]
     fn kpke_encrypt(&self, m: Message, r: KpkeRandomness) -> Ciphertext<P> {
-        // 2. t^ <- ByteDecode12(ekPKE[0 ∶ 384k])
-        //  - already decoded, as self.t_hat_coeffs.
-        // 3. 𝜌 <- ekPKE[384k ∶ 384k + 32]
-        //  - only required for a_hat expansion
-        // 4. - 8. rolled into self.transpose_a_hat.
-
         // 9. - 17. y_i <- SamplePolyCBD_eta1(PRF(r, N)),
         // e_1 <- SamplePolyCBD_eta2(PRF(r, N)), e_2 <- SamplePolyCBD_eta2(PRF(r, N))
         let mut y = Coeffs::<P::Vector, Normal>::zero();
@@ -968,50 +969,124 @@ impl<P: Params> Decoded<P> {
             sample_poly_cbd(ETA2, &r.0, P::K as u8, e_1.0.as_mut(), &mut e_2, &mut none);
         }
 
-        // 18. y^ <- NTT(y)
         let y_hat = y.ntt();
         let y_cache = y_hat.mul_cache();
-
-        // 19. u <- NTT^-1(transpose(A^) ∘ y^) + e_1
         let mut u = self
             .transpose_a_hat
             .mul_and_inverse_ntt(&y_hat, &y_cache)
             .add(&e_1);
         u.reduce_in_place();
+        encrypt_finish::<P>(&self.t_hat_coeffs, &y_hat, &y_cache, &u, &e_2[0], m)
+    }
+}
 
-        // 20. µ <- Decompress_1(ByteDecode_1(m))
-        let mu = Coeffs::from_message_bits(m);
+#[inline(always)]
+fn encrypt_finish<P: Params>(
+    t_hat: &Coeffs<P::Vector, Ntt>,
+    y_hat: &Coeffs<P::Vector, Ntt>,
+    y_cache: &Coeffs<<P::Vector as Vector>::MulCache, MulCache>,
+    u: &Coeffs<P::Vector, Normal>,
+    e_2: &Poly,
+    m: Message,
+) -> Ciphertext<P> {
+    // 20. µ <- Decompress_1(ByteDecode_1(m))
+    let mu = Coeffs::from_message_bits(m);
 
-        // 21. v <- NTT^-1(transpose(t^) ∘ y^) + e_2 + µ
-        //
-        // The inverse NTT's output is below 8Q in magnitude, so the sums fit
-        // an i16 and one reduction serves.
-        let mut v = self
-            .t_hat_coeffs
-            .dot_and_inverse_ntt(&y_hat, &y_cache)
-            .add(&e_2[0])
-            .add(&mu.0);
-        low::mlkem_reduce(&mut v.0);
+    // 21. v <- NTT^-1(transpose(t^) ∘ y^) + e_2 + µ
+    //
+    // The inverse NTT's output is below 8Q in magnitude, so the sums fit
+    // an i16 and one reduction serves.
+    let mut v = t_hat
+        .dot_and_inverse_ntt(y_hat, y_cache)
+        .add(e_2)
+        .add(&mu.0);
+    low::mlkem_reduce(&mut v.0);
 
-        let mut c = P::CiphertextBytes::filled(0);
-        let (c_1, c_2) = c.as_mut().split_at_mut(32 * P::DU * P::K);
+    let mut c = P::CiphertextBytes::filled(0);
+    let (c_1, c_2) = c.as_mut().split_at_mut(32 * P::DU * P::K);
 
-        // 22. c_1 <- ByteEncode_du(Compress_du(u))
-        match P::DU {
-            10 => compress_d10_vector(c_1, u.0.as_ref()),
-            11 => compress_d11_vector(c_1, u.0.as_ref()),
-            _ => unreachable!(),
+    // 22. c_1 <- ByteEncode_du(Compress_du(u))
+    match P::DU {
+        10 => compress_d10_vector(c_1, u.0.as_ref()),
+        11 => compress_d11_vector(c_1, u.0.as_ref()),
+        _ => unreachable!(),
+    }
+
+    // 23. c_2 <- ByteEncode_dv(Compress_dv(v))
+    match P::DV {
+        4 => low::mlkem_compress_d4(c_2.try_into().unwrap(), &v.0),
+        5 => low::mlkem_compress_d5(c_2.try_into().unwrap(), &v.0),
+        _ => unreachable!(),
+    }
+
+    // 24. return c <- (c_1 || c_2)
+    Ciphertext(c)
+}
+
+/// K-PKE.Encrypt of a key kept only as its encoding: a batch of rows of the
+/// transposed matrix at a time, on the stack.
+fn kpke_encrypt_once<P: Params>(
+    bytes: &P::EncapKeyBytes,
+    m: Message,
+    r: KpkeRandomness,
+) -> Ciphertext<P> {
+    let (t_hat, rho) = bytes.as_ref().split_at(P::K * 384);
+    let rho: &[u8; 32] = rho.try_into().unwrap();
+    // 9. - 17. y_i <- SamplePolyCBD_eta1(PRF(r, N)),
+    // e_1 <- SamplePolyCBD_eta2(PRF(r, N)), e_2 <- SamplePolyCBD_eta2(PRF(r, N))
+    let mut y = Coeffs::<P::Vector, Normal>::zero();
+    let mut e_1 = Coeffs::<P::Vector, Normal>::zero();
+    let mut e_2 = [Poly::ZERO; 1];
+    if P::ETA1 == ETA2 {
+        sample_poly_cbd(ETA2, &r.0, 0, y.0.as_mut(), e_1.0.as_mut(), &mut e_2);
+    } else {
+        let mut none: [Poly; 0] = [];
+        let mut none2: [Poly; 0] = [];
+        sample_poly_cbd(P::ETA1, &r.0, 0, y.0.as_mut(), &mut none, &mut none2);
+        sample_poly_cbd(ETA2, &r.0, P::K as u8, e_1.0.as_mut(), &mut e_2, &mut none);
+    }
+
+    let y_hat = y.ntt();
+    let y_cache = y_hat.mul_cache();
+    let mut u = Coeffs::<P::Vector, Ntt>::zero();
+    if P::K == 2 {
+        let mut a = [Poly::ZERO; 4];
+        mul_rows::<P>(rho, 0, &mut a, &y_hat, &y_cache, &mut u);
+    } else {
+        let mut a = [Poly::ZERO; 8];
+        mul_rows::<P>(rho, 0, &mut a, &y_hat, &y_cache, &mut u);
+        mul_rows::<P>(rho, 2, &mut a, &y_hat, &y_cache, &mut u);
+    }
+    let mut u = u.inverse_ntt().add(&e_1);
+    u.reduce_in_place();
+    let t_hat = Decoded::<P>::decode_t_hat(t_hat);
+    encrypt_finish::<P>(&t_hat, &y_hat, &y_cache, &u, &e_2[0], m)
+}
+
+/// Samples the rows of the transposed matrix from `row` that fill `a`, and
+/// sets those rows of `out` to their products with `y`.
+#[inline(always)]
+fn mul_rows<P: Params>(
+    rho: &[u8; 32],
+    row: usize,
+    a: &mut [Poly],
+    y: &Coeffs<P::Vector, Ntt>,
+    y_cache: &Coeffs<<P::Vector as Vector>::MulCache, MulCache>,
+    out: &mut Coeffs<P::Vector, Ntt>,
+) {
+    sample_ntt::sample_rows(rho, P::K, row, a);
+    let mut i = 0;
+    while (i + 1) * P::K <= a.len() {
+        for j in i * P::K..(i + 1) * P::K {
+            low::mlkem_unpack(&mut a[j]);
         }
-
-        // 23. c_2 <- ByteEncode_dv(Compress_dv(v))
-        match P::DV {
-            4 => low::mlkem_compress_d4(c_2.try_into().unwrap(), &v.0),
-            5 => low::mlkem_compress_d5(c_2.try_into().unwrap(), &v.0),
-            _ => unreachable!(),
-        }
-
-        // 24. return c <- (c_1 || c_2)
-        Ciphertext(c)
+        basemul(
+            &mut out.0.as_mut()[row + i],
+            &a[i * P::K..(i + 1) * P::K],
+            y.0.as_ref(),
+            y_cache.0.as_ref(),
+        );
+        i += 1;
     }
 }
 
@@ -1033,6 +1108,7 @@ impl<P: Params> Clone for EncapKey<P> {
             h_ek: self.h_ek,
             hashed: self.hashed,
             decoded: self.decoded.clone(),
+            expanded: low::ReuseCache::new(),
         }
     }
 }
@@ -1040,14 +1116,15 @@ impl<P: Params> Clone for EncapKey<P> {
 impl<P: Params> EncapKey<P> {
     /// A key decoded for rind's arithmetic, from its encoding `bytes`, which
     /// it hashes.
-    fn new(bytes: P::EncapKeyBytes, decoded: Box<Decoded<P>>) -> Self {
+    fn new(bytes: P::EncapKeyBytes, decoded: Option<Box<Decoded<P>>>) -> Self {
         let mut h = sha3::Sha3_256Context::new();
         h.update(bytes.as_ref());
         Self {
             h_ek: h.finish(),
             hashed: true,
             bytes,
-            decoded: Some(decoded),
+            decoded,
+            expanded: low::ReuseCache::new(),
         }
     }
 
@@ -1080,6 +1157,7 @@ impl<P: Params> EncapKey<P> {
                     h_ek: [0; 32],
                     hashed: false,
                     decoded: None,
+                    expanded: low::ReuseCache::new(),
                 }),
                 false => Err(KeyFormatError::MlKemModulus.into()),
             };
@@ -1090,12 +1168,15 @@ impl<P: Params> EncapKey<P> {
         if t_hat != encoded.as_ref().as_flattened() {
             return Err(KeyFormatError::MlKemModulus.into());
         }
+        if P::K != 3 {
+            return Ok(Self::new(input.clone(), None));
+        }
         let mut decoded = Decoded::boxed();
         decoded.t_hat_coeffs = t_hat_coeffs;
         decoded
             .transpose_a_hat
             .sample(rho.try_into().unwrap(), true);
-        Ok(Self::new(input.clone(), decoded))
+        Ok(Self::new(input.clone(), Some(decoded)))
     }
 
     /// Encapsulate a random shared secret, returning the shared secret and a ciphertext.
@@ -1139,8 +1220,19 @@ impl<P: Params> EncapKey<P> {
                 return (SharedSecret(k), Ciphertext(low::ct::into_public(c)));
             }
         }
+        if P::K != 3 {
+            if let Some(Some(kept)) = self
+                .expanded
+                .get_or_build(|| Some(Decoded::new(&self.bytes)))
+            {
+                return self.encaps_rind(kept, m);
+            }
+            let (k, r) = self.encaps_secrets(&m);
+            let c = kpke_encrypt_once::<P>(&self.bytes, m, r);
+            return (k, Ciphertext(low::ct::into_public(c.0)));
+        }
         let decoded = Decoded::new(&self.bytes);
-        Self::new(self.bytes.clone(), decoded.clone()).encaps_rind(&decoded, m)
+        Self::new(self.bytes.clone(), Some(decoded.clone())).encaps_rind(&decoded, m)
     }
 
     /// FIPS 203's `ML-KEM.Encaps_internal`, on rind's arithmetic over
@@ -1149,7 +1241,8 @@ impl<P: Params> EncapKey<P> {
         clippy::unwrap_used,
         reason = "G's 64-byte output splits at 32 into two 32-byte halves"
     )]
-    fn encaps_rind(&self, decoded: &Decoded<P>, m: Message) -> (SharedSecret, Ciphertext<P>) {
+    #[inline(always)]
+    fn encaps_secrets(&self, m: &Message) -> (SharedSecret, KpkeRandomness) {
         // 1. (K, r) <- G(m || H(ek))
         let mut g = sha3::Sha3_512Context::new();
         g.update(&m.0);
@@ -1158,7 +1251,11 @@ impl<P: Params> EncapKey<P> {
         let (k, r) = kr.split_at(32);
         let k = SharedSecret(k.try_into().unwrap());
         let r = KpkeRandomness(r.try_into().unwrap());
+        (k, r)
+    }
 
+    fn encaps_rind(&self, decoded: &Decoded<P>, m: Message) -> (SharedSecret, Ciphertext<P>) {
+        let (k, r) = self.encaps_secrets(&m);
         // 2. c <- K-PKE.Encrypt(ek, m, r)
         let c = decoded.kpke_encrypt(m, r);
         (k, Ciphertext(low::ct::into_public(c.0)))
