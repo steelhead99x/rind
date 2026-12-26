@@ -148,6 +148,7 @@ slh_dsa = ["slhdsa"]
 symmetric = ["aes", "chacha", "hash"]
 
 [tests.it]
+"build::" = ["shared"]
 "unit::aead::algorithms_are_distinct" = ["shared"]
 "unit::aead::key_algorithm" = ["shared"]
 "unit::aead::key_length_must_match_algorithm" = ["shared"]

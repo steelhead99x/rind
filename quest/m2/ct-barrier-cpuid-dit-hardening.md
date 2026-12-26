@@ -28,7 +28,3 @@ Implementation steps:
 4. **Validation**:
    - Run `just ci`, `just check` on x86_64 and aarch64, and `sh/dispatch.sh task esp32s3-poly1305` on Linux x86_64.
    - Per `AGENTS.md`, run paired `nix run .#swole -- bench main` on a Neoverse-class Linux aarch64 host (`azure-arm`) covering QUIC header protection and short AEAD (both with and without a `Dit::hold()` guard) against `main` and `aws-lc-rs`, and record the deltas in the PR body. If adding `sb` on non-Apple cores regresses published rows materially (e.g., pushes a row past `AGENTS.md`'s budget or turns a win against `aws-lc-rs` into a loss), pause and raise a `Maintainer:` decision on narrowing the Linux barrier to Apple Silicon (`MIDR_EL1` implementer `0x61`) instead.
-
-## Related
-
-- [Fix ARM Cortex-M and Windows-ARM backend routing and 26-bit Poly1305 mul16](/quest/m0/arm-target-routing-and-mul16.md) - companion target/CPU capability hardening

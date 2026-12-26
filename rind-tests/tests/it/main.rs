@@ -6,6 +6,7 @@
 //! that install a `#[global_allocator]` keep binaries of their own.
 
 mod aws_lc;
+mod build;
 mod cctv;
 #[cfg(all(feature = "ml-dsa", feature = "slh-dsa"))]
 #[path = "../common/mod.rs"]

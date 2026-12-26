@@ -1,8 +1,8 @@
 # Platforms
 
-rind has assembly for `aarch64`, `x86_64`, and 32-bit `arm` from ARMv7 on, and
-a portable Rust backend for every other architecture. CI tests Linux (glibc
-and musl) and Windows on `x86_64` and `aarch64`, macOS on `aarch64`,
+rind has assembly for `aarch64`, `x86_64`, and 32-bit `arm` from ARMv7 on
+except Cortex-M and Windows, and a portable Rust backend for every other
+target. CI tests Linux (glibc and musl) and Windows on `x86_64` and `aarch64`, macOS on `aarch64`,
 Windows on 32-bit `x86`, iOS in the simulator on `aarch64`, Android on `aarch64`,
 `armv7`, ARMv5TE, `x86_64`, and 32-bit `x86`, all but the `x86` ones under qemu, and
 Linux on `armv7`, big-endian `s390x`, and `riscv64gc` under qemu. CI builds for
@@ -83,8 +83,9 @@ iOS devices and the `x86_64` iOS simulator without running them. Builds for
   512-bit registers are in use. rind still runs a 512-bit kernel there
   wherever the core has the features it needs, without having measured
   whether that slows other work sharing the core.
-- 32-bit `arm` from ARMv7 on (tested on `armv7-unknown-linux-gnueabihf` and
-  `armv7-linux-androideabi`) runs portable Rust instead, mostly from
+- Little-endian 32-bit `arm` from ARMv7 on, in the A and R profiles and ELF
+  objects (tested on `armv7-unknown-linux-gnueabihf` and
+  `armv7-linux-androideabi`), runs portable Rust instead, mostly from
   [libcrux] (see [ALGORITHMS.md](../ALGORITHMS.md)), and needs no CPU features. RSA's
   Montgomery multiplication runs [aws-lc]'s assembly, with NEON where the CPU
   has it. Where
@@ -99,8 +100,9 @@ iOS devices and the `x86_64` iOS simulator without running them. Builds for
   NEON, X25519's shared secret runs [BoringSSL]'s assembly. SHA-3's, ML-KEM's,
   and ML-DSA's Keccak-f runs [OpenSSL]'s assembly, on NEON where the CPU has it.
   That assembly, the constant-time compares' included, is A32 on every
-  target, though `armv7-linux-androideabi` and the `thumbv7` targets build
-  Rust as Thumb-2, so the compares' proofs (see
+  target, though `armv7-linux-androideabi` and targets such as
+  `thumbv7neon-unknown-linux-gnueabihf` build Rust as Thumb-2, so the
+  compares' proofs (see
   [proofs/README.md](../proofs/README.md)), which hold for a caller in either
   instruction set, cover every target.
 
@@ -116,8 +118,11 @@ iOS devices and the `x86_64` iOS simulator without running them. Builds for
   markers once either flag stabilizes.
 
 - Every other architecture, big-endian `aarch64` and `arm`, whose assembly
-  assumes little-endian, and `arm` before ARMv7, which rind's ARMv7 assembly
-  does not run on, run the portable backend: what 32-bit `arm` runs without
+  assumes little-endian, `arm` before ARMv7, which rind's ARMv7 assembly
+  does not run on, every Cortex-M (`thumbv6m`, `thumbv7m`, `thumbv7em`, and
+  `thumbv8m.*`), which has no A32 instruction set, and 32-bit `arm` for
+  Windows and Apple's platforms, whose objects are not ELF, run the portable
+  backend: what 32-bit `arm` runs without
   NEON and the crypto extension, with portable Rust in place of the assembly
   `arm` always runs (see [ALGORITHMS.md](../ALGORITHMS.md)). It needs no CPU
   features, `rind::cpu::has_aes_hardware()` is false, and rind-rustls and
@@ -233,11 +238,14 @@ rind has no masked multiply for the cores whose multiplier finishes early for
 some operands, so it is not constant-time on them. The one exception built is
 the portable backend's 26-bit Poly1305 (`low::generic::poly1305_32`), which
 builds each product from 16-bit halves where build.rs sets `rind_mul16`:
-plain 32-bit `mul`s on `thumbv6m`, which has no `umull`, and the same `mul`s
-with bit 31 set on ARMv4T and ARMv5TE (`rind_mul16_top`), which misses every
+plain 32-bit `mul`s on `thumbv6m` and `thumbv8m.base`, which have no `umull`,
+and `thumbv7m`, whose Cortex-M3 ends it early, and the same `mul`s with bit 31
+set on ARMv4T and ARMv5TE (`rind_mul16_top`), which misses every
 early-out row of [XScale] Table 10-6 and the ARM7TDMI's. `admin/ct-vartime`
-scans that code, but those cores run HACL*'s Poly1305 until a board times
-this one faster there, so the cores below keep their exposure:
+scans that code on `thumbv6m` and ARMv5TE. On those cores only
+ChaCha20-Poly1305 sealed in pieces (`aead::Sealer`) runs it: one-shot Poly1305
+runs HACL*'s until a board times this one faster there, so the cores below keep
+their exposure:
 
 - `aarch64`: Arm's Cortex-A53 (Raspberry Pi 3 and Zero 2 W), whose 64-bit
   multiply takes a cycle longer when both operands exceed 32 bits, as measured
@@ -323,6 +331,21 @@ this one faster there, so the cores below keep their exposure:
   or LTO setting, nor 32-bit RISC-V, which has no conditional move either and
   is checked only in the 26-bit Poly1305
   ([rind#2648](https://github.com/kixel-ai/rind/issues/2648)).
+- `thumbv7m`: Arm's Cortex-M3, whose `umull` and `smull` take 3 to 5 cycles
+  and `umlal` and `smlal` 4 to 7, ending early by the size of their operands
+  (Arm DDI 0337, "Cortex-M3 instructions"; [BearSSL ctmul]). Every algorithm
+  that multiplies secrets to 64 bits, such as X25519, Ed25519, the NIST curves,
+  RSA, ML-DSA, and one-shot Poly1305, runs them on secrets; the 26-bit Poly1305
+  above is the one exception.
+- `thumbv8m.base`: Arm's Cortex-M23, which has no `umull`, so the same
+  algorithms call `__aeabi_lmul`, whose timing nothing documents. Nothing scans
+  this target's build: the checks of `thumbv6m`'s, for that routine's branches
+  and for a select compiled to a branch, do not cover it.
+- `thumbv7em` and `thumbv8m.main`: Arm lists one cycle for every multiply of
+  the Cortex-M4 (Arm DDI 0439, "Cortex-M4 instructions"), and rind takes the
+  other cores of these targets, such as the Cortex-M7 and M33, to multiply in
+  fixed time too, without having found Arm's timing for them. rind runs no
+  constant-time check on either target.
 - Xtensa: Cadence and Espressif publish no instruction timing for the
   ESP32-S3's LX7, so rind cannot say whether its `mull` and `muluh` take the
   same time for every operand. The 26-bit Poly1305 runs there on them, and

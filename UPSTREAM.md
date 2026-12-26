@@ -49,11 +49,11 @@ Each upstream rind changes, with where its fork is vendored or pinned and where 
 
 ### Build scripts cannot see ARM's `v7` target feature
 
-- **Breaks:** stable Rust leaves the unstable `v7` feature out of `CARGO_CFG_TARGET_FEATURE`, so a build script cannot tell an ARMv7 target from an earlier one by feature.
-- **Reproduce:** `rustc --print cfg --target armv7-unknown-linux-gnueabihf` on stable names no `v7`, which is what a build script sees.
-- **Workaround:** `rind/build.rs` reads the version from the target triple.
+- **Breaks:** stable Rust leaves the unstable `v7` and `mclass` features out of `CARGO_CFG_TARGET_FEATURE`, so a build script cannot tell an ARMv7 target from an earlier one, or a Cortex-M from an A- or R-profile core, by feature.
+- **Reproduce:** `rustc --print cfg --target armv7-unknown-linux-gnueabihf` on stable names no `v7`, nor `--target thumbv7m-none-eabi` an `mclass`, which is what a build script sees.
+- **Workaround:** `rind/build.rs` reads the version and profile from the target triple.
 - **Reported:** [rust-lang/rust#150246](https://github.com/rust-lang/rust/issues/150246), the tracking issue for the unstable ARM target features, `v7` among them.
-- **Goes when:** the `v7` target feature is stable.
+- **Goes when:** the `v7` and `mclass` target features are stable.
 
 ### Build scripts cannot see Zmmul or ARMv4T and ARMv5TE
 
