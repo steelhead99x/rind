@@ -1,4 +1,20 @@
 [[verified]]
+_order = 8900
+library = "rind"
+id = "rsa2048-verify-x86-64-legacy"
+theorems = [
+    "rind.x86_64.rsa_signature_from_pkcs1_load_spec",
+    "rind.x86_64.rsa2048_pkcs1_sha256_verify_spec",
+]
+operations = ["rsa2048-pkcs1-sha256-verify", "rsa2048-pss-sha256-verify", "rsa2048-load-spki"]
+arch = "x86_64"
+since = "871353c8f83b7d64ff0921f83751d12b990396ce"
+status = "assumed"
+note = "results before #2132 ran older builds of VG's routines, whose proofs rind has since replaced"
+proof = "rind's Lean proof of its signature API's RSA-2048 over the build of VG's routines that replaced the one these results ran"
+link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/RsaApi.lean"
+
+[[verified]]
 _order = 9000
 library = "rind"
 id = "rsa2048-pkcs1-sha256-verify-x86-64"
@@ -8,8 +24,7 @@ theorems = [
 ]
 operations = ["rsa2048-pkcs1-sha256-verify"]
 arch = "x86_64"
-since = "871353c8f83b7d64ff0921f83751d12b990396ce"
-status = "assumed"
+since = "08b202989934a8f8c32f0b8c945eaed0734b31a8"
 proof = "rind's Lean proof, through Aeneas and a hand model of the cell that holds the key's encoding, of its signature API's RSASSA-PKCS1-v1_5 SHA-256 verification with RSA-2048 keys against RFC 8017, PKCS#1 DER decoding, key loading's checks, R^2 mod n (by rind's Rust or, with BMI2 and ADX, pyca/verified-garbage's routine), and -n^-1 mod 2^64 included, down to s2n-bignum's, rind's, and pyca/verified-garbage's routines, composed with s2n-bignum's HOL Light proofs of bignum_kmul_16_32, bignum_kmul_32_64, bignum_ksqr_16_32, bignum_ksqr_32_64, bignum_emontredc_8n, bignum_optsub, bignum_cmp_lt, bignum_bitsize, and bignum_negmodinv, of s2n-bignum's own object code, which rind transliterates, rind's Lean proofs of bn_mul4x_mont, bn_sqr8x_mont, and bn_sqr8x_internal on VG's x86_64 model and of bn_mul_mont_nohw on Kraken's, and pyca/verified-garbage's Lean proof of vg_rsa_public_precompute_adx and, with AVX-512 IFMA, of vg_rsa_public_precomputed_checked_ifma against its model of its own machine code, which rind vendors"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/RsaApi.lean"
 
@@ -23,9 +38,25 @@ theorems = [
 ]
 operations = ["rsa2048-pss-sha256-verify"]
 arch = "x86_64"
-since = "871353c8f83b7d64ff0921f83751d12b990396ce"
-status = "assumed"
+since = "08b202989934a8f8c32f0b8c945eaed0734b31a8"
 proof = "rind's Lean proof, through Aeneas and a hand model of the cell that holds the key's encoding, of its signature API's RSASSA-PSS SHA-256 verification with RSA-2048 keys against RFC 8017, MGF1 and H' with SHA-256 and a 32-byte salt, PKCS#1 DER decoding, key loading's checks, R^2 mod n (by rind's Rust or, with BMI2 and ADX, pyca/verified-garbage's routine), and -n^-1 mod 2^64 included, down to s2n-bignum's, rind's, and pyca/verified-garbage's routines and its SHA-256 routines, composed with s2n-bignum's HOL Light proofs of bignum_kmul_16_32, bignum_kmul_32_64, bignum_ksqr_16_32, bignum_ksqr_32_64, bignum_emontredc_8n, bignum_optsub, bignum_cmp_lt, bignum_bitsize, and bignum_negmodinv, of s2n-bignum's own object code, which rind transliterates, rind's Lean proofs of bn_mul4x_mont, bn_sqr8x_mont, and bn_sqr8x_internal on VG's x86_64 model and of bn_mul_mont_nohw on Kraken's, pyca/verified-garbage's Lean proof of vg_rsa_public_precompute_adx and, with AVX-512 IFMA, of vg_rsa_public_precomputed_checked_ifma against its model of its own machine code, which rind vendors, rind's Lean proof of ct_compare_16, and rind's SHA-256 proofs on every path, with padding in Lean, HOL Light for SHA extensions and AVX2 and Lean for AVX, SSSE3 and scalar compression against FIPS 180-4"
+link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/RsaApi.lean"
+
+[[verified]]
+_order = 10900
+library = "rind"
+id = "rsa2048-sign-x86-64-legacy"
+theorems = [
+    "rind.x86_64.rsa2048_key_pair_from_pkcs1_spec",
+    "rind.x86_64.rsa2048_pkcs1_sha256_sign_spec",
+]
+operations = ["rsa2048-pkcs1-sha256-sign", "rsa2048-pss-sha256-sign", "rsa2048-load-pkcs8"]
+arch = "x86_64"
+cpu = ["bmi2", "adx"]
+since = "1d639fb01bbf24b258b454cdd01880e04025115e"
+status = "assumed"
+note = "results before #2132 ran older builds of VG's routines, whose proofs rind has since replaced, and those before #2238 gathered powers through intrinsics"
+proof = "rind's Lean proof of its signature API's RSA-2048 over the build of VG's routines that replaced the one these results ran"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/RsaApi.lean"
 
 [[verified]]
@@ -39,8 +70,7 @@ theorems = [
 operations = ["rsa2048-pkcs1-sha256-sign"]
 arch = "x86_64"
 cpu = ["bmi2", "adx"]
-since = "1d639fb01bbf24b258b454cdd01880e04025115e"
-status = "assumed"
+since = "4011f8c788dbc6664aee0b556b3eea42185a2940"
 proof = "rind's Lean proof, through Aeneas and a hand model of the cell that holds the key's encoding, of its signature API's RSASSA-PKCS1-v1_5 SHA-256 signing against RFC 8017, for keys whose factors are 1024-bit primes, as loading does not check, the benchmark's PKCS#1 key's DER decoding, which rind's Lean proof shows accepts only DER, the canonical encoding of the key it reads, numerical key checks, and Montgomery constants, RSASP1 by the CRT, proven equal to m^d mod n, its fixed-window exponentiation and table gather, and the fault check included, down to s2n-bignum's and pyca/verified-garbage's routines, composed with s2n-bignum's HOL Light proofs of bignum_kmul_16_32, bignum_kmul_32_64, bignum_ksqr_16_32, bignum_ksqr_32_64, bignum_emontredc_8n, bignum_optsub, bignum_cmp_lt, bignum_bitsize, bignum_negmodinv, bignum_montifier, word_recip, bignum_modsub, bignum_montredc, bignum_mul, bignum_add, bignum_eq, bignum_digitsize, and bignum_copy_row_from_table, of s2n-bignum's own object code, which rind transliterates, and pyca/verified-garbage's Lean proof of vg_rsa_public_precompute_adx and, with AVX-512 IFMA, of vg_rsa_private_crt_precomputed_ifma, vg_rsa_private_crt_precomputed_ifma512, and vg_rsa_public_precomputed_checked_ifma against its model of its own machine code, which rind vendors"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/RsaApi.lean"
 
@@ -55,8 +85,7 @@ theorems = [
 operations = ["rsa2048-pss-sha256-sign"]
 arch = "x86_64"
 cpu = ["bmi2", "adx"]
-since = "1d639fb01bbf24b258b454cdd01880e04025115e"
-status = "assumed"
+since = "4011f8c788dbc6664aee0b556b3eea42185a2940"
 proof = "rind's Lean proof, through Aeneas and a hand model of the cell that holds the key's encoding, of its signature API's RSASSA-PSS SHA-256 signing against HACL*'s Spec.RSAPSS, for keys whose factors are 1024-bit primes, as loading does not check, EMSA-PSS-ENCODE with MGF1 and H with SHA-256 and a 32-byte salt, the salt's draw left out, the benchmark's PKCS#1 key's DER decoding, which rind's Lean proof shows accepts only DER, the canonical encoding of the key it reads, numerical key checks, and Montgomery constants, RSASP1 by the CRT, proven equal to m^d mod n, its fixed-window exponentiation and table gather, and the fault check included, down to s2n-bignum's and pyca/verified-garbage's routines and its SHA-256 routines, composed with s2n-bignum's HOL Light proofs of bignum_kmul_16_32, bignum_kmul_32_64, bignum_ksqr_16_32, bignum_ksqr_32_64, bignum_emontredc_8n, bignum_optsub, bignum_cmp_lt, bignum_bitsize, bignum_negmodinv, bignum_montifier, word_recip, bignum_modsub, bignum_montredc, bignum_mul, bignum_add, bignum_eq, bignum_digitsize, and bignum_copy_row_from_table, of s2n-bignum's own object code, which rind transliterates, pyca/verified-garbage's Lean proof of vg_rsa_public_precompute_adx and, with AVX-512 IFMA, of vg_rsa_private_crt_precomputed_ifma, vg_rsa_private_crt_precomputed_ifma512, and vg_rsa_public_precomputed_checked_ifma against its model of its own machine code, which rind vendors, and rind's SHA-256 proofs on every path, with padding in Lean, HOL Light for SHA extensions and AVX2 and Lean for AVX, SSSE3 and scalar compression against FIPS 180-4"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/RsaApi.lean"
 
@@ -69,7 +98,7 @@ theorems = [
 ]
 operations = ["rsa2048-load-spki"]
 arch = "x86_64"
-status = "assumed"
+since = "08b202989934a8f8c32f0b8c945eaed0734b31a8"
 proof = "rind's Lean proof, through Aeneas and a hand model of the cell that holds the key's encoding, of its signature API's RSA public key loading from SubjectPublicKeyInfo DER, whose decoding rind's Lean proof shows accepts only DER, the canonical encoding of the container it reads, refusing what does not decode, refusing a key it holds only when its modulus is not odd and of 1017 to 8192 bits or its exponent is not odd, from 3 to below 2^33, and at most eight bytes, and otherwise loading that key, R^2 mod n, by rind's Rust or, with BMI2 and ADX, pyca/verified-garbage's routine, and -n^-1 mod 2^64 included, composed with s2n-bignum's HOL Light proof of bignum_negmodinv, of s2n-bignum's own object code, which rind transliterates, and pyca/verified-garbage's Lean proof of vg_rsa_public_precompute_adx against its model of its own machine code, which rind vendors"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/RsaApi.lean"
 
@@ -83,7 +112,7 @@ theorems = [
 operations = ["rsa2048-load-pkcs8"]
 arch = "x86_64"
 cpu = ["bmi2", "adx"]
-status = "assumed"
+since = "08b202989934a8f8c32f0b8c945eaed0734b31a8"
 proof = "rind's Lean proof through Aeneas and a hand model of the cell that holds the key's encoding, for 1024-bit primes, of PKCS#8 and RSAPrivateKey DER decoding, with attributes opaque, the exact width and RFC 8017 consistency checks, and the loaded key pair and its Montgomery constants, including the CRT values where AVX-512 IFMA sets them up, composed with s2n-bignum's HOL Light proofs of bignum_bitsize, bignum_cmp_lt, bignum_emontredc_8n, bignum_eq, bignum_kmul_16_32, bignum_kmul_32_64, bignum_ksqr_16_32, bignum_ksqr_32_64, bignum_montifier, bignum_montredc, bignum_mul, bignum_negmodinv, bignum_optsub, and word_recip, of s2n-bignum's own object code, which rind transliterates, and pyca/verified-garbage's Lean proof of vg_rsa_public_precompute_adx against its model of its own machine code, which rind vendors"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/RsaLoad.lean"
 
@@ -117,7 +146,6 @@ operations = ["rsa2048-pkcs1-sha256-verify", "rsa2048-pss-sha256-verify"]
 arch = "aarch64"
 cpu = ["aes", "pmull", "sha2"]
 since = { added = "proofs/Rind/Aarch64/Rsa.lean" }
-status = "assumed"
 proof = "rind's Lean proof, through Aeneas and a hand model of the cell that holds the key's encoding, of its signature API's RFC 8017 verification with SHA-256, PKCS#1 v1.5 or PSS with MGF1-SHA256 and a 32-byte salt, for the key its PKCS#1 public key loading proof returns, DER decoding, key checks, R^2 mod n, and -n^-1 mod 2^64 included, down to aws-lc's bn_mul_mont, s2n-bignum's and pyca/verified-garbage's routines and its SHA-256 routines, composed with rind's Lean proof of the aws-lc bn_mul_mont dispatch and its generic, 4x and sqr8x paths on rind's unaudited ArmPilot slice of Arm's Sail model through aapcs64_call, s2n-bignum's HOL Light proofs of bignum_negmodinv and bignum_cmp_lt of s2n-bignum's own object code, which rind transliterates, pyca/verified-garbage's Lean proof of vg_rsa_public_precompute, of its own machine code, which rind vendors, on ArmPilot through rind's unaudited lift, and rind's Lean proofs of its 16-byte comparison and of aws-lc's sha256_block_data_order_hw, which rind runs with the crypto extension, on ArmPilot through its own unaudited lift, against FIPS 180-4"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
 
@@ -134,7 +162,6 @@ operations = ["rsa2048-pkcs1-sha256-verify", "rsa2048-pss-sha256-verify"]
 arch = "aarch64"
 os = "linux"
 since = { added = "proofs/Rind/Aarch64/Rsa.lean" }
-status = "assumed"
 proof = "rind's Lean proof, through Aeneas and a hand model of the cell that holds the key's encoding, of its signature API's RFC 8017 verification with SHA-256, PKCS#1 v1.5 or PSS with MGF1-SHA256 and a 32-byte salt, for the key its PKCS#1 public key loading proof returns, DER decoding, key checks, R^2 mod n, and -n^-1 mod 2^64 included, down to aws-lc's bn_mul_mont, s2n-bignum's and pyca/verified-garbage's routines and its SHA-256 routines, composed with rind's Lean proof of the aws-lc bn_mul_mont dispatch and its generic, 4x and sqr8x paths on rind's unaudited ArmPilot slice of Arm's Sail model through aapcs64_call, s2n-bignum's HOL Light proofs of bignum_negmodinv and bignum_cmp_lt of s2n-bignum's own object code, which rind transliterates, pyca/verified-garbage's Lean proof of vg_rsa_public_precompute, of its own machine code, which rind vendors, on ArmPilot through rind's unaudited lift, and rind's Lean proofs of its 16-byte comparison and of aws-lc's sha256_block_data_order_hw or sha256_block_data_order_nohw, selected by the crypto extension check, on ArmPilot through its own unaudited lift, against FIPS 180-4"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
 
@@ -148,7 +175,6 @@ theorems = [
 operations = ["rsa2048-load-spki"]
 arch = "aarch64"
 since = { added = "proofs/Rind/Aarch64/Rsa.lean" }
-status = "assumed"
 proof = "rind's Lean proof, through Aeneas and a hand model of the cell that holds the key's encoding, of its signature API's RSA public key loading from SubjectPublicKeyInfo DER, whose decoding rind's Lean proof shows accepts only DER, the canonical encoding of the container it reads, refusing what does not decode, refusing a key it holds only when its modulus is not odd and of 1017 to 8192 bits or its exponent is not odd, from 3 to below 2^33, and at most eight bytes, and otherwise loading that key, R^2 mod n by pyca/verified-garbage's routine, and -n^-1 mod 2^64 included, composed with s2n-bignum's HOL Light proof of bignum_negmodinv, of s2n-bignum's own object code, which rind transliterates, and pyca/verified-garbage's Lean proof of vg_rsa_public_precompute, of its own machine code, which rind vendors, on rind's unaudited ArmPilot slice of Arm's Sail model through rind's unaudited lift"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/VgRsaAudit.lean"
 
@@ -164,7 +190,6 @@ operations = ["rsa2048-pkcs1-sha256-sign"]
 arch = "aarch64"
 cpu = ["aes", "pmull", "sha2"]
 since = "d74c1239680c062ae041992c12d8cf9bc9579aed"
-status = "assumed"
 proof = "Lean proves PKCS#1 key loading separately from RFC 8017 PKCS#1 v1.5 SHA-256 signing. The cell that holds the key's encoding is hand-modelled. Signing covers RSA-2048 keys whose factors are 1024-bit primes, as loading does not check, and the CRT, proven equal to m^d mod n, fixed-window exponentiation, table gathering and the fault check. The proofs use rind's Lean proof of aws-lc's bn_mul_mont on rind's unaudited ArmPilot slice of Arm's Sail model, VG's vg_rsa_public_precompute on that model through rind's unaudited lift, and s2n-bignum's bignum_bitsize, bignum_cmp_lt, bignum_eq, bignum_montifier, bignum_montredc, bignum_mul, bignum_negmodinv, bignum_optsub and word_recip, plus bignum_add, bignum_demont, bignum_digitsize, bignum_modsub, bignum_copy_row_from_table, bignum_copy_row_from_table_16, bignum_copy_row_from_table_32, bignum_copy_row_from_table_8n and aws-lc's sha256_block_data_order_hw."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
 
@@ -180,7 +205,6 @@ operations = ["rsa2048-pss-sha256-sign"]
 arch = "aarch64"
 cpu = ["aes", "pmull", "sha2"]
 since = "d74c1239680c062ae041992c12d8cf9bc9579aed"
-status = "assumed"
 proof = "Lean proves PKCS#1 key loading separately from PSS SHA-256 signing against HACL*'s Spec.RSAPSS. The cell that holds the key's encoding is hand-modelled. PSS uses a 32-byte salt and excludes the random draw. Signing covers RSA-2048 keys whose factors are 1024-bit primes, as loading does not check, and the CRT, proven equal to m^d mod n, fixed-window exponentiation, table gathering and the fault check. The proofs use rind's Lean proof of aws-lc's bn_mul_mont on rind's unaudited ArmPilot slice of Arm's Sail model, VG's vg_rsa_public_precompute on that model through rind's unaudited lift, and s2n-bignum's bignum_bitsize, bignum_cmp_lt, bignum_eq, bignum_montifier, bignum_montredc, bignum_mul, bignum_negmodinv, bignum_optsub and word_recip, plus bignum_add, bignum_demont, bignum_digitsize, bignum_modsub, bignum_copy_row_from_table, bignum_copy_row_from_table_16, bignum_copy_row_from_table_32, bignum_copy_row_from_table_8n and aws-lc's sha256_block_data_order_hw."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
 
@@ -197,7 +221,6 @@ arch = "aarch64"
 os = "linux"
 cpu = ["aes", "pmull", "sha2"]
 since = "d74c1239680c062ae041992c12d8cf9bc9579aed"
-status = "assumed"
 proof = "Lean proves PKCS#8 key loading separately from RFC 8017 PKCS#1 v1.5 SHA-256 signing. The cell that holds the key's encoding is hand-modelled. Signing covers RSA-4096 keys whose factors are 2048-bit primes, as loading does not check, and the CRT, proven equal to m^d mod n, fixed-window exponentiation, table gathering and the fault check. The proof takes messages of at most 2^64 - 1 bits, as SHA-256 does. The proofs use rind's Lean proof of aws-lc's bn_mul_mont on rind's unaudited ArmPilot slice of Arm's Sail model, VG's vg_rsa_public_precompute on that model through rind's unaudited lift, and s2n-bignum's bignum_bitsize, bignum_cmp_lt, bignum_eq, bignum_montifier, bignum_montredc, bignum_mul, bignum_negmodinv, bignum_optsub and word_recip, plus bignum_add, bignum_demont, bignum_digitsize, bignum_modsub, bignum_copy_row_from_table, bignum_copy_row_from_table_16, bignum_copy_row_from_table_32, bignum_copy_row_from_table_8n and aws-lc's sha256_block_data_order_hw."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
 
@@ -214,7 +237,6 @@ arch = "aarch64"
 os = "linux"
 cpu = ["aes", "pmull", "sha2"]
 since = "af80bcb3e23d33333fb5cbefc80b8ad8938328b5"
-status = "assumed"
 proof = "Lean proves PKCS#1 public key loading separately from RFC 8017 RSAES-OAEP encryption with SHA-256, for MGF1 too, under any key that loads. For the 32-byte seed the system source drew, the ciphertext is the RFC's, a message too long for the modulus is WrongLength and a failed draw is RngFailed. The proof assumes the draw returns, says nothing of the seed's randomness, and takes labels of at most 2^64 - 1 bits, as SHA-256 does. The proofs use rind's Lean proof of aws-lc's bn_mul_mont on rind's unaudited ArmPilot slice of Arm's Sail model, VG's vg_rsa_public_precompute on that model through rind's unaudited lift, and s2n-bignum's bignum_negmodinv and bignum_cmp_lt, plus aws-lc's sha256_block_data_order_hw."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
 
@@ -231,7 +253,6 @@ arch = "aarch64"
 os = "linux"
 cpu = ["aes", "pmull", "sha2"]
 since = "af80bcb3e23d33333fb5cbefc80b8ad8938328b5"
-status = "assumed"
 proof = "Lean proves PKCS#1 private key loading separately from RFC 8017 RSAES-OAEP decryption with SHA-256, for MGF1 too. Decryption covers RSA-2048 keys whose factors are 1024-bit primes, as loading does not check, and the CRT, proven equal to c^d mod n, fixed-window exponentiation, table gathering and the fault check. It returns the RFC's message, or DecryptFailed for every ciphertext the RFC refuses. The proof takes labels of at most 2^64 - 1 bits, as SHA-256 does, and does not show that the padding check runs in constant time. The proofs use rind's Lean proof of aws-lc's bn_mul_mont on rind's unaudited ArmPilot slice of Arm's Sail model, VG's vg_rsa_public_precompute on that model through rind's unaudited lift, and s2n-bignum's bignum_bitsize, bignum_cmp_lt, bignum_eq, bignum_montifier, bignum_montredc, bignum_mul, bignum_negmodinv, bignum_optsub and word_recip, plus bignum_add, bignum_demont, bignum_digitsize, bignum_modsub, bignum_copy_row_from_table, bignum_copy_row_from_table_16, bignum_copy_row_from_table_32, bignum_copy_row_from_table_8n, rind's byte comparison and aws-lc's sha256_block_data_order_hw."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
 
@@ -245,7 +266,6 @@ theorems = [
 operations = ["rsa2048-load-pkcs8"]
 arch = "aarch64"
 since = "d74c1239680c062ae041992c12d8cf9bc9579aed"
-status = "assumed"
 proof = "Lean proves PKCS#8 key loading, including DER decoding, consistency checks, CRT and Montgomery precomputation and public-key projection. The cell that holds the key's encoding is hand-modelled. It uses rind's Lean proof of aws-lc's bn_mul_mont on rind's unaudited ArmPilot slice of Arm's Sail model, VG's vg_rsa_public_precompute on that model through rind's unaudited lift, and s2n-bignum's bignum_bitsize, bignum_cmp_lt, bignum_eq, bignum_montifier, bignum_montredc, bignum_mul, bignum_negmodinv, bignum_optsub and word_recip."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/VgRsaAudit.lean"
 
@@ -271,6 +291,5 @@ theorems = [
 ]
 operations = ["rsa2048-pkcs1-sha256-verify", "rsa2048-pss-sha256-verify", "rsa2048-load-spki"]
 arch = "portable"
-status = "assumed"
 proof = "rind's Lean proof, through Aeneas and a hand model of the cell that holds the key's encoding, of its signature API's RFC 8017 verification with SHA-256, PKCS#1 v1.5 or PSS with MGF1-SHA256 and a 32-byte salt, and of RSA public key loading from PKCS#1 and SubjectPublicKeyInfo DER, the modulus and exponent checks, R^2 mod n and -n^-1 mod the limb radix included, down to low::generic::mont's products and reductions on 64-bit limbs and, as armv7a-none-eabi translates them, on 32-bit limbs, where loading a key also encodes its PKCS#1 DER, and the shared proof establishes the eager encoding succeeds"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Portable/Rsa.lean"

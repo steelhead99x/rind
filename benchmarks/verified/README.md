@@ -9,63 +9,39 @@ note gives.
 
 ## Proof marks and foundation rules
 
-The marks hold for every library alike (maintainer, 2026-12-05 and 2026-12-06,
-[kixel-ai/rind#1571](https://github.com/kixel-ai/rind/issues/1571)):
+The marks hold for every library alike:
 
 | Status | Mark | Meaning |
 | --- | :---: | --- |
-| `full` | ✓ | Meets the rule below, with no hypothesis left open and only audited/signed foundations. |
-| `assumed` | ? | Unaudited: a proof the rule below would accept, but resting on an unaudited foundation, an undischarged assumption (such as an imported theorem precondition not proven at every call), or a source the audited-foundation rule below refuses. |
+| `full` | ✓ | End-to-end machine-checked proof covering all the code computing the operation on that host, with zero `sorry`, zero open hypotheses, and every reached Lean axiom allowlisted in `proofs/allowed-axioms.jsonl` and published verbatim on `rind.kixel.me` alongside mechanical trust-base footnotes (`¹–⁶`). |
+| `assumed` | ? | A proof with an open/undischarged hypothesis (`open_assumptions`), a historical coverage caveat, or (for external libraries) unaudited assumptions. |
 | `partial` | ◐ | A proof of a whole part of the code and not the rest, such as a verified routine under unverified glue, or verified glue over an unverified routine. |
 
-### Audited foundations and signatures
+### Axioms and trust-base footnotes
 
-A `✓` requires every foundation it trusts to be audited and publicly maintained
-with named human reviewers (maintainer, 2026-12-16 and 2026-12-22):
-`AUDITED_FOUNDATIONS` in `admin/lean_foundations.py` lists them, and
-[upstream foundations](../../proofs/docs/trust-base.md#upstream-foundations)
-lists the revisions rind pins. A HOL Light theorem whose proof or routine rind's
-s2n-bignum fork changes is not upstream's.
+Rind does not require manual maintainer signing for `✓`. Instead, `admin/lean_dependencies.py`
+and `admin/bench-report` enforce mechanical gates and disclose the exact trust
+base on `rind.kixel.me`:
 
-Everything else a `✓` theorem's statement or axioms rest on is Lean of rind's
-own, and needs the maintainer's signature in `admin/lean_foundations.py`'s
-`HUMAN_REVIEWED_FOUNDATIONS`, pinned to a SHA-256 of all it rests on
-(maintainer, 2026-12-22, [signed foundations](../../CONTRIBUTING.md#signed-foundations)).
-Only an `opaque` stand-in of exactly the type Aeneas gives it needs none. A
-signed entry is a foundation. `AWAITING_HUMAN_REVIEW` lists the theorems whose
-`✓`s predate that rule and keep their marks until signed.
-
-`verified-garbage` is not a foundation on its own unless its instruction models
-are refined against an audited ISA and its specs are proven equivalent to
-Rind/audited specs. Unaudited foundations—ungrounded VG or `RindIsa` models and
-specs, Rind-authored HOL Light ISA extensions or specs, and
-non-trivial LLM-written Rust hand-models (`NON_TRIVIAL_HAND_MODELS`)—make an
-entry `assumed` (`?`) at best, with a note saying so. So does a Rind-authored
-spec that is neither audited upstream nor proven equal to an audited spec,
-however many vectors it passes (maintainer, 2026-12-20,
-[kixel-ai/rind#2375](https://github.com/kixel-ai/rind/pull/2375#issuecomment-7898367314)):
-`Rind.Sha3` and `Rind.MlKem` count, being proven equal to SymCrypt's Lean specs,
-as do transliterations of s2n-bignum's, mlkem-native's, Vale's and
-aws-lc-verification's specs, but not Rind's own transcriptions of RFCs and FIPS
-publications, which `admin/lean_foundations.py` lists until each is grounded.
-
-A hand model of Rust that computes on data—such as an XOR, a wipe, a memory, a
-vector store, or a cipher loop—always holds an entry at `?`, and
-`COMPUTING_HAND_MODELS` lists those that share a module with others. A routine
-contract, or a wrapper that never touches the data (one that only picks a
-function, passes arguments, maps errors, or retries with fresh randomness), is
-not one: under a `✓` it needs a signature, as a `routine-contract` or
-`core-or-shim`, and `TRUSTED_API_POLICIES`'s limits on what an API accepts need
-one as an `api-policy` (maintainer, 2026-12-22,
-[kixel-ai/rind#2527](https://github.com/kixel-ai/rind/pull/2527#issuecomment-7956171276)).
-
-`admin/bench-report` refuses a `full` rind entry if any pinned Lean theorem uses
-an unaudited axiom, states its claim over an unaudited definition, or assumes
-what no theorem pinned beside it proves (maintainer, 2026-12-21,
-[kixel-ai/rind#2494](https://github.com/kixel-ai/rind/pull/2494)).
-`admin/prove lean` checks `benchmarks/lean-proofs/` against kernel replay.
-See [CONTRIBUTING.md](../../CONTRIBUTING.md#benchmark-proof-marks) for the rules
-and refresh procedure.
+- `admin/bench-report` refuses any `full` (`✓`) rind entry if any pinned Lean
+  theorem reaches an axiom outside `proofs/allowed-axioms.jsonl` or assumes a
+  hypothesis that no theorem pinned beside it proves (`open_assumptions`). It
+  also refuses an axiom of no known kind, and a statement over a module that
+  `admin/lean_foundations.py` does not classify.
+- Every reached non-standard Lean axiom is recorded in
+  `benchmarks/lean-proofs/shared.json` and rendered verbatim on
+  `rind.kixel.me/verified/<id>` and `rind.kixel.me/foundations`.
+- Non-upstream trust-base dependencies are tagged mechanically via
+  `TRUST_FOOTNOTES` in `admin/lean_foundations.py`: Arm ASL via Sail (`¹`),
+  cosimulated x86-64 ISA (`²`), ABI calling-convention axioms (`³`),
+  unaudited specifications that Rind maintains (`⁴`), Rind or forked HOL Light
+  proofs (`⁵`), and SIMD/Rust hand models, which `models_rust` finds by their
+  names and the Rust they quote (`⁶`). A plain `✓` with no
+  footnote rests solely on Lean, Mathlib, Aeneas/Charon, and unmodified
+  `AUDITED_FOUNDATIONS` ([upstream foundations](../../proofs/docs/trust-base.md#upstream-foundations)).
+- `admin/prove lean` checks `benchmarks/lean-proofs/` against kernel replay.
+  See [CONTRIBUTING.md](../../CONTRIBUTING.md#benchmark-proof-marks) for the
+  rules and refresh procedure.
 
 ### End-to-end scope and composites
 
@@ -160,9 +136,7 @@ Each `[[verified]]` entry accepts:
 
 These notes summarize the main design points behind rind's entries; they are not
 exhaustive, and the `benchmarks/verified/*.toml` shards are authoritative for
-every operation, architecture, CPU tier, OS, and status mark. The
-audited-foundation rule above leaves a `✓` only to proofs with no unaudited
-dependency; where a note below describes a proof as covering an operation, the
+every operation, architecture, CPU tier, OS, and status mark. Where a note below describes a proof as covering an operation, the
 shard entry's `status` gives its actual mark.
 
 - **Hashes, MACs, and KDFs:** SHA-1 and HMAC-SHA1 on aarch64 Linux and

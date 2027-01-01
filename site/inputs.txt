@@ -13,8 +13,6 @@ admin/lean_registry.py
 admin/tcb-allowlist
 admin/lean_axioms.py
 admin/lean_copies.py
-admin/foundation-sources.toml
-admin/foundation_sources.py
 admin/proof-quotes
 admin/verified.py
 proofs/allowed-axioms.jsonl
@@ -32,9 +30,6 @@ admin/lean_foundations.py
 benchmarks/gaps.toml
 benchmarks/lean-proofs/
 proofs/docs/trust-base.md
-proofs/Rind/X86_64/X25519Agreement.lean
-proofs/Rind/X86_64/Md5.lean
-proofs/Rind/X86_64/Sha3.lean
 benchmarks/verified/
 benchmarks/data/azure-arm.json
 benchmarks/data/azure-x64.json

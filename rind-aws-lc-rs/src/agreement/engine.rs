@@ -59,7 +59,6 @@ impl PrivateEngine {
     /// The key as a SEC1 `ECPrivateKey`, through the ECDSA key pair on its
     /// curve; `None` for X25519.
     pub(super) fn to_sec1(&self, id: AlgorithmId) -> Result<Vec<u8>, Unspecified> {
-        let pkcs8 = Wiped::new(self.to_pkcs8());
         use rind::ecdsa::sign;
         let algorithm = match id {
             AlgorithmId::EcdhP256 => &sign::P256_SHA256_ASN1,
@@ -67,6 +66,7 @@ impl PrivateEngine {
             AlgorithmId::EcdhP521 => &sign::P521_SHA512_ASN1,
             AlgorithmId::X25519 => return Err(Unspecified),
         };
+        let pkcs8 = Wiped::new(self.to_pkcs8());
         let pair = rind::ecdsa::KeyPair::from_pkcs8(algorithm, &pkcs8).map_err(unspecified)?;
         Ok(pair.to_sec1().as_ref().to_vec())
     }

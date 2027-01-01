@@ -137,61 +137,41 @@ export interface Gap {
 	reason: string | null;
 }
 
-// What the maintainer signed, and its Lean verbatim (legacy map keyed by declaration).
-export interface Foundation {
-	module: string;
-	declaration: string;
-	category: string;
-	reviewer: string;
-	date: string;
-	// Of the declaration and all it rests on.
-	sha256: string;
-	justification: string;
-	// What it restates, at which commit or version.
-	upstream?: string;
-	// How much hand-written Lean it rests on, itself included.
-	lines: number;
-	source: string;
+export interface TrustFootnote {
+	id: string;
+	symbol: string;
+	short: string;
+	title: string;
+	description: string;
 }
 
-export interface FoundationSource {
-	kind: "rust" | "standard" | "upstream" | "note";
-	label: string;
-	href?: string;
+export interface CatalogFootnote extends TrustFootnote {
+	count: number;
 }
 
-// One deduplicated Rind-authored foundation behind a ✓ proof (signed or awaiting signature).
-export interface AuditFoundation {
-	name: string;
-	module: string;
-	declaration: string;
-	targets: string[];
-	category: string;
-	axiom: boolean;
-	signed: boolean;
-	sha256: string;
-	// How much hand-written Lean it rests on, itself included.
-	lines: number;
-	// Non-blank, non-comment lines of this declaration alone.
-	own_lines: number;
-	source: string;
-	sources: FoundationSource[];
-	reviewer?: string;
-	date?: string;
-	justification?: string;
-	upstream?: string;
-}
-
-export interface CatalogFoundation extends AuditFoundation {
-	audits: { slug: string; title: string }[];
-}
-
-export interface FoundationCategory {
+export interface AxiomCategory {
 	id: string;
 	title: string;
-	axiom: boolean;
-	max_lines: number;
+	upstream: boolean;
 	description: string;
+}
+
+export interface AuditAxiom {
+	key: string;
+	module: string;
+	declaration: string;
+	category: string;
+	upstream_cat: boolean;
+	file: string;
+	href: string;
+	line: number;
+	lines: number;
+	source: string;
+	upstream?: string;
+}
+
+export interface CatalogAxiom extends AuditAxiom {
+	audits: { slug: string; title: string }[];
 }
 
 export interface LedgerAxiomFile {
@@ -221,14 +201,14 @@ export interface LedgerAxiomSection {
 	groups: LedgerAxiomGroup[];
 }
 
-export interface UnauditedSpec {
+export interface RindSpec {
 	module: string;
 	href: string;
 	standard: string;
 	definitions: string[] | null;
 }
 
-export interface ComputingModel {
+export interface HandModel {
 	label: string;
 	href: string;
 	kind: "declaration" | "file";
@@ -236,13 +216,15 @@ export interface ComputingModel {
 }
 
 export interface FoundationCatalog {
-	categories: FoundationCategory[];
-	checkmark_foundations: CatalogFoundation[];
-	checkmark_loc: number;
-	signed_loc: number;
+	footnotes: CatalogFootnote[];
+	axiom_categories: AxiomCategory[];
+	checkmark_axioms: CatalogAxiom[];
+	checkmark_axiom_loc: number;
+	custom_axiom_count: number;
+	upstream_axiom_count: number;
 	axiom_sections: LedgerAxiomSection[];
-	unaudited_specs: UnauditedSpec[];
-	computing_models: ComputingModel[];
+	rind_specs: RindSpec[];
+	hand_models: HandModel[];
 }
 
 export interface AuditTheorem {
@@ -261,12 +243,11 @@ export interface Audit {
 	scope: string;
 	claim: string;
 	theorems: AuditTheorem[];
-	foundations: AuditFoundation[];
-	reviewed_loc: number;
-	total_loc: number;
-	signed_count: number;
-	total_count: number;
-	awaiting: boolean;
+	axioms: AuditAxiom[];
+	axiom_count: number;
+	custom_axiom_count: number;
+	axiom_loc: number;
+	footnotes: TrustFootnote[];
 	upstream: { name: string; owner: string; pin: string; revision: string; link: string }[];
 	replay: { commit: string; date: string; url: string } | null;
 	hol_light: "used" | "not used";
@@ -279,6 +260,8 @@ export interface Report {
 	rule: string;
 	// Each mark's glyph and meaning, strongest first.
 	marks: Record<Status, { glyph: string; meaning: string }>;
+	// Mechanically derived trust-base footnotes shown beside ✓ marks.
+	footnotes: TrustFootnote[];
 	bins: { to: number | null; label: string; color: string }[];
 	// rind's times that are the fastest or within 10%, and of how many.
 	standing: [number, number];
@@ -299,8 +282,6 @@ export interface Report {
 		groups: { name: string; benchmarks: string[] }[];
 	} | null;
 	gaps: Gap[];
-	// The maintainer's review of each declaration of rind's own that a ✓ rests on, by the key `verified` lists.
-	foundations: Record<string, Foundation>;
 	foundation_catalog: FoundationCatalog;
 	audits: Audit[];
 	verified: {
@@ -316,10 +297,10 @@ export interface Report {
 		link: string;
 		// The module `link`'s proof is copied to for this target.
 		copy?: string | string[];
-		// The keys in `foundations` of what a ✓ rests on.
-		foundations?: string[];
-		// Whether a ✓ predates the maintainer's signatures and still awaits them.
-		awaiting_review?: boolean;
+		// Trust-base footnote IDs (¹–⁶) attached to this proof.
+		footnotes?: string[];
+		// Count of reached non-standard Lean axioms.
+		axiom_count?: number;
 	}[];
 	constant_time: ConstantTime;
 	replay: Replay | null;
@@ -396,7 +377,40 @@ export const questUrl = (path: string) => `${repoUrl}/blob/main${path}`;
 export const ratio = (r: number) => `${r.toFixed(2)}×`;
 
 // A proof's mark, by its index in `verified`.
+// The mark of a Rind proof with no open hypothesis: a ✓, until its scheduled rechecks fail.
+export const provenGlyph = (replay = report.replay): string => report.marks[replay?.state === "demoted" ? "assumed" : "full"].glyph;
 export const proofMark = (proof: number) => report.marks[report.verified[proof].status];
+
+const footnoteById = new Map(report.footnotes.map((f, i) => [f.id, { ...f, order: i }]));
+
+// Superscript footnote symbols (¹–⁶) for a set of footnote IDs, in canonical order.
+export function footnoteSymbols(ids: readonly string[] | undefined): string {
+	if (!ids?.length) return "";
+	return [...new Set(ids)]
+		.map((id) => footnoteById.get(id))
+		.filter((f): f is TrustFootnote & { order: number } => f !== undefined)
+		.sort((a, b) => a.order - b.order)
+		.map((f) => f.symbol)
+		.join("");
+}
+
+// A proof's glyph plus any trust-base superscript footnotes for ✓ entries.
+export function proofGlyph(proof: number): string {
+	const v = report.verified[proof];
+	const glyph = report.marks[v.status].glyph;
+	return v.status === "full" ? glyph + footnoteSymbols(v.footnotes) : glyph;
+}
+
+export function proofFootnoteSummary(proof: number): string {
+	const v = report.verified[proof];
+	if (v.status !== "full" || !v.footnotes?.length) return "";
+	const parts = v.footnotes
+		.map((id) => footnoteById.get(id))
+		.filter((f): f is TrustFootnote & { order: number } => f !== undefined)
+		.sort((a, b) => a.order - b.order)
+		.map((f) => `${f.symbol} ${f.short}`);
+	return parts.length ? ` (${parts.join(", ")})` : "";
+}
 
 export function staleProof(index: number | undefined, replay = report.replay) {
 	const p = index === undefined ? undefined : report.verified[index];
@@ -479,7 +493,7 @@ function cellText(t: Times & { proofs?: Host["proofs"] }, r: string, lib: string
 	const m = marks(t, r, lib);
 	const parts = [m.fastest ? `**${cell[0]}**` : cell[0]];
 	if (!m.fastest && t.fastest[r]) parts.push(`(${ratio(cell[2])})`);
-	if (m.proof !== undefined) parts.push(link(proofMark(m.proof).glyph, proofHref(m.proof)));
+	if (m.proof !== undefined) parts.push(link(proofGlyph(m.proof), proofHref(m.proof)));
 	const stale = staleProof(m.proof);
 	if (stale) parts.push(link("stale", stale.url));
 	const full = fullReplay(m.proof);
@@ -540,7 +554,7 @@ function markdown(): string {
 	return `${[
 		`# ${title}`,
 		lead,
-		`Each cell is the library's time, then its time over the fastest's where it is not the fastest. The fastest is in bold, ✓ marks code a published formal proof covers, ? one whose proof rests on unaudited, LLM-generated models or axioms or another stated assumption, ◐ one a proof covers only part of, and "gap N" names rind's gap in Known gaps. The full report, with its method, is [docs/benchmarks.md](${reportUrl}).`,
+		`Each cell is the library's time, then its time over the fastest's where it is not the fastest. The fastest is in bold, ✓ marks code a published formal proof covers (with superscript footnotes ¹–⁶ for non-upstream trust-base items), ? one with an open hypothesis or caveat, ◐ one a proof covers only part of, and "gap N" names rind's gap in Known gaps. The full report, with its method, is [docs/benchmarks.md](${reportUrl}).`,
 		"## Hosts",
 		table(
 			["Host", "CPU", "OS", "Measured"],
@@ -559,7 +573,7 @@ function markdown(): string {
 			report.gaps.map((g, i) => [`${i + 1}`, gapOperations(g), gapPlaces(g), gapRatio(g), decision(g)]),
 		),
 		"## Verified code",
-		"[Browse proofs by CPU](/verified) or [see what Rind’s proofs rest on](/rigor#foundations).",
+		"[Browse proofs by CPU](/verified) or [see every axiom and trust-base footnote](/foundations).",
 		...(warning(report.replay) ? [warning(report.replay) as string] : []),
 	].join("\n\n")}\n`;
 }

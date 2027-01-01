@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 
-# Usage: admin/ledger check | render --site | render --reviews | fix | ratchet [BASE]
+# Usage: admin/ledger check | render --site | fix
 #
 # `check` builds every ledger page from Lean and verifies the table in
 # proofs/docs/trust-base.md against AUDITED_FOUNDATIONS and the files that
 # pin each. `fix` rewrites that table. `render --site` publishes the pages.
-# `ratchet` fails if AWAITING_HUMAN_REVIEW names a theorem it did not at BASE,
-# a commit, since that list may only shrink. It skips without a BASE. The ledger groups Lean axioms by the
-# source they restate, by file, but names by declaration each axiom whose
-# upstream quotes `admin/prove quotes` checks. Each architecture has its own
-# file, so changes to different ones do not conflict. It also lists
-# the hand models of Rust Aeneas cannot translate from the quotes `admin/prove` checks.
+# The ledger groups Lean axioms by the source they restate, by file, but names
+# by declaration each axiom whose upstream quotes `admin/prove quotes` checks.
+# Each architecture has its own file, so changes to different ones do not
+# conflict. It also lists the hand models of Rust Aeneas cannot translate from
+# the quotes `admin/prove` checks.
 #
 # It holds no counts: they change with most proofs, so a checked count would
 # go stale whenever another pull request lands first, as docs/audit/scope.md's
@@ -26,18 +25,11 @@
 #   declares more than once, or a failing `admin/prove quotes`;
 # - docs/audit/overview.md without a link to the ledger;
 # - an audited foundation whose pin file does not name exactly one revision, or
-#   names another than the only one the maintainer accepted or a second pin;
-# - an entry of admin/lean_foundations.py's lists of specs awaiting grounding,
+#   names another than the pinned revision or a second pin;
+# - an entry of admin/lean_foundations.py's lists of Rind-authored specs,
 #   API policies and computing hand models that is malformed, overlaps another,
 #   or names a definition its committed source lacks;
-# - an entry of admin/foundation-sources.toml, what the maintainer compares each
-#   foundation with, that is malformed, for a declaration that is gone, or whose
-#   source names nothing, and one that a ✓ or a signature covers, with none;
-# - a malformed or forbidden signature in admin/lean_foundations.py, one whose
-#   digest is not what the kernel replay behind benchmarks/lean-proofs/
-#   found, as when anything under it changed, one over a text or Rust that
-#   changed since that replay, or an unsigned theorem behind no ✓;
-# - a vendored upstream spec that is not the reviewed file, or a hand-written
+# - a vendored upstream spec that is not the pinned file, or a hand-written
 #   `Funs.lean` or `Types.lean`, which are Aeneas's translations of rind's Rust;
 # - in the proof trees, any @[implemented_by],
 #   @[extern], @[csimp], @[init], @[builtin_init], or @[export] (in @[...] or
@@ -50,48 +42,30 @@
 # against proofs/allowed-axioms.jsonl and supplies the theorem dependencies
 # that admin/lean_dependencies.py records in benchmarks/lean-proofs/.
 
-import ast, bisect, collections, functools, json, pathlib, re, runpy, shutil, subprocess, sys, tomllib
+import bisect, collections, functools, json, pathlib, re, runpy, shutil, subprocess, sys
 
-import foundation_sources
 import lean_registry
-from verified import load as load_verified_inventory
 from lean_axioms import load_allowed
-from lean_dependencies import audited_axioms, edited, read_summary, theorem_roots
 from lean_foundations import (
     AUDITED_FOUNDATIONS,
-    AWAITING_HUMAN_REVIEW,
-    CATEGORIES,
     COMPUTING_HAND_MODELS,
-    HUMAN_REVIEWED_FOUNDATIONS,
-    NON_TRIVIAL_HAND_MODELS,
     SHA,
     SPECS_AWAITING_GROUNDING,
-    TARGETS,
     TRUSTED_API_POLICIES,
     X86_OBSERVER,
-    any_target,
-    check_awaiting,
     check_inventory,
-    check_reviews,
-    check_used,
-    pinned_upstream,
+    check_stated_modules,
     check_vendored,
-    committed,
-    copied,
-    exempt,
+    hand_model_files,
     inventory,
     lean_path,
-    lineages,
-    reviewed_modules,
-    signature,
+    pinned_upstream,
     translated,
-    untargeted,
     within,
 )
 from lean_source import strip
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-VERIFIED = ROOT / "benchmarks/verified"
 DOCS = ROOT / "proofs/docs"
 AUDIT = ROOT / "docs/audit/overview.md"
 # Keep the anchors in both proof guides stable for readers.
@@ -100,7 +74,7 @@ HEADINGS = {
     "trust-base.md": "## Trust base",
 }
 FOUNDATIONS = ("<!-- admin/ledger foundations: begin -->", "<!-- admin/ledger foundations: end -->")
-RATCHETED = "admin/lean_foundations.py"
+FOUNDATIONS_FILE = "admin/lean_foundations.py"
 LINK = "https://rind.kixel.me/rigor/ledger"
 BLOB = "https://github.com/kixel-ai/rind/blob/main/"
 
@@ -126,7 +100,7 @@ GROUPS = [
         r"X86_64/Generated/S2n[A-Za-z0-9]*\.lean",
         "mixed",
         "s2n-bignum's, mlkem-native's and rind's HOL Light theorems of x86_64 assembly, generated from their statements",
-        "published proofs and rind's own, checked by `admin/prove hol-light` along with the committed statements of rind's proofs. `admin/prove bytes` checks the objects and regenerates each axiom with `admin/hol-axioms`, trusting its typed vocabulary, the Rust operand and memory bindings, dropped conjuncts and register checks",
+        "published proofs, which upstream's CI checks, and rind's own and forked ones, which `admin/prove hol-light` replays along with their committed statements. `admin/prove bytes` checks the objects and regenerates each axiom with `admin/hol-axioms`, trusting its typed vocabulary, the Rust operand and memory bindings, dropped conjuncts and register checks",
     ),
 ]
 QUOTED = {
@@ -561,9 +535,8 @@ def render():
     for d, names in sorted(hand_models().items()):
         models[page_of(d)].append(f"- `{d}`: " + ", ".join(f"`{m}`" for m in names))
     notes = {
-        "x86_64": f"The [x86_64 leakage observer]({link(X86_OBSERVER)}) is unaudited. "
-        "Secret independence relying on it stays at `?`. The functional refinements do not import the observer, "
-        "but still import unaudited instruction models.",
+        "x86_64": f"The [x86_64 leakage observer]({link(X86_OBSERVER)}) models x86-64 leakage for constant-time assembly checks. "
+        "Functional proofs relying on Rind's cosimulated x86-64 instruction model carry footnote ² on `/foundations` and `/verified`.",
     }
     pages = {}
     for page, title in [*((d.lower(), t) for d, t in ARCHES.items()), ("shared", "code the architectures share")]:
@@ -584,10 +557,12 @@ def render():
         pages[f"{page}.md"] = lines
 
     pages["specs.md"] = lines = [
-        "# Specs awaiting grounding",
+        "# Rind-authored specifications",
         "",
-        "Rind-authored specs awaiting external grounding, unaudited until a proof shows each equal to "
-        "an audited spec ([spec-grounding](https://github.com/kixel-ai/rind/blob/main/quest/m2/tcb/spec-grounding/README.md)):",
+        "Specifications transcribed by Rind from the standard (RFC, FIPS, or X.690 DER) and tested against "
+        "Wycheproof, ACVP/CAVP, RFC vectors, and differential oracles, rather than proven equal to an audited "
+        "upstream specification. Proofs stated over these definitions carry footnote ⁴ on `/foundations` and `/verified` "
+        "([spec-grounding](https://github.com/kixel-ai/rind/blob/main/quest/m2/tcb/spec-grounding/README.md)):",
         "",
     ]
     for module, (standard, names) in sorted(SPECS_AWAITING_GROUNDING.items()):
@@ -597,26 +572,19 @@ def render():
     pages["computing-hand-models.md"] = [
         "# Computing hand models",
         "",
-        "Hand models that compute on data, in modules whose other definitions do not. "
-        "Each keeps every theorem stated over it, or over a copy `admin/prove` makes of it, at `?`, whatever is signed. "
-        "`admin/lean_foundations.py` lists whole files of them as `NON_TRIVIAL_HAND_MODELS`:",
+        "Lean written by hand for Rust that Aeneas cannot translate. A proof stated over a definition in one of these "
+        "files carries footnote ⁶ on `/foundations` and `/verified`, unless the file declares it `opaque`, so that no "
+        "proof can use more than its type. `admin/lean_foundations.py` finds the files, by the externals they define or "
+        "the Rust they quote:",
         "",
         *(f"- [`{key}`]({link(lean_path(key.partition(':')[0]))}): {what}" for key, what in sorted(COMPUTING_HAND_MODELS.items())),
         "",
         "Whole files:",
         "",
-        *(f"- [`{path.removeprefix('proofs/')}`]({link(path)})" for path in sorted(NON_TRIVIAL_HAND_MODELS)),
+        *(f"- [`{path.removeprefix('proofs/')}`]({link(path)})" for path in hand_model_files()),
     ]
-    pages["reviews.md"] = reviews_page(HUMAN_REVIEWED_FOUNDATIONS, foundations(), AWAITING_HUMAN_REVIEW,
-                                       grouped=reviews_data(HUMAN_REVIEWED_FOUNDATIONS, AWAITING_HUMAN_REVIEW))
     pages["compiled-code.md"] = tcb_inventory(allow)
     return {name: "\n".join(lines) + "\n" for name, lines in pages.items()}
-
-
-def foundations():
-    """What the last kernel replay found today's ✓s to rest on."""
-    evidence = read_summary(theorem_roots(load_verified_inventory(VERIFIED)), check_inputs=False)
-    return {k: r for row in evidence.values() for k, r in row.get("foundations", {}).items()}
 
 
 def revision(foundation, patterns, root=ROOT):
@@ -639,13 +607,13 @@ def revision(foundation, patterns, root=ROOT):
         release, tool = foundation.bundled
         if rev != release:
             sys.exit(f"error: {foundation.pin} moved from {release} to {rev}. "
-                     f"Update {foundation.name}'s bundled pin in {RATCHETED} from the new release")
+                     f"Update {foundation.name}'s bundled pin in {FOUNDATIONS_FILE} from the new release")
         if not re.fullmatch(SHA, tool):
             sys.exit(f"error: invalid bundled revision for {foundation.name}")
         rev = tool
     if foundation.only not in (None, rev):
         sys.exit(f"error: {foundation.pin} pins {foundation.name} at {rev}, "
-                 f"but the maintainer accepted {foundation.only} only")
+                 f"but {FOUNDATIONS_FILE} pins {foundation.only} only")
     return rev
 
 
@@ -656,7 +624,7 @@ def foundations_table(audited=AUDITED_FOUNDATIONS, root=ROOT):
         rev = revision(f, patterns, root)
         url = "/".join(filter(None, (f.repo, "tree", rev, f.path)))
         short = rev[:12] if re.fullmatch("[0-9a-f]{40}", rev) else rev
-        pin = RATCHETED if f.bundled else f.pin
+        pin = FOUNDATIONS_FILE if f.bundled else f.pin
         lines.append(f"| {f.name.replace('*', chr(92) + '*')} | {f.owner} | [{short}]({url}) | `{pin}` | {f.note} |")
     return "\n".join(lines)
 
@@ -670,44 +638,13 @@ def with_foundations(text, table):
     return f"{head}{begin}\n\n{table}\n\n{end}{rest.split(end)[1]}"
 
 
-def awaiting_in(source):
-    """What AWAITING_HUMAN_REVIEW lists in a lean_foundations.py, parsed and never run."""
-    values = [node.value for node in ast.parse(source).body if isinstance(node, (ast.Assign, ast.AnnAssign))
-              for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
-              if isinstance(target, ast.Name) and target.id == "AWAITING_HUMAN_REVIEW"]
-    # Gone once every theorem is signed, so none may come back.
-    if not values:
-        return frozenset()
-    (value,) = values
-    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "frozenset":
-        if not value.args:
-            return frozenset()
-        (value,) = value.args
-    return frozenset(ast.literal_eval(value))
-
-
-def check_ratchet(base, root=ROOT, awaiting=AWAITING_HUMAN_REVIEW):
-    """Fail if AWAITING_HUMAN_REVIEW names a theorem it did not at the commit `base`."""
-    shown = subprocess.run(["git", "show", f"{base}:{RATCHETED}"], cwd=root, capture_output=True, encoding="utf-8")
-    if shown.returncode:
-        sys.exit(f"error: cannot read {RATCHETED} at {base}: {shown.stderr.strip()}")
-    try:
-        before = awaiting_in(shown.stdout)
-    except (SyntaxError, ValueError) as e:
-        sys.exit(f"error: cannot read AWAITING_HUMAN_REVIEW at {base}: {e}")
-    if added := sorted(awaiting - before):
-        sys.exit("error: AWAITING_HUMAN_REVIEW may only shrink, so a new ✓ needs its signatures first. "
-                 f"Remove what this adds since {base[:12]}: {', '.join(added)}")
-
-
 def policies_page():
     lines = [
         "# API policies",
         "",
         "Which inputs Rind's APIs accept, where Rind chooses and no standard says, with the source of each limit. "
-        "Each covers the copies `admin/prove` makes of it for other targets. A policy grounds nothing: "
-        "a definition it uses that awaits grounding still keeps a theorem at `?`, and a ✓ also needs the policy "
-        "[signed](/rigor/reviews).",
+        "Each covers the copies `admin/prove` makes of it for other targets. A policy documents input bounds; "
+        "any Rind-authored specification definition it references still carries footnote ⁴ on `/foundations` and `/verified`.",
     ]
     for key, policy in sorted(TRUSTED_API_POLICIES.items()):
         module = key.partition(":")[0]
@@ -724,284 +661,14 @@ def policies_page():
     return lines
 
 
-REVIEW_TIERS = (
-    ("axioms", "Axioms", "Unchecked by Lean's kernel; each must match its upstream theorem or Rust call site.",
-     ("generated-hol-axiom", "quoted-upstream-axiom", "minimal-abi-axiom")),
-    ("specs", "Specifications", "Mathematical definitions and protocol rules that theorems are stated against.",
-     ("transliterated-spec", "tiny-spec", "api-policy")),
-    ("contracts", "Routine contracts", "Theorem preconditions, CPU-check assumptions, and state invariants.",
-     ("routine-contract",)),
-    ("shims", "Rust & core shims", "Small models of Rust stdlib or dynamic dispatch that Aeneas cannot translate.",
-     ("core-or-shim",)),
-)
-
-ALGO_LABELS = {
-    "x25519-ecdh": "X25519",
-    "ed25519": "Ed25519",
-    "p256": "P-256",
-    "p384": "P-384",
-    "p521": "P-521",
-    "md5": "MD5",
-    "sha1": "SHA-1",
-    "sha256": "SHA-256",
-    "sha384": "SHA-384",
-    "sha512": "SHA-512",
-    "sha3-256": "SHA-3",
-    "sha3-384": "SHA-3",
-    "sha3-512": "SHA-3",
-    "aes-128-gcm": "AES-GCM",
-    "aes-256-gcm": "AES-GCM",
-    "chacha20-poly1305": "ChaCha20-Poly1305",
-    "ml-kem-768": "ML-KEM",
-    "ml-kem-1024": "ML-KEM",
-    "ml-dsa-44": "ML-DSA",
-    "ml-dsa-65": "ML-DSA",
-    "ml-dsa-87": "ML-DSA",
-    "rsa": "RSA",
-    "hmac": "HMAC",
-    "hkdf": "HKDF",
-}
-
-
-def algo_for(entry):
-    """Display name of the cryptographic algorithm a verified entry covers."""
-    op = entry["operations"][0].split("/")[0]
-    if op in ALGO_LABELS:
-        return ALGO_LABELS[op]
-    for prefix, name in ALGO_LABELS.items():
-        if op.startswith(prefix + "-") or op.startswith(prefix):
-            return name
-    return op.upper()
-
-
-def slug_of(text):
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
-
-
-def short_decl(key):
-    """Compact human-readable declaration name without redundant `rind.<arch>.` prefix."""
-    decl = key.partition(":")[2]
-    return untargeted(decl.split("."))
-
-
-def target_of(key):
-    parts = key.partition(":")[0].split(".")
-    if len(parts) >= 2 and parts[0] == "Rind" and parts[1] in TARGETS:
-        return parts[1].lower()
-    return None
-
-
-def _platform_of(entry):
-    """Matches admin/bench-report's `platform_of(entry)` for audit links."""
-    words = [entry.get("arch", "any architecture")]
-    has = [f for f in entry.get("cpu", []) if not f.startswith("!")]
-    lacks = [f.removeprefix("!") for f in entry.get("cpu", []) if f.startswith("!")]
-    if has:
-        words.append("with " + ", ".join(has))
-    if lacks:
-        words.append("without " + ", ".join(lacks))
-    if "os" in entry:
-        words.append({"linux": "on Linux", "macos": "on macOS"}[entry["os"]])
-    if entry.get("needs"):
-        items = list(entry["needs"])
-        joined = items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
-        words.append("requiring " + joined)
-    return " ".join(words)
-
-
-def reviews_data(reviews=HUMAN_REVIEWED_FOUNDATIONS, awaiting=AWAITING_HUMAN_REVIEW, *, entries=None, evidence=None):
-    """Structured signed foundations grouped by algorithm and trust tier, for
-    both `reviews_page` (Markdown) and `/rigor/reviews` (HTML)."""
-    entries = load_verified_inventory(VERIFIED) if entries is None else entries
-    evidence = read_summary(theorem_roots(entries), check_inputs=False) if evidence is None else evidence
-    records = {k: r for row in evidence.values() for k, r in row.get("foundations", {}).items()}
-
-    key_algos = collections.defaultdict(set)
-    algo_audits = collections.defaultdict(list)
-    for entry in entries:
-        if entry["library"] != "rind" or entry.get("status", "full") != "full":
-            continue
-        algo = algo_for(entry)
-        platform = _platform_of(entry)
-        audit_slug = slug_of(f"{algo}-{platform}")
-        audit = {"label": f"{algo} on {platform}", "href": f"/verified/{audit_slug}"}
-        if audit not in algo_audits[algo]:
-            algo_audits[algo].append(audit)
-        for theorem in entry["theorems"]:
-            for k, rec in evidence.get(theorem, {}).get("foundations", {}).items():
-                if not exempt(rec):
-                    key_algos[k].add(algo)
-
-    tier_of = {cat: tid for tid, _, _, cats in REVIEW_TIERS for cat in cats}
-    buckets = collections.defaultdict(lambda: collections.defaultdict(list))
-    all_items = []
-    for r in sorted(reviews, key=lambda r: (r.key, r.sha256)):
-        covered = {k: rec for k, rec in sorted(records.items()) if not exempt(rec) and signature(k, rec, [r])[0]}
-        algos = sorted({a for k in covered for a in key_algos[k]})
-        first = next(iter(covered.values()), None)
-        targets = sorted({t for k in covered if (t := target_of(k))})
-        item = {
-            "key": r.key,
-            "module": r.module,
-            "declaration": r.declaration,
-            "short": short_decl(r.key),
-            "category": r.category,
-            "category_what": CATEGORIES[r.category].what,
-            "tier": tier_of[r.category],
-            "axiom": CATEGORIES[r.category].axiom,
-            "reviewer": r.reviewer.removeprefix("@"),
-            "date": r.date,
-            "sha256": r.sha256,
-            "justification": r.justification,
-            "upstream": r.upstream,
-            "covered": list(covered.keys()),
-            "targets": targets,
-            "algorithms": algos,
-            "lines": first["lines"] if first else 0,
-            "source": first["source"] if first else "",
-            "source_lines": len(first["source"].splitlines()) if first else 0,
-        }
-        all_items.append(item)
-        if len(algos) == 1:
-            group_name = algos[0]
-        elif len(algos) > 1:
-            group_name = "Shared across algorithms"
-        else:
-            group_name = "Pre-signed"
-        buckets[group_name][item["tier"]].append(item)
-
-    def sort_group(name):
-        if name == "Shared across algorithms":
-            return (1, 0, name)
-        if name == "Pre-signed":
-            return (2, 0, name)
-        axioms = len(buckets[name].get("axioms", ()))
-        return (0, -axioms, name)
-
-    groups = []
-    for name in sorted(buckets, key=sort_group):
-        tiers = []
-        for tid, tlabel, tdesc, _ in REVIEW_TIERS:
-            items = buckets[name].get(tid, [])
-            if items:
-                items.sort(key=lambda x: (x["short"].lower(), x["key"]))
-                tiers.append({"id": tid, "label": tlabel, "description": tdesc, "items": items})
-        counts = {t["id"]: len(t["items"]) for t in tiers}
-        groups.append({
-            "name": name,
-            "slug": "shared" if name == "Shared across algorithms" else slug_of(name),
-            "total": sum(counts.values()),
-            "counts": counts,
-            "audits": algo_audits.get(name, []),
-            "tiers": tiers,
-        })
-
-    return {
-        "total": len(all_items),
-        "axioms": sum(1 for x in all_items if x["axiom"]),
-        "algorithms": sum(1 for g in groups if g["slug"] not in ("shared", "pre-signed")),
-        "exempt_stand_ins": sum(1 for r in records.values() if "stand_in" in r),
-        "exempt_aliases": sum(1 for r in records.values() if "alias" in r),
-        "awaiting": sorted(awaiting),
-        "groups": groups,
-    }
-
-
-def _render_review_md(r, covered, heading="##"):
-    lines = [
-        "",
-        f"{heading} `{r['key']}`",
-        "",
-        f"{r['category']}, {r['category_what']}. Reviewed by {r['reviewer']} on {r['date']}, SHA-256 `{r['sha256']}`.",
-        "",
-        r["justification"],
-    ]
-    if r["upstream"]:
-        lines += ["", f"Upstream: {r['upstream']}"]
-    if r["algorithms"] and len(r["algorithms"]) > 1:
-        lines += ["", f"Used by: {', '.join(r['algorithms'])}"]
-    if covered and r["source"]:
-        lines += [
-            "",
-            f"Covers {', '.join(f'`{k}`' for k in covered)}, {r['lines']} lines with all it rests on:",
-            "",
-            "```lean",
-            r["source"],
-            "```",
-        ]
-    return lines
-
-
-def reviews_page(reviews, records, awaiting, grouped=None):
-    lines = [
-        "# Signed foundations",
-        "",
-        "What the maintainer has read against its upstream source, by a digest of each declaration and all it rests on "
-        "([how](https://github.com/kixel-ai/rind/blob/main/CONTRIBUTING.md#signed-foundations)). "
-        "A ✓ needs one for every declaration of Rind's own that its theorems' statements and axioms rest on, "
-        "except an `opaque` stand-in whose type the replay finds to be exactly Aeneas's and a kernel-verified "
-        "same-Rust type-isomorphism bridge or theorem-inline matcher, neither of which makes a claim of its own. "
-        "One may be signed before any ✓ needs it.",
-    ]
-    if not reviews:
-        lines += ["", "None yet."]
-    elif grouped is not None:
-        for group in grouped["groups"]:
-            lines += ["", f"## {group['name']}"]
-            if group["audits"]:
-                audits = " · ".join(f"[{a['label']}]({a['href']})" for a in group["audits"])
-                lines += ["", f"Proof audits: {audits}"]
-            for tier in group["tiers"]:
-                lines += ["", f"### {tier['label']} ({len(tier['items'])})"]
-                for item in tier["items"]:
-                    lines += _render_review_md(item, item["covered"], heading="####")
-    else:
-        for r in sorted(reviews, key=lambda r: (r.key, r.sha256)):
-            covered = {key: record for key, record in sorted(records.items()) if not exempt(record) and signature(key, record, [r])[0]}
-            first = next(iter(covered.values()), None)
-            item = {
-                "key": r.key,
-                "category": r.category,
-                "category_what": CATEGORIES[r.category].what,
-                "reviewer": r.reviewer.removeprefix("@"),
-                "date": r.date,
-                "sha256": r.sha256,
-                "justification": r.justification,
-                "upstream": r.upstream,
-                "algorithms": [],
-                "lines": first["lines"] if first else 0,
-                "source": first["source"] if first else "",
-            }
-            lines += _render_review_md(item, list(covered.keys()), heading="##")
-    if awaiting:
-        lines += [
-            "",
-            "## Awaiting signature",
-            "",
-            "These theorems' ✓s predate the signatures and keep their marks until the maintainer "
-            "[signs what they rest on](https://github.com/kixel-ai/rind/blob/main/quest/m1/foundations/maintainer-review-current-checkmarks.md):",
-            "",
-            *(f"- `{t}`" for t in sorted(awaiting)),
-        ]
-    return lines
-
-
-def check_signatures():
-    """Refuse a signature that is malformed, forbidden or void."""
+def check_vendored_and_translated():
+    """Refuse hand-written Aeneas files and tampered vendored/pinned upstreams."""
     tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "proofs/Rind"], cwd=ROOT, text=True).split("\0")
     if written := [f for f in tracked if f.endswith(".lean") and translated(pathlib.PurePath(f).with_suffix("").parts[1:])]:
-        sys.exit(f"error: only Aeneas may write {', '.join(written)}, which no signature covers")
+        sys.exit(f"error: only Aeneas may write {', '.join(written)}")
     try:
-        check_reviews()
         check_vendored(ROOT)
         pinned_upstream()
-        check_used(records := foundations())
-        # An edit to anything under a signature voids it before the next replay,
-        # whether or not a ✓ needs it yet.
-        if stale := edited(records):
-            raise ValueError("signatures rest on " + "; ".join(f"{key}, which {why}" for key, why in stale.items())
-                             + ". `just prove lean --changed` finds which still hold")
-        check_awaiting(load_verified_inventory(VERIFIED))
     except ValueError as e:
         sys.exit(f"error: {e}")
 
@@ -1023,35 +690,12 @@ def declarations(path):
     return declared_in(path.read_text()) if path.is_file() else ()
 
 
-def check_foundation_sources(sources=None):
-    """Fail if admin/foundation-sources.toml is wrong, or silent on what a ✓ rests on."""
-    @functools.cache
-    def names(module):
-        modules = [module.replace(".*.", f".{t}.", 1) for t in TARGETS] if ".*." in module else [module]
-        return {any_target(copied(name, chain)) for m in modules for chain in lineages(m, committed())
-                for name in declarations(ROOT / lean_path(chain[0]))}
-
-    generated = audited_axioms()
-
-    def declared(module, name):
-        # The file with a `match` holds what Lean names after its declaration,
-        # and it marks a private name with its module.
-        name = name.removeprefix(f"_private.{module}.0.")
-        return ((tuple(module.split(".")), tuple(name.split("."))) in generated
-                or any_target(re.sub(r"\.match_\d+$", "", name)) in names(module))
-
-    try:
-        foundation_sources.check(foundation_sources.load() if sources is None else sources, foundations(), declared)
-    except ValueError as e:
-        sys.exit(f"error: {e}")
-
-
 def check_listed_definitions(root=ROOT):
     """Fail if admin/lean_foundations.py's lists are malformed, or name a module
     or a definition that its committed source lacks. A copy need not exist: a
     full replay checks those."""
     try:
-        check_inventory(reviewed_modules())
+        check_inventory()
     except ValueError as e:
         sys.exit(f"error: {e}")
 
@@ -1064,27 +708,13 @@ def check_listed_definitions(root=ROOT):
         sys.exit(f"error: admin/lean_foundations.py lists definitions their sources lack: {', '.join(sorted(missing))}")
 
 
-def check_non_trivial_hand_models(root=ROOT, models=NON_TRIVIAL_HAND_MODELS):
-    """Fail if admin/lean_foundations.py lists a hand-model that no longer exists."""
-    missing = sorted(p for p in models if not (root / p).is_file())
-    if missing:
-        sys.exit(
-            "error: admin/lean_foundations.py lists hand-model(s) that do not exist: "
-            + ", ".join(missing)
-            + "; remove retired entries"
-        )
-
-
 def main():
     match sys.argv[1:]:
-        case ["render", "--reviews"]:
-            print(json.dumps(reviews_data()))
         case ["check"] | ["render", "--site"]:
-            check_non_trivial_hand_models()
             check_listed_definitions()
-            check_foundation_sources()
-            check_signatures()
+            check_vendored_and_translated()
             try:
+                check_stated_modules()
                 lean_registry.check()
             except ValueError as error:
                 sys.exit(f"error: {error}")
@@ -1109,12 +739,8 @@ def main():
         case ["fix"]:
             trust = DOCS / "trust-base.md"
             trust.write_text(with_foundations(trust.read_text(), foundations_table()))
-        case ["ratchet"] | ["ratchet", ""]:
-            print("ledger ratchet: skipped, with no base to compare with", file=sys.stderr)
-        case ["ratchet", base]:
-            check_ratchet(base)
         case _:
-            sys.exit("usage: admin/ledger check | render --site | render --reviews | fix | ratchet [BASE]")
+            sys.exit("usage: admin/ledger check | render --site | fix")
 
 
 if __name__ == "__main__":

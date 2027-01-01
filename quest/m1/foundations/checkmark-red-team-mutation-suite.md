@@ -12,7 +12,7 @@ Decided 2026-12-22 (maintainer, `/quest-plan` `✓` audit): ✅ add an end-to-en
 
 - **End-to-end `✓` red-team mutation suite (`admin/`):**
   - Extend [PR #2494](https://github.com/kixel-ai/rind/pull/2494)'s classifier mutation tests across the entire trust boundary:
-    1. Mutate a generated HOL Light Lean axiom (drop a premise, swap two operands, widen a postcondition) → `admin/prove bytes` (`admin/hol-axioms check <statements.json> <out>`) and hash-pinned `HUMAN_REVIEWED_FOUNDATIONS` must both reject; mutate an upstream HOL Light proof or statement snapshot → `admin/prove hol-light` must reject.
+    1. Mutate a generated HOL Light Lean axiom (drop a premise, swap two operands, widen a postcondition) → `admin/prove bytes` (`admin/hol-axioms check <statements.json> <out>`) must reject; mutate one of Rind's own or forked HOL Light proofs, or its statement snapshot → `admin/prove hol-light` must reject.
     2. Mutate an assembly byte or constant-table relocation (Linux and macOS) → `admin/prove-bytes` / `admin/apple-bytes` must reject.
     3. Mutate a transliterated spec or reached `Core.lean`/dispatch shim definition → transitive hash check must reject `✓`.
     4. Introduce an unreviewed or unsatisfiable `*Linked` constructor → statement-channel classifier and `#check_spec_boundary` must reject.

@@ -37,7 +37,7 @@ The old model gave every CPU SHA-3, SHA-512, SVE2 and the rest. #2779 narrowed t
 
 - Each bridge owes that its code's words need only the named extensions. The release words are data, so a decidable check over `Code` settles it in the kernel, and `Confined` in `Rind/Aarch64/Sail.lean` is the pattern for carrying it along a run.
 - Entry-state witnesses (`Aapcs64Possible.lean`, `VgWitness.lean`) choose a process with every extension.
-- The bound sits inside the calling rules, so no published theorem gains a hypothesis. Add no axiom, no `HUMAN_REVIEWED_FOUNDATIONS` entry and no unaudited module.
+- The bound sits inside the calling rules, so no published theorem gains a hypothesis. Add no axiom and no unaudited module.
 
 The maintainer accepted the current text of the calling rules and asks for a new answer on any change (`LANDING.md`, step 4). Show the changed trusted text under the PR's `## Waiting`. Land before the maintainer signs `Trial/Relation.lean` if possible, since a signature covers its hash.
 

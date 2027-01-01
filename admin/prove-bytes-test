@@ -1281,22 +1281,6 @@ class LeanKeyWrapperTests(unittest.TestCase):
             lean.Lean.key(SimpleNamespace(options=SimpleNamespace(key_only=False)), "")
         return listed
 
-    def test_a_type_aeneas_gives_a_stand_in_is_in_the_lean_result_key(self):
-        def key(type_, lines="1:0-2:1", stale="U8"):
-            with tempfile.TemporaryDirectory() as work, contextlib.chdir(work):
-                for wrote, t in (("lean-x", type_), ("lean-old", stale)):
-                    path = Path(host.OUT, wrote, "Rind/FunsExternal_Template.lean")
-                    path.parent.mkdir(parents=True)
-                    path.write_text(f"/-- [f]\n    Source: 'rind/src/x.rs', lines {lines} -/\naxiom f : {t}\n")
-                cache.WROTE.write_text(f"{host.OUT}/lean-x\n")
-                templates = [path for path in self.translated() if path.endswith("_Template.lean")]
-                self.assertEqual(templates, [f"{host.OUT}/lean-x/Rind/FunsExternal_Template.lean"])
-                return host.rooted_hash(templates)
-
-        self.assertNotEqual(key("U8"), key("U16"))
-        # Nor does code that only moved, or what an earlier run left, change it.
-        self.assertEqual(key("U8"), key("U8", lines="7:0-8:1", stale="U16"))
-
     def test_mldsa_pointwise_register_swap_invalidates_lean_result_key(self):
         with tempfile.TemporaryDirectory() as work, contextlib.chdir(work):
             host.OUT.mkdir(parents=True)

@@ -1,0 +1,8 @@
+# Workers static assets serve these (site/deploy/wrangler.jsonc). Each page
+# was named after its title before it took its inventory entry's id.
+/verified/sha-3-x86-64 /verified/sha3-x86-64 301
+/verified/sha-3-x86-64.md /verified/sha3-x86-64.md 301
+/verified/sha-3-aarch64 /verified/sha3-aarch64 301
+/verified/sha-3-aarch64.md /verified/sha3-aarch64.md 301
+/verified/sha-3-portable /verified/sha3-portable 301
+/verified/sha-3-portable.md /verified/sha3-portable.md 301

@@ -8,7 +8,7 @@ links the document with the detail.
 
 Report a vulnerability as [SECURITY.md](../../SECURITY.md) says, never in an issue
 or pull request. See what the formal proofs trust in the [TCB & Axiom
-Ledger](https://rind.kixel.me/rigor/ledger) and [signed foundations](https://rind.kixel.me/rigor/reviews).
+Ledger](https://rind.kixel.me/rigor/ledger) and [Foundations & Axioms](https://rind.kixel.me/foundations).
 
 ## Scope
 
@@ -184,19 +184,20 @@ flowchart TD
     bytes --> apple["Compare Mach-O with ELF via admin/apple-bytes"]
     bytes --> audit
     translation --> kernel["Replay theorems in the Lean kernel"]
-    hol["Replay upstream HOL Light proofs where used"] --> restate(["HOL theorems restated as Lean axioms and call bindings"])
+    hol["HOL Light proofs (Rind's and forked ones replayed in CI, upstream's not rerun)"] --> restate(["HOL theorems restated as Lean axioms and call bindings"])
     restate --> kernel
-    kernel --> audit["Check theorem dependencies and replay records in admin/bench-report"]
-    upstream(["Audited upstream foundations"]) --> audit
-    signed(["Maintainer signatures in HUMAN_REVIEWED_FOUNDATIONS"]) --> audit
-    audit --> mark["✓"]
+    kernel --> audit["Check theorem dependencies, allowlist and open hypotheses in admin/bench-report"]
+    upstream(["Audited upstream foundations + footnotes ¹–⁶"]) --> audit
+    axioms(["Allowlisted Lean axioms in proofs/allowed-axioms.jsonl"]) --> audit
+    audit --> mark["✓ / ✓¹–⁶"]
     apple -->|macOS coverage| mark
     build -. separate zeroing proof .-> drop["Check release ELF drop glue in admin/prove lean"]
 ```
 
 - [Upstream foundations](../../proofs/docs/trust-base.md#upstream-foundations)
   lists each foundation's pin and the file that records it. `admin/lean_foundations.py`
-  records the signatures and the older ✓s in `AWAITING_HUMAN_REVIEW` that predate the signature rule.
+  defines the mechanical trust-base footnotes (`¹–⁶`), and every reached Lean
+  axiom is published verbatim on [Foundations & Axioms](https://rind.kixel.me/foundations).
 - Source proofs trust rustc to compile the translated Rust correctly.
   [Release Rust proofs](../../proofs/docs/release-rust.md#release-rust) check
   selected compiled routines directly. The weekly rechecks and drop-glue

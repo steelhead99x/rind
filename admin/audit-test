@@ -378,6 +378,13 @@ class MarksTests(unittest.TestCase):
             with self.subTest(mark=mark):
                 self.assertEqual(self.marks(*entries).cell("P-256 ECDH, ECDSA", "aarch64"), mark)
 
+    def test_a_cell_keeps_every_proofs_footnotes(self):
+        ecdh = {"operations": ["p256-ecdh"], "footnotes": ["sail"]}
+        ecdsa = {"operations": ["p256-ecdsa-*"], "footnotes": ["hand-model"]}
+        cell = self.marks(ecdh, ecdsa).cell("P-256 ECDH, ECDSA", "aarch64")
+        self.assertEqual(cell, "✓¹⁶ (ECDH, ECDSA with SHA-256) · ")
+        self.assertEqual(audit.MARK.sub("", cell + "s2n-bignum"), "s2n-bignum")
+
     def test_key_wrap_marks_need_both_directions_of_each_mode(self):
         row = "AES-KW, AES-KWP, AES-CBC"
         kw = {"operations": ["aes*-kw-wrap/*", "aes*-kw-unwrap/*"], "status": "assumed"}
@@ -429,7 +436,7 @@ class MarksTests(unittest.TestCase):
         text = audit.ALGORITHMS.read_text(encoding="utf-8")
         marks = audit.load_marks()
         self.assertEqual(audit.render_algorithms(text, marks), text)
-        for old, new in [("| MD5 | ✓ · rind", "| MD5 | ? · rind"), ("| X25519 | ? · ", "| X25519 | ✓ · "), ("| X25519 | ? · ", "| X25519 | ")]:
+        for old, new in [("| MD5 | ✓⁶ · rind", "| MD5 | ✓ · rind"), ("| X25519 | ✓²³⁶ · ", "| X25519 | ? · "), ("| X25519 | ✓²³⁶ · ", "| X25519 | ")]:
             with self.subTest(new=new):
                 stale = text.replace(old, new, 1)
                 self.assertNotEqual(stale, text)

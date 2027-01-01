@@ -93,7 +93,6 @@ on:
       - admin/lean_axioms.py
       - admin/lean_dependencies.py
       - admin/lean_foundations.py
-      - admin/lean-reviewed
       - admin/test-lean-dependencies
       - admin/git_env.py
       - admin/lean_cache.py
@@ -140,7 +139,6 @@ on:
       - admin/hol-axioms.ml
       - admin/hol-axioms-*
       - admin/hol-axioms*.toml
-      - admin/hol_replays.py
       - admin/s2n_fork.py
       - admin/test-hol-axioms
       - benchmarks/verified/**

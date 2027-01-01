@@ -22,34 +22,6 @@ those proofs and the proofs that load them, and `admin/prove --fast hol-light
 below, holds every object file, so check a new read with `admin/prove
 hol-light` too.
 
-## Replayed upstream proofs
-
-`admin/prove hol-light` also runs the s2n-bignum proof of every upstream
-theorem a ✓ in `benchmarks/verified/` reaches, so none rests on
-upstream's CI alone. `admin/hol_replays.py` reads each theorem's
-`hol_axioms` in `benchmarks/lean-proofs/`. Kernel replay follows the
-compiled proof and statement to the generated axioms and records their
-fully qualified names. It omits the field for an empty set. Each
-proof file is one more proof of its target, `upstream_<file>`, over the fork's
-files and the objects assembled from its sources. The run translates the
-theorem it proved to Lean and fails unless that is the committed axiom.
-
-`benchmarks/hol-replays.json` records each pass, by a digest of the files the
-proof read and one of the axiom it proved. `admin/bench-report` refuses a ✓
-that reaches an axiom without a record, or whose record the checkout no longer
-matches. After adding such a ✓ or changing what its proof reads, run
-
-```sh
-sh/subshell.sh hol-light -- admin/prove hol-light aarch64 upstream_bignum_eq
-```
-
-which `admin/bench-report` names for each missing record, then copy
-`.tmp/prove/hol-light/hol-replays.json` to `benchmarks/`. The record is a
-claim until main's `prove` run repeats the proof, which it does whenever a
-file the proof reads or the dev shell changes. Only the fork's proofs can run
-this way, so a ✓ that reached one of mlkem-native's, as none does, would be
-refused.
-
 ## Axioms generated from HOL Light
 
 `admin/hol-axioms` restates each HOL Light theorem about a routine as a Lean
@@ -57,8 +29,10 @@ axiom about its Rust wrapper, in `Rind/<Arch>/Generated/`. Its docstring gives
 the rules. `admin/prove bytes`
 fails if a committed axiom differs. What this trusts:
 
-- For upstream proofs, the run stubs `prove`, so it reads each statement and
-  proves nothing. A [replay](#replayed-upstream-proofs) proves those a ✓ reaches.
+- For unmodified upstream s2n-bignum and mlkem-native proofs, the generator
+  reads each statement from the pinned upstream proof checked by upstream's CI;
+  for Rind's own and forked HOL Light proofs (footnote `⁵`), `admin/prove hol-light`
+  replays the proof directly against emitted object bytes.
 - The generator reads the theorem and the Rust correctly. The TOML files give its
   vocabulary and it fails on a constant they lack.
 - `DROPPED` lists the machine conditions it leaves out, each with its reason. The

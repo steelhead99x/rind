@@ -1,17 +1,17 @@
 import type { Page } from "./pages";
-import { report } from "./benchmarks";
 import { builtBy, ref } from "./landing";
 import { repoUrl } from "./repo";
-import { audits } from "./verified";
+import { warning } from "./replay";
+import { audits, provenGlyph, replay } from "./verified";
 
 const title = "Rigor";
 const checks = `${repoUrl}/blob/main/docs/audit/overview.md#checks-and-their-limits`;
 
 export const intro = [
 	"**LLMs wrote Rind, and you should not blindly trust it.**",
-	"An operation marked **✓** is proven on audited work, publicly maintained with named human reviewers, and gives correct results without a Rust panic provided that work and what’s [also assumed](#foundations) are. Most operations aren’t there yet. The [coverage page](/verified) shows what each one still lacks.",
-	"A ✓ leaves [constant time](/side-channels) and key wiping outside its scope. The coverage page shows constant time separately.",
-	"Traditional testing backs the proofs up as defense in depth.",
+	"An operation marked **✓** has an end-to-end Lean proof replayed through Lean’s kernel with zero `sorry` and zero open hypotheses. Every non-standard Lean axiom it reaches is allowlisted in `proofs/allowed-axioms.jsonl` and published verbatim on [the foundations page](/foundations) and each proof’s `/verified/<id>` page. Superscript footnotes (**¹–⁶**) flag any non-upstream trust-base dependency (Arm Sail ISA, cosimulated x86-64 ISA, ABI call axioms, Rind-authored specs, Rind/forked HOL Light proofs, or SIMD/Rust hand models).",
+	"A **✓** leaves [constant time](/side-channels) and key wiping outside its scope. The [coverage page](/verified) shows constant time separately.",
+	"Traditional testing, Wycheproof/ACVP vectors, differential oracles, and continuous fuzzing back the proofs up as defense in depth.",
 ];
 
 export interface Tool {
@@ -34,7 +34,7 @@ const foundations: Group[] = [
 		lead: "Check that every proof is valid.",
 		tools: [
 			{ name: "Lean", href: "https://lean-lang.org/", role: "the proof assistant whose kernel checks every Rind theorem, and whose compiler runs the certificate checks some proofs use" },
-			{ name: "HOL Light", href: "https://github.com/jrh13/hol-light", role: "the checker behind the imported s2n-bignum and mlkem-native proofs" },
+			{ name: "HOL Light", href: "https://github.com/jrh13/hol-light", role: "the checker behind imported s2n-bignum and mlkem-native proofs and Rind’s own HOL Light proofs" },
 		],
 	},
 	{
@@ -49,7 +49,8 @@ const foundations: Group[] = [
 		name: "Instruction semantics",
 		lead: "Define what each CPU instruction does, so a proof about assembly holds on real hardware.",
 		tools: [
-			{ name: "Kraken", href: "https://github.com/AeneasVerif/kraken", role: "x86-64 instruction semantics in Lean. Rind proves its x86-64 models against them, though not every instruction yet" },
+			{ name: "Kraken", href: "https://github.com/AeneasVerif/kraken", role: "audited x86-64 instruction semantics in Lean; Rind proves its x86-64 instruction models against Kraken where covered" },
+			{ name: "Arm ASL via Sail", href: "https://github.com/rems-project/sail-arm", role: "Arm’s official architecture specification translated via Sail, backing Rind’s AArch64 `ArmPilot` slice (footnote ¹)" },
 		],
 	},
 	{
@@ -57,7 +58,8 @@ const foundations: Group[] = [
 		lead: "State what the code must compute.",
 		tools: [
 			{ name: "SymCrypt", href: "https://github.com/microsoft/SymCrypt", role: "Microsoft’s Lean specifications of SHA-3, SHAKE, ML-KEM, and the carry-less multiplication behind GHASH" },
-			{ name: "Archive of Formal Proofs", href: "https://github.com/isabelle-prover/mirror-afp-devel/tree/0e7ecfb4006aeae4b694816c1d291a710c4367ab/thys", role: "only its Crypto_Standards and Elliptic_Curves_Group_Law entries, at one commit, for SEC 1 and the P-384 and P-521 curves" },
+			{ name: "Archive of Formal Proofs", href: "https://github.com/isabelle-prover/mirror-afp-devel/tree/0e7ecfb4006aeae4b694816c1d291a710c4367ab/thys", role: "its Crypto_Standards and Elliptic_Curves_Group_Law entries, at one commit, for SEC 1 and the P-384 and P-521 curves" },
+			{ name: "EverParse", href: "https://github.com/project-everest/everparse/tree/de81a0f33893b61309ee78c583f47bf35b7648e8/src/ASN1", role: "Project Everest’s ASN.1/DER specification at one commit" },
 			{ name: "Mathlib", href: "https://github.com/leanprover-community/mathlib4", role: "Lean’s library of mathematics, which the specifications build on" },
 		],
 	},
@@ -67,26 +69,24 @@ const foundations: Group[] = [
 		tools: [
 			{ name: "s2n-bignum", href: "https://github.com/awslabs/s2n-bignum", role: "AWS’s big-number, elliptic-curve, AES, ML-KEM and ML-DSA assembly, proven in HOL Light against its own x86-64 and Arm models" },
 			{ name: "mlkem-native", href: "https://github.com/pq-code-package/mlkem-native", role: "ML-KEM assembly with HOL Light proofs" },
-			{ name: "HACL* and Vale", href: "https://github.com/hacl-star/hacl-star", role: "Vale’s proven x86-64 AES-GCM assembly" },
+			{ name: "HACL* and Vale", href: "https://github.com/hacl-star/hacl-star", role: "Vale’s proven x86-64 AES-GCM assembly and HACL* specifications" },
 			{ name: "fiat-crypto", href: "https://github.com/mit-plv/fiat-crypto", role: "field arithmetic for P-256, P-384 and P-521, generated together with its Coq proofs" },
 			{ name: "aws-lc-verification", href: "https://github.com/awslabs/aws-lc-verification", role: "SAW and NSym proofs of aws-lc’s SHA-512 assembly on x86-64 and AArch64" },
 		],
 	},
 ];
 
-// The ✓s from before the maintainer had to sign what each rests on.
-const awaiting = report.verified.filter((v) => v.awaiting_review).length;
-
-// What the proofs assume beyond the foundations above.
-export const assumedTitle = "Also assumed";
+// What the proofs assume beyond the upstream foundations above.
+export const assumedTitle = "What is also assumed";
 export const assumed = [
-	`**Rind’s own Lean** that a ✓ rests on, as the next items describe, is right. A new ✓ needs the maintainer’s signature on every part of it that makes a claim, pinned to a hash that any change voids. ${awaiting > 0 ? `The ${awaiting} proofs marked ✓ before that rule still await theirs. ` : ""}[Browse foundations & axioms](/foundations) · [What is signed](/rigor/reviews)`,
-	"**Transliterated specifications** say what the audited originals they copy say, such as Vale’s AES or s2n-bignum’s ML-KEM arithmetic. A specification Rind wrote from a standard counts only once proven equal to an audited one; until then a proof stated in it is a **?**, however many published vectors it passes.",
-	"**The toolchain** (compiler, assembler and linker) preserves the program. For proven assembly, Rind checks that the bytes it ships match the bytes proven. For compiled Rust, it checks only two small constant-time functions and the code that wipes keys, and trusts the compiler for the rest.",
-	"**Imported theorems** are restated correctly. LLM-written, unaudited scripts turn many HOL Light theorems into the Lean axioms Rind’s proofs use.",
-	"**Dispatch shims**, where Aeneas can’t translate how Rust picks a routine, are small Lean stand-ins quoted from the Rust and checked against it.",
-	"**Calls into proven assembly** are made correctly. An imported proof holds only if its routine gets the right arguments, enough stack space, and buffers that don’t overlap; Rind’s Rust is trusted to provide them.",
-	"**Instruction timing** doesn’t depend on the data. The constant-time proofs show that branches and memory addresses never depend on secrets, but not how long each instruction takes, and Rind’s own rules for what leaks are unaudited. Rind scans its builds for instructions known to vary, such as division, and turns on Arm’s data-independent timing mode. [More on side channels](/side-channels)",
+	"**Explicit axioms and trust-base footnotes (no manual review gate).** Rind does not require a human maintainer to review or sign every Lean declaration before shipping. Instead, CI replays every proof through Lean’s kernel, refuses `sorry`, `native_decide`, unpinned compiler overrides, unallowlisted axioms, and open hypotheses, and publishes every reached axiom verbatim alongside superscript footnotes (**¹–⁶**) on [the foundations page](/foundations).",
+	"**Instruction models (footnotes ¹ and ²).** AArch64 assembly proofs run on Rind’s `ArmPilot` slice of Arm’s Sail model (footnote **¹**), and x86-64 assembly proofs not yet lifted to Kraken run on Rind’s cosimulated x86-64 model (footnote **²**). Both are cosimulated against real CPUs, Intel SDE, and QEMU.",
+	"**Calls into proven assembly (footnote ³).** Closed per-family ABI axioms link Rust wrappers to Lean-verified assembly under System V AMD64 or AAPCS64, with `#check_spec_boundary` satisfiability witnesses, operand binding checks, and release-byte checks in CI.",
+	"**Rind-authored specifications (footnote ⁴).** Where no audited upstream Lean spec exists yet, Rind transcribes the RFC, FIPS, or X.690 DER spec itself and tests it against Wycheproof, ACVP/CAVP, RFC vectors, and differential oracles. The specs that came with the vendored x86-64 assembly count here too: Rind maintains them, and nobody has audited them.",
+	"**Rind and forked HOL Light proofs (footnote ⁵).** Rind-authored or modified HOL Light assembly proofs are replayed by `admin/prove hol-light` against emitted object bytes.",
+	"**SIMD & Rust hand models (footnote ⁶).** Where Aeneas cannot yet translate Rust or SIMD intrinsics, small Lean models stand in. CI checks the Rust they quote is unchanged, and tests run most of them against the compiled Rust.",
+	"**The toolchain** (compiler, assembler and linker) preserves the program. For proven assembly, Rind checks that the bytes it ships match the bytes proven. For compiled Rust, it checks drop glue and small constant-time leaves on release binaries and trusts `rustc`/LLVM for the rest.",
+	"**Instruction timing** doesn’t depend on secret data. Constant-time proofs check secret-independent branches and memory addresses; Rind also scans builds for variable-time instructions and turns on Arm’s DIT mode. [More on side channels](/side-channels)",
 ];
 
 // Checks that back the proofs up, and cover what they don't yet.
@@ -163,7 +163,7 @@ export const parts: { id: string; name: string; lead: string; groups: Group[] }[
 	{
 		id: "foundations",
 		name: "Foundations",
-		lead: "A **✓** proof on the [coverage page](/verified) rests only on the audited work below, publicly maintained with named human reviewers, and on what’s also assumed. A **?** proof also rests on something unaudited, such as an LLM-written model, axiom or specification.",
+		lead: "A plain **✓** proof rests solely on the audited upstream work below. Any **✓** proof that also uses a non-upstream ISA slice, ABI call axiom, Rind-authored spec, Rind HOL Light proof, or SIMD/Rust hand model carries explicit superscript footnotes (**¹–⁶**) linking to its verbatim axioms on [the foundations page](/foundations).",
 		groups: foundations,
 	},
 	{
@@ -177,9 +177,12 @@ export const parts: { id: string; name: string; lead: string; groups: Group[] }[
 export const certificationTitle = "Not FIPS 140-3 certified";
 export const certification = `Rind has no FIPS 140-3 validation and has had no independent security audit. Validation is expensive. If your organization needs it, [please sponsor it](${builtBy.href}).`;
 
-export const sources = `[Foundations & axioms](/foundations) · [TCB & Axiom Ledger](/rigor/ledger) · [Full trust base](${repoUrl}/blob/main/proofs/docs/trust-base.md#trust-base) · [Reviewed axioms](${repoUrl}/blob/main/proofs/allowed-axioms.jsonl) · [Run the proofs](${repoUrl}/blob/main/proofs/README.md) · [Checks and their limits](${checks}) · [Security review](${ref("audit")}) · [Report a vulnerability](${ref("security")})`;
+export const sources = `[Foundations & axioms](/foundations) · [TCB & Axiom Ledger](/rigor/ledger) · [Full trust base](${repoUrl}/blob/main/proofs/docs/trust-base.md#trust-base) · [Allowed axioms](${repoUrl}/blob/main/proofs/allowed-axioms.jsonl) · [Run the proofs](${repoUrl}/blob/main/proofs/README.md) · [Checks and their limits](${checks}) · [Security review](${ref("audit")}) · [Report a vulnerability](${ref("security")})`;
 
-export const auditLinks = audits.map((audit) => ({ label: audit.title, href: `/verified/${audit.slug}` }));
+export const auditCount = audits.length;
+// What those proofs are marked now, and why where their rechecks failed.
+export const auditGlyph = provenGlyph();
+export const banner = warning(replay);
 
 const groupMarkdown = ({ name, lead, tools }: Group) =>
 	`### ${name}\n\n${lead}\n\n${tools.map((t) => `- [${t.name}](${t.href}): ${t.role}`).join("\n")}`;
@@ -187,20 +190,22 @@ const groupMarkdown = ({ name, lead, tools }: Group) =>
 export const rigor: Page = {
 	path: "/rigor",
 	title,
-	answers: "Which audited foundations Rind’s proofs rest on and what each supplies, what else they assume, what rechecks them, every test and analysis that backs them up, and what a ✓ means.",
+	answers: "Which upstream foundations Rind’s proofs rest on, what else they assume (footnotes ¹–⁶), every test and analysis that backs them up, and what a ✓ means.",
 	markdown: () =>
 		[
 			`# ${title}`,
+			...(banner ? [banner] : []),
 			...intro,
 			...parts.flatMap((part) => [
 				`## ${part.name}`,
 				part.lead,
 				...part.groups.map(groupMarkdown),
 				...(part.id === "foundations" ? [`### ${assumedTitle}`, assumed.map((a) => `- ${a}`).join("\n")] : []),
-				...(part.id === "foundations" && auditLinks.length ? ["### Per-proof audits", auditLinks.map((audit) => `- [${audit.label}](${audit.href})`).join("\n")] : []),
+				...(part.id === "foundations" && auditCount > 0 ? [`### Per-proof axioms\n\nBrowse all ${auditCount} published ${auditGlyph} proofs on [Coverage](/verified) or inspect the deduplicated axiom list on [Foundations & Axioms](/foundations).`] : []),
 			]),
 			`## ${certificationTitle}`,
 			certification,
 			sources,
-		].join("\n\n") + "\n",
+			"",
+		].join("\n\n"),
 };

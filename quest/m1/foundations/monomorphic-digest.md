@@ -6,7 +6,7 @@ Replace the `&'static Algorithm` function-pointer dispatch table on `rind::diges
 
 - Expose sealed `digest::Algorithm` (`const OUTPUT_LEN: usize`, `type Output: AsRef<[u8]> + Copy`, hidden inner context/ops), `digest::Context<H>`, `digest::Digest<H>` (`#[must_use]`, exact-sized, no `PartialEq`, with `as_bytes(&self) -> &H::Output`), `digest::digest::<H>(data)`, and non-consuming `digest::Context::<H>::fork_finish(&self) -> Digest<H>` (preserving consuming `finish(self)` and `finish_reset(&mut self)` while eliminating `rind-rustls/src/hash.rs`'s 240-byte context clone and shrinking `hash::Context<H>` from 240 B to 112 B).
 - Preserve the `legacy` submodule guard per `docs/architecture.md:25`: `Md5` and `Sha1` live strictly under `rind::digest::legacy`.
-- Retire `DigestDispatch.lean` and `DigestAlgorithm.lean` (and their `check_quote` / `HUMAN_REVIEWED_FOUNDATIONS` shim entries) so Aeneas translates `rind::digest` directly.
+- Retire `DigestDispatch.lean` and `DigestAlgorithm.lean` (and their `check_quote` entries) so Aeneas translates `rind::digest` directly.
 - Unblock [monomorphic-ecdsa](/quest/m0/monomorphic-ecdsa.md) immediately once this lands, without waiting on monomorphic-aead or [monomorphic-hmac-hkdf-pbkdf2](/quest/m0/monomorphic-hmac-hkdf-pbkdf2.md).
 
 All workspace callers, adapters, tests, benchmarks, `docs/migrating/guide.md`, and digest Lean proofs pass.
@@ -30,7 +30,7 @@ Implementation steps:
 2. **Update workspace callers and adapters:**
    - Update `rind-rustls/src/hash.rs` (using `Context<Sha256>` / `Context<Sha384>` and `fork_finish(&self)`, shrinking `hash::Context<H>` from 240 B to 112 B), plus `rind-ring`, `rind-aws-lc-rs`, `rind-dimpl`, `rind-str0m`, `rind-jsonwebtoken`, `rind-rcgen`, `rind-object-store`, `rind-bench`, `rind-tests`, `fuzz`, and `docs/migrating/guide.md`.
 3. **Proofs, TCB reduction, and verification:**
-   - Re-extract with Aeneas and prove `digest` over the translated monomorphic Rust across x86_64, aarch64, portable, and MCU; delete `DigestDispatch.lean` and `DigestAlgorithm.lean` and drop their `check_quote` / `admin/lean_foundations.py` entries (updating `HmacDispatch.lean` / `Hkdf.lean` to reference `RawDigest` without rewriting their proofs; any touched `HUMAN_REVIEWED_FOUNDATIONS` changes go through [maintainer signature review](/CONTRIBUTING.md#signed-foundations)).
+   - Re-extract with Aeneas and prove `digest` over the translated monomorphic Rust across x86_64, aarch64, portable, and MCU; delete `DigestDispatch.lean` and `DigestAlgorithm.lean` and drop their `check_quote` / `admin/lean_foundations.py` entries (updating `HmacDispatch.lean` / `Hkdf.lean` to reference `RawDigest` without rewriting their proofs).
    - Verify `just prove lean --changed`, `admin/ctgrind`, `rind-rustls/tests/allocations.rs`, paired `swole` benchmarks (`digest`, `rustls`), and `just ci`.
    - Mark the PR as breaking (`feat!:`) per `docs/stability.md`.
 

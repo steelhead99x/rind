@@ -285,7 +285,7 @@ CHECKS = {
         drivers=("admin/test-hol-axioms.lean", "admin/test-hol-axioms-aarch64.lean"),
     ),
     "fixtures": Check(
-        r"admin/(git_env\.py|kernel-replay(\.lean|-cache\.py|-cache-test|-fixtures/.*)|lean_\w+\.py|test-lean-(cache|dependencies)|lean-reviewed"
+        r"admin/(git_env\.py|kernel-replay(\.lean|-cache\.py|-cache-test|-fixtures/.*)|lean_\w+\.py|test-lean-(cache|dependencies)"
         r"|olean-audit\.lean|olean-audit-fixtures/.*|check-bv-lrat(\.lean)?)|proofs/KernelReplayFixture\.lean",
         drivers=("admin/kernel-replay-fixtures/LocalWitness.lean",),
     ),
@@ -297,7 +297,7 @@ CHECKS = {
     # admin/lean-verdicts-test checks, and what lists Aeneas's output for it.
     "verdicts": Check(
         r"benchmarks/verified(?:/.*)?|admin/(verified\.py|lean_(axioms|dependencies|foundations|source)\.py"
-        r"|kernel-replay\.lean|s2n_fork\.py|lean(-reviewed|[-_]copies(\.py)?)|prove_lib/(__init__|cache|extract|host|manifest)\.py|proof-quotes"
+        r"|kernel-replay\.lean|s2n_fork\.py|lean[-_]copies(\.py)?|prove_lib/(__init__|cache|extract|host|manifest)\.py|proof-quotes"
         r"|hol-axioms(-x86_64|-aarch64)?\.toml)"
         r"|proofs/(allowed-axioms\.jsonl|lake-manifest\.json)|thirdparty/s2n-bignum/RIND\.md"
     ),
@@ -809,7 +809,7 @@ def affected(base):
                   "entries nothing uses in admin/tcb-allowlist"]
     else:
         always = ["every proof outside the modules above and their imports", "the verdicts in benchmarks/lean-proofs",
-                  "entries nothing uses in proofs/allowed-axioms.jsonl, admin/tcb-allowlist and admin/lean-reviewed"]
+                  "entries nothing uses in proofs/allowed-axioms.jsonl and admin/tcb-allowlist"]
     if checks and not modules:
         modules = {SAMPLE}
 

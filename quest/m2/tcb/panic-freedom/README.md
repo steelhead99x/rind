@@ -16,5 +16,5 @@ Amended 2026-12-25 (maintainer, `/quest-plan` backlog cleanup): ✅ delete `disc
 
 - Always quantify `PanicFree` over all Aeneas `Error` constructors (`∀ e, ... ≠ .fail e`, allowing `.ok` including `Err(...)` values and `.div`), and use Aeneas's `Slice U8` (or the function's exact translated parameter types), never `≠ .fail .panic` alone.
 - Parse Rust attributes cleanly (handling multi-line and multi-lint `#[expect(...)]` attributes, never single-line regexes) and stage the ~367 pre-existing translated `mid`/`high` sites behind an automated baseline ratchet so no new unchecked expect can land, allowing the pre-existing baseline to remain non-empty until targeted follow-ups discharge sites reachable from `✓` entries (since Rind's `✓` claims functional correctness + Rust panic-freedom per replay-freshness-and-ct-badge).
-- Any non-computing quote-checked dispatch shim reached in a `✓` statement closure requires hash-pinned sign-off in `HUMAN_REVIEWED_FOUNDATIONS` ([signed foundations](/CONTRIBUTING.md#signed-foundations)); computing hand models hold rows at `?` until retired.
+- Any non-computing quote-checked dispatch shim reached in a `✓` statement closure is [disclosed by footnote](/CONTRIBUTING.md#axioms-and-footnotes), as every hand model is.
 - Non-goal: proving panic-freedom for adapter crates outside `rind` or proving OOM freedom on allocator failure.

@@ -568,6 +568,38 @@ fn aead_open_failures() {
     assert_eq!(ours, theirs);
 }
 
+/// A forged tag leaves the buffer as aws-lc-rs leaves it, wherever the
+/// ciphertext starts.
+#[test]
+fn aead_open_within_failure_leaves_the_same_bytes() {
+    let (ours, theirs) = both!(|c| {
+        use c::aead::{Aad, LessSafeKey, Nonce, UnboundKey};
+        let mut results = Vec::new();
+        for alg in [
+            &c::aead::AES_128_GCM,
+            &c::aead::AES_256_GCM,
+            &c::aead::CHACHA20_POLY1305,
+        ] {
+            let raw = vec![0x42u8; alg.key_len()];
+            let key = LessSafeKey::new(UnboundKey::new(alg, &raw).unwrap());
+            let nonce = || Nonce::assume_unique_for_key([0x11; 12]);
+            for (len, start) in [(0usize, 5usize), (1, 1), (9, 0), (9, 3), (9, 40), (70, 16)] {
+                let mut sealed = vec![0x5a; len];
+                key.seal_in_place_append_tag(nonce(), Aad::empty(), &mut sealed)
+                    .unwrap();
+                *sealed.last_mut().unwrap() ^= 1;
+                let mut buffer = vec![0xcc; start];
+                buffer.extend_from_slice(&sealed);
+                key.open_within(nonce(), Aad::empty(), &mut buffer, start..)
+                    .unwrap_err();
+                results.push((alg.key_len(), len, start, buffer));
+            }
+        }
+        results
+    });
+    assert_eq!(ours, theirs);
+}
+
 /// Scatter buffers of the wrong length leave the TLS nonce unused.
 #[test]
 fn tls_scatter_keeps_nonce() {

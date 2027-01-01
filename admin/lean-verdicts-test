@@ -38,11 +38,18 @@ import lean_dependencies as d
 git_env.clear()
 
 FULL_RUN, OTHER_RUN = "1" * 64, "2" * 64
-RECORD = {"axiom": False, "lines": 1, "sha256": "0" * 64, "source": "def x := 0"}
+AXIOM = {"category": "abi-call", "file": "proofs/Rind/X.lean", "lines": 1, "source": "axiom x : True"}
 
 
-def proof(*blockers, assumes=()):
-    return {"blockers": sorted(blockers), "assumes": list(assumes)}
+def proof(*blockers, assumes=(), axioms=None, trust=(), upstream=(), location=None):
+    return {
+        "assumes": list(assumes),
+        "axioms": dict(axioms or {}),
+        "blockers": sorted(blockers),
+        "location": list(location or ["Rind.Test", "proofs/Rind/Abi.lean"]),
+        "trust": list(trust),
+        "upstream": sorted(upstream),
+    }
 
 
 def needs(assumption, *by, **more):
@@ -94,7 +101,7 @@ class Changed(unittest.TestCase):
         passed, said, written = self.compare(evidence, {"Rind.User"})
         self.assertFalse(passed)
         self.assertIn("1 theorem(s), blockers only:\n  rind.user\n    - blockers Rind.Old\n    + blockers Rind.New\n", said)
-        self.assertNotIn("needs the maintainer", said)
+        self.assertNotIn("changed:", said)
         # The digest still names the last full run.
         self.assertEqual(written, (FULL_RUN, evidence))
 
@@ -115,42 +122,6 @@ class Changed(unittest.TestCase):
                 passed, said, written = self.compare(evidence, affected)
                 self.assertEqual((passed, "stale before this change" in said), (passes, passes), said)
                 self.assertEqual(written[1], evidence)
-        # A signature covers more than a theorem's modules.
-        signed = self.committed | {"rind.other": proof() | {"foundations": {"Rind.X:x": RECORD}}}
-        self.assertFalse(self.compare(signed, {"Rind.User"})[0])
-
-    def test_a_signature_ahead_of_its_mark(self):
-        def ahead(digest):
-            return self.committed | d.signed_ahead({"Rind.X:x": RECORD | {"sha256": digest * 64}}, self.committed)
-
-        with mock.patch.object(self, "committed", ahead("0")):
-            self.assertTrue(self.compare(ahead("0"), {"Rind.User"})[0])
-        # A run with a new one fails until its digest is committed, and so does
-        # one that finds another digest, or nothing by that name.
-        for committed, evidence, lines in [
-            (self.committed, ahead("0"), [f"+ foundations Rind.X:x {'0' * 64}"]),
-            (ahead("0"), ahead("1"), [f"- foundations Rind.X:x {'0' * 64}", f"+ foundations Rind.X:x {'1' * 64}"]),
-            (ahead("0"), self.committed, [f"- foundations Rind.X:x {'0' * 64}"]),
-        ]:
-            with self.subTest(lines=lines), mock.patch.object(self, "committed", committed):
-                passed, said, written = self.compare(evidence, {"Rind.User"})
-                self.assertFalse(passed)
-                self.assertIn("needs the maintainer:\n  Rind.X:x\n" + "".join(f"    {line}\n" for line in lines), said)
-                self.assertEqual(written, (FULL_RUN, evidence))
-
-    def test_delta_compares_affected_signature_ahead_of_its_mark(self):
-        base = self.committed
-        ahead = d.signed_ahead({"Rind.User:x": RECORD | {"sha256": "1" * 64}}, {})
-        passed, said, written = self.compare(ahead, {"Rind.User"}, delta=True)
-        self.assertFalse(passed)
-        self.assertIn("Rind.User:x", said)
-        self.assertEqual(written[1], self.committed | ahead)
-
-        with mock.patch.object(self, "committed", base | ahead):
-            passed, said, written = self.compare(base, {"Rind.User"}, delta=True)
-        self.assertFalse(passed)
-        self.assertIn("Rind.User:x", said)
-        self.assertNotIn("Rind.User:x", written[1])
 
     def test_delta_requires_the_actual_affected_owner(self):
         # Imported statements can replay without being compared.
@@ -218,30 +189,31 @@ class Changed(unittest.TestCase):
         added = self.committed | {"rind.new": proof("Rind.Old")}
         passed, said, written = self.compare(added, {"Rind.Other"}, self.owners | {"rind.new": {"Rind.Untouched"}})
         self.assertFalse(passed)
-        self.assertIn("1 theorem(s), needs the maintainer:\n  rind.new\n    newly pinned\n", said)
+        self.assertIn("1 theorem(s), changed:\n  rind.new\n    newly pinned\n", said)
         self.assertEqual(written, (FULL_RUN, added))
         removed = {"rind.user": proof("Rind.Old", assumes=[needs("P")]), "rind.other": proof()}
         passed, said, written = self.compare(removed, {"Rind.Other"}, {t: self.owners[t] for t in removed})
         self.assertFalse(passed)
-        self.assertIn("needs the maintainer:\n  rind.prover\n    no longer pinned\n", said)
+        self.assertIn("changed:\n  rind.prover\n    no longer pinned\n", said)
         # What it proved an assumption of changes with it.
         self.assertNotIn("stale before this change", said)
         self.assertEqual(written, (FULL_RUN, removed))
 
-    def test_what_needs_the_maintainer(self):
+    def test_what_changed(self):
         for theorem, new, line in [
             ("rind.user", proof("Rind.Old", assumes=[needs("P", "rind.other", "rind.prover")]), "+ assumes P, proven by rind.other, rind.prover"),
             ("rind.user", proof("Rind.Old", assumes=[needs("Q", "rind.prover")]), "- assumes P, proven by rind.prover"),
             ("rind.user", proof("Rind.Old", assumes=[needs("P", "rind.prover", within=["C"])]), "+ assumes P, proven by rind.prover, within C"),
             ("rind.user", proof("Rind.Old", assumes=[needs("P", "rind.prover", parts=[needs("P", "rind.prover")])]), "assumes differ only in structure"),
             ("rind.other", proof("Rind.Old"), "+ blockers Rind.Old"),
-            ("rind.other", proof() | {"hol_axioms": ["rind.aarch64.bignum_eq_spec_generated"]},
-             "+ hol_axioms rind.aarch64.bignum_eq_spec_generated"),
+            ("rind.other", proof(axioms={"Rind.X:x": AXIOM}), "+ axioms Rind.X:x"),
+            ("rind.other", proof(trust=["abi"]), "+ trust abi"),
+            ("rind.other", proof(upstream=["Kraken"]), "+ upstream Kraken"),
             ("rind.prover", proof(), "- blockers Rind.Old"),
         ]:
             with self.subTest(line=line):
                 said = self.compare(self.committed | {theorem: new}, None)[1]
-                self.assertIn(f"needs the maintainer:\n  {theorem}\n", said)
+                self.assertIn(f"changed:\n  {theorem}\n", said)
                 self.assertIn(f"    {line}\n", said)
 
     def test_marks(self):
@@ -262,25 +234,6 @@ class Changed(unittest.TestCase):
         said = self.compare(moved, None)[1]
         self.assertIn("2 theorem(s), blockers only:\n  rind.prover\n  rind.user\n", said)
         self.assertEqual(said.count("- blockers Rind.Old"), 1)
-
-
-class Shared(unittest.TestCase):
-    def test_only_names_and_universes_share_a_target(self):
-        level = "u._@.Rind.X86_64.Key.0"
-        shared = "u._@.Rind.*.Key.0"
-        for term, expected in [
-            (["c", ["rind", "x86_64", "x"], [level]], ["c", ["rind", "*", "x"], [shared]]),
-            (["j", ["Rind", "X86_64", "Foo"], 1, 2], ["j", ["Rind", "*", "Foo"], 1, 2]),
-            ([("rind", "x86_64", "x"), "digest"], [["rind", "*", "x"], "digest"]),
-            ([["rind", "x86_64", "x"], "digest"], [["rind", "*", "x"], "digest"]),
-            ([[level], [0, [["rind", "x86_64", "Foo"]]]], [[shared], [0, [["rind", "*", "Foo"]]]]),
-            (["s", level], ["s", shared]),
-            (["str", level], ["str", level]),
-            (["c", ["rind", "aarch64", "x"], []], ["c", ["rind", "aarch64", "x"], []]),
-            (["c", ["x"], ["rind", "x86_64"]], ["c", ["x"], ["rind", "x86_64"]]),
-        ]:
-            with self.subTest(term=term):
-                self.assertEqual(d.shared(term, "x86_64"), d.shared(expected, None))
 
 
 class Shards(unittest.TestCase):
@@ -355,9 +308,9 @@ class Shards(unittest.TestCase):
         with mock.patch.object(d, "input_digest", return_value=FULL_RUN), self.assertRaisesRegex(ValueError, "stale Lean evidence"):
             d.read_summary(self.base.keys(), path=summary)
 
-    def test_shared_foundations_must_agree(self):
+    def test_shared_axioms_must_agree(self):
         def relying(lines):
-            return proof() | {"foundations": {"Rind.X:x": RECORD | {"lines": lines}}}
+            return proof(axioms={"Rind.X:x": AXIOM | {"lines": lines}})
 
         root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "lean-proofs"
         evidence = {self.left: relying(1), self.right: relying(1)}
@@ -373,13 +326,23 @@ class Inputs(unittest.TestCase):
     def test_all_that_decides_a_verdict_checks_them(self):
         """Every file the classifier reads, apart from the graphs, is one whose
         change makes a scoped run check the verdicts."""
-        entries = d.load_verified_inventory(d.ROOT / "benchmarks/verified")
-        d.audited_axioms()
+        d.load_verified_inventory(d.ROOT / "benchmarks/verified")
+        d.hol_axioms()
+        d.s2n_fork_changed()
+        d.allowed_axioms_set()
         d.pinned_upstream()
-        d.check_inventory(d.reviewed_modules())
+        d.quoted_axiom_sources()
+        d.check_inventory()
         # A copy's definitions are classified under its source's name.
-        self.assertIsNotNone(d.ungrounded_spec(("Rind", "Aarch64", "P256Signature"), ("rind", "aarch64", "x962Hybrid")))
-        d.described(entries)
+        self.assertIn(
+            "rind-spec",
+            d.module_trust_tags(
+                ("Rind", "Aarch64", "P256Signature"),
+                ("rind", "aarch64", "x962Hybrid"),
+                "definition",
+                "proofs/Rind/Aarch64/P256Signature.lean",
+            ),
+        )
         d.load_summary(d.SUMMARY)
         READ.update(m.__file__ for m in list(sys.modules.values()) if getattr(m, "__file__", None))
         loader = importlib.machinery.SourceFileLoader("lean_modules", str(d.ROOT / "admin/lean-modules"))
@@ -390,11 +353,12 @@ class Inputs(unittest.TestCase):
         shards = {(d.ROOT / "benchmarks/verified" / name).relative_to(d.ROOT).as_posix()
                   for name in (p.name for p in (d.ROOT / "benchmarks/verified").glob("*.toml"))}
         verdicts = {p.relative_to(d.ROOT).as_posix() for p in d.SUMMARY.rglob("*.json")}
-        expected = {"admin/lean-reviewed", "admin/lean_foundations.py", "admin/proof-quotes", "admin/verified.py", "admin/lean_copies.py",
+        expected = {"admin/lean_foundations.py", "admin/proof-quotes", "admin/verified.py", "admin/lean_copies.py",
                     "proofs/allowed-axioms.jsonl", "proofs/copies.toml", "thirdparty/s2n-bignum/RIND.md"} | shards | verdicts
         self.assertLessEqual(expected, read)
         # `affected` compares what the manifest says, since most edits to it change no verdict but their copy's.
-        read -= verdicts | {"proofs/copies.toml"}
+        # A Lean module's own text says whether it is a hand model, and an edit to one rechecks every theorem over it.
+        read -= verdicts | {"proofs/copies.toml"} | {p for p in read if p.startswith("proofs/Rind/") and p.endswith(".lean")}
         self.assertEqual(
             [p for p in sorted(read) if not re.fullmatch(lean_modules.CHECKS["verdicts"].paths, p)],
             [],

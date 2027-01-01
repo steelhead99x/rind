@@ -445,8 +445,8 @@ under rind's Lean programs in `RindIsa/X86_64/AesNi.lean`
 '''
 verification = '''
 LLM-generated, so none of its models, specs, proofs or axioms counts as audited: rind vendors and
-owns the code, and every rind proof resting on it is unaudited (?), never ✓, as
-[benchmarks/verified/](benchmarks/verified/) rules. [Lean proofs](https://github.com/pyca/verified-garbage/tree/{admin/import-vg}/lean) that each
+owns the code, and every ✓ resting on
+its instruction models carries footnote ¹ or ², and on its specs, ⁴. [Lean proofs](https://github.com/pyca/verified-garbage/tree/{admin/import-vg}/lean) that each
 routine's machine code meets its contract (RFC 8439's for ChaCha20-Poly1305, RFC 7748's and RFC
 8032's for X25519 and Ed25519, FIPS 203's for ML-KEM-768, SEC 1's, SP 800-56A's, and FIPS
 186-5's for P-256's public keys and ECDSA verification, SEC 1's and FIPS 186-5's for

@@ -363,6 +363,67 @@ fn key_pair_pkcs8_v1_only() {
     );
 }
 
+/// Only `rsaEncryption` with `NULL` parameters names a key ring loads, and a
+/// refusal gives ring's reason, whichever version the document is.
+// ring does not build for wasm.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn key_pair_pkcs8_algorithms_match_ring() {
+    fn tlv(tag: u8, body: &[u8]) -> Vec<u8> {
+        let len = u16::try_from(body.len()).unwrap().to_be_bytes();
+        let header = match len {
+            [0, short @ ..0x80] => vec![tag, short],
+            [0, long] => vec![tag, 0x81, long],
+            [high, low] => vec![tag, 0x82, high, low],
+        };
+        [&header, body].concat()
+    }
+
+    const NULL: &[u8] = &[5, 0];
+    let pkcs1 = read("../rind/src/high/rsa/rsa2048.der");
+    for (what, oid, params, loads) in [
+        (
+            "rsaEncryption",
+            &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1, 1][..],
+            NULL,
+            true,
+        ),
+        (
+            "rsaEncryption without parameters",
+            &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1, 1],
+            &[],
+            false,
+        ),
+        (
+            "id-RSAES-OAEP",
+            &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1, 7],
+            NULL,
+            false,
+        ),
+        (
+            "id-RSASSA-PSS",
+            &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1, 10],
+            NULL,
+            false,
+        ),
+        ("id-ea-rsa", &[0x55, 8, 1, 1], NULL, false),
+    ] {
+        let id = tlv(0x30, &[&tlv(6, oid), params].concat());
+        for version in [0, 1] {
+            let body = [&tlv(2, &[version]), &id[..], &tlv(4, &pkcs1)].concat();
+            let pkcs8 = tlv(0x30, &body);
+            let ours = signature::RsaKeyPair::from_pkcs8(&pkcs8)
+                .map(drop)
+                .map_err(|error| error.to_string());
+            let theirs = ring::signature::RsaKeyPair::from_pkcs8(&pkcs8)
+                .map(drop)
+                .map_err(|error| error.to_string());
+            assert_eq!(ours, theirs, "{what}, version {version}");
+            assert_eq!(ours.is_ok(), loads && version == 0, "{what}");
+        }
+    }
+}
+
 /// A PKCS#1 key's integers in `RSAPrivateKey` order (n, e, d, p, q, dP, dQ,
 /// qInv), read with rind-ring's own DER reader.
 #[cfg(not(target_family = "wasm"))]

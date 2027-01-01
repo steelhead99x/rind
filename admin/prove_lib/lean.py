@@ -36,7 +36,7 @@ INPUTS = (
     "admin/lean-copies", "admin/lean_copies.py", "admin/lean-modules", "admin/spec-tests/check-core-models",
     "admin/spec-tests/list-core-models.lean", "admin/kernel-replay.lean", "admin/kernel-replay-cache.py",
     "admin/kernel-replay-cache-test", "admin/kernel-replay-fixtures", "admin/panic-guard", "admin/panic-guard.lean", "admin/panic-guard-fixture.lean", "admin/check-bv-lrat", "admin/check-bv-lrat.lean",
-    "admin/test-lean-dependencies", "admin/git_env.py", "admin/test-lean-cache", "admin/lean_cache.py", "admin/lean-reviewed",
+    "admin/test-lean-dependencies", "admin/git_env.py", "admin/test-lean-cache", "admin/lean_cache.py",
     DEPENDENCIES, "admin/lean_foundations.py", "admin/lean_axioms.py", "admin/lean_source.py",
     "admin/olean-audit-fixtures", "admin/simd-vectors.rs", "admin/avx512-vectors.rs",
     "admin/check-quote.sh", "admin/proof-quotes-hand-models", "admin/assembly-wrapper-bindings", "admin/kraken-objects",
@@ -441,14 +441,11 @@ class Lean:
         edit to the Rust that changes no translation keeps it. `proofs/` pins the
         toolchain and Mathlib. A host that skipped the vectors has no key to save.
         """
-        listings = {"--roots": OUT / "lean-roots", "--described": OUT / "lean-described"}
-        for option, path in listings.items():
-            path.write_text(capture(["python3", DEPENDENCIES, option]) + "\n")
-        # The replay also reads these, which are installed nowhere under proofs/.
-        templates = [path for directory in cache.WROTE.read_text().splitlines() for path in Path(directory).rglob("*External_Template.lean")]
+        roots = OUT / "lean-roots"
+        roots.write_text(capture(["python3", DEPENDENCIES, "--roots"]) + "\n")
         words = [OUT / name for name in ("sha1-nohw.bin", "sha1-hw.bin", "sha1-hw.bin.relocs", "sha1-hw.bin.data")]
         listed = [OUT / "rind-isa" / name for name in ("got", "aarch64.code", "x86_64.code", "release")]
-        paths = [*listings.values(), *words, *proof_files(), *templates, OUT / "SimdVectors.lean", *listed, AXIOMS]
+        paths = [roots, *words, *proof_files(), OUT / "SimdVectors.lean", *listed, AXIOMS]
         NORMALIZED.write_text(job().key("lean", paths) + "\n")
         # Keep the normalized translation key independent of the offline source
         # fingerprint. Reuse only the last complete replay in this checkout. The CI

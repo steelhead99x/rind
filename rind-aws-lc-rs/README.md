@@ -107,7 +107,6 @@ These items are left out, so code using them fails to build:
 - Where aws-lc-rs takes a [`rand::SecureRandom`] to generate a key or sign, rind draws from the system random source itself, as [`rand::SystemRandom`], the only `SecureRandom`, does.
 - RSA and ECDSA `get` lookups return `None` for SHA-512/256 and SHA-3 where aws-lc-rs finds an algorithm. ECDSA lookups also return `None` for secp256k1 (`signature::EcdsaCurve::P256K1`).
 - `error::KeyRejected` shows rind's reason in `Display`. Its `description_()` uses aws-lc-rs's names. A malformed key of another algorithm, curve or size may be named for that difference where aws-lc-rs reports `InvalidEncoding`, `UnexpectedError` or `InconsistentComponents`. Unsupported DSA keys and DH public keys can give `InvalidEncoding` where aws-lc-rs reports `WrongAlgorithm`.
-- `EcdsaKeyPair::from_private_key_and_public_key` requires a scalar of the curve's full width. aws-lc-rs accepts the same integer encoded with fewer bytes or extra leading zeros.
 - `VerificationAlgorithm::verify_digest_sig` and `verify_digest` fail for RSA, as they do for Ed25519: rind verifies RSA only over a message it hashes itself.
 - An Ed25519 public key of small order verifies no signature, and a PKCS#8 v2 Ed25519 key whose public key does not match is refused.
 - ECDSA and ECDH key pairs whose curve is given by explicit parameters rather

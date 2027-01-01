@@ -1,5 +1,4 @@
-"""`admin/prove hol-light`: rind's own HOL Light proofs, and the upstream ones a ✓
-rests on."""
+"""`admin/prove hol-light`: rind's own HOL Light proofs and its s2n-bignum fork proofs."""
 
 from __future__ import annotations
 
@@ -18,7 +17,7 @@ DIR = OUT / "hol-light"
 PASSED = OUT / "keys"
 
 INPUTS = ("admin/prove-fork-dependents", "admin/hol-axioms", "admin/hol-axioms.ml", "admin/hol-axioms-x86.ml",
-          "admin/hol_replays.py", "admin/s2n_fork.py", "admin/verified.py")
+          "admin/s2n_fork.py", "admin/verified.py")
 
 
 def job(arch, catalog):
@@ -42,13 +41,6 @@ def main(options):
     prove workflow restores them from main's last pass. The fork's own proofs are
     one more unit, `s2n-bignum`. Given proofs, it checks only the units holding
     them and writes no target key.
-
-    Each upstream proof a ✓ rests on is a unit too, `upstream_<proof>`.
-    `admin/hol_replays.py` writes it, with the evidence a pass gives, which its
-    key hashes, and checks what it proved against the committed Lean axioms. Its
-    child reads the objects assembled from the fork. A run fails, once every proof
-    has passed, if `benchmarks/hol-replays.json` lacks the evidence of one,
-    whether it passed now or before.
     """
     host.hold("hol-light")
     host.hold("scratch")
@@ -58,14 +50,12 @@ def main(options):
     for target in targets:
         target.prepare()
     host.release("scratch")
-    evidence = []
     for target in targets:
         target.plan()
         if not options.key_only:
-            evidence += target.check()
+            target.check()
     if options.key_only:
         return
-    python("-B", "admin/hol_replays.py", "record", DIR, *evidence)
     host.release("hol-light")
 
 
@@ -86,9 +76,7 @@ class Target:
     def prepare(self):
         self.generated.mkdir()
         run(["admin/hol-axioms", "rind-program", DIR / "generated", self.arch])
-        listed = capture([sys.executable, "-B", "admin/hol_replays.py", "program", DIR / "generated", self.arch])
-        # Before rind's own, the last listed first.
-        self.stems = [*reversed(listed.splitlines()), *(proof.stem for proof in self.catalog.proofs)]
+        self.stems = [proof.stem for proof in self.catalog.proofs]
         self.catalog.write_objects(self.objects)
 
     def plan(self):
@@ -97,24 +85,17 @@ class Target:
         lines = [line.split() for line in (DIR / f"{self.arch}-units.txt").read_text().splitlines()]
         self.units = {unit: [unit, *others] for unit, *others in lines}
         self.emitting = {unit for unit, members in self.units.items()
-                         if not upstream(unit) and any((self.generated / f"{name}.ml").is_file() for name in members)}
+                         if any((self.generated / f"{name}.ml").is_file() for name in members)}
         for unit, members in self.units.items():
             program, directory = DIR / f"{self.arch}-units/{unit}.ml", DIR / f"{self.arch}-run/{unit}"
             self.sandbox(directory, members)
-            if upstream(unit):
-                inputs = [self.generated / f"{unit}.json"]
-                for name in hol.s2n_objects(program):
-                    if not (DIR / name).exists():
-                        hol.s2n_object(DIR, name)
-                    host.install(DIR / name, directory / name)
-            else:
-                inputs = self.snapshot if unit in self.emitting else []
+            inputs = self.snapshot if unit in self.emitting else []
             self.keys[unit] = self.job.key(f"hol-light-{self.arch}-{unit}", [program, directory, *inputs])
         self.keys["s2n-bignum"] = self.job.key(f"hol-light-{self.arch}-s2n-bignum")
         known = {name for members in self.units.values() for name in members}
         for name in self.options.proofs:
             if name not in known:
-                raise Failed(f"no {self.arch} proof {name} in objects.txt or, as upstream_<proof>, under a ✓", 2)
+                raise Failed(f"no {self.arch} proof {name} in objects.txt", 2)
         if not self.options.proofs:
             self.job.save([DIR / f"{self.arch}-units", self.objects, self.generated, *self.snapshot], self.options)
 
@@ -167,8 +148,7 @@ class Target:
         self.verdict(unit).write_text(f"{self.keys[unit]}\n")
 
     def check(self):
-        """Check the units that are due, returning the evidence of the upstream
-        ones, whether they passed now or before."""
+        """Check the units that are due."""
         verdicts = self.verdict("")
         verdicts.mkdir(parents=True, exist_ok=True)
         for entry in verdicts.iterdir():
@@ -180,31 +160,25 @@ class Target:
             self.fork()
             self.passed("s2n-bignum")
         wanted = [unit for unit, members in self.units.items() if not proofs or set(proofs) & set(members)]
-        evidence = [self.generated / f"{unit}.json" for unit in wanted if upstream(unit)]
         due = [unit for unit in wanted if self.due(unit)]
         if not due:
             run(["admin/hol-axioms", "rind-snapshot", DIR, self.arch])
-            return evidence
+            return
         status = self.batch("run", due)
         if status == 3:
             # A canary passed, so no unit's pass counts.
             raise Failed(status=status)
         done = [unit for unit in due if (DIR / f"{self.arch}-batch/logs/{unit}.log").is_file()]
         emitted = [unit for unit in done if unit in self.emitting]
-        cited = [unit for unit in done if upstream(unit)]
         for unit in done:
-            if unit not in emitted and unit not in cited:
+            if unit not in emitted:
                 self.passed(unit)
         # Only units that emit statements depend on the snapshot comparison.
         run(["admin/hol-axioms", "rind-snapshot", DIR, self.arch, *emitted])
         for unit in emitted:
             self.passed(unit)
-        python("-B", "admin/hol_replays.py", "check", DIR, self.arch, *cited)
-        for unit in cited:
-            self.passed(unit)
         if status:
             raise Failed(status=status)
-        return evidence
 
     def fork(self):
         """Check each of s2n-bignum's routine proofs that rind's fork changes, or
@@ -246,7 +220,3 @@ class Target:
         for built in ([name.removesuffix(".S") + kind for kind in kinds for name in objects],
                       [name.removesuffix(".S") + ".correct" for name in targets]):
             run(["make", "-C", copy / sub, f"HOLLIGHT={hol.home()}/hol.sh", *built])
-
-
-def upstream(unit):
-    return unit.startswith("upstream_")

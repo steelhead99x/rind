@@ -5,6 +5,7 @@
 use super::{PublicEngine, RsaParameters, RsaPssSaltLength, RsaSignaturePadding};
 use crate::digest::AlgorithmId;
 use crate::error::{KeyRejected, Unspecified};
+use crate::refused::{self, Wanted};
 use crate::spki::{der, unsigned};
 
 /// 1.2.840.113549.1.1.10, `id-RSASSA-PSS`.
@@ -25,8 +26,9 @@ pub(crate) struct PssOnly {
 
 impl PssOnly {
     /// The key in `input`, or `None` unless that is a `SubjectPublicKeyInfo`
-    /// which names it `id-RSASSA-PSS`.
-    pub(super) fn from_spki(input: &[u8]) -> Option<Result<Self, KeyRejected>> {
+    /// which names it `id-RSASSA-PSS`. A refused key's reason takes the
+    /// caller's smallest modulus to be `min_bits`.
+    pub(super) fn from_spki(input: &[u8], min_bits: usize) -> Option<Result<Self, KeyRejected>> {
         let (spki, []) = der(0x30, input)? else {
             return None;
         };
@@ -34,12 +36,18 @@ impl PssOnly {
         let (ID_RSASSA_PSS, params) = der(0x06, algorithm)? else {
             return None;
         };
-        Some(Self::new(params, key))
+        let refused = |error| refused::spki(Wanted::Rsa(min_bits), input).because(error);
+        Some(Self::new(params, key, refused))
     }
 
     /// `params` are the bytes after the algorithm's name, and `key` those
-    /// after the algorithm.
-    fn new(params: &[u8], key: &[u8]) -> Result<Self, KeyRejected> {
+    /// after the algorithm. `refused` gives aws-lc-rs's reason for a key rind
+    /// refuses.
+    fn new(
+        params: &[u8],
+        key: &[u8],
+        refused: impl FnOnce(::rind::Error) -> KeyRejected,
+    ) -> Result<Self, KeyRejected> {
         let malformed = KeyRejected::invalid_encoding;
         let params = match params {
             [] => None,
@@ -49,8 +57,7 @@ impl PssOnly {
             return Err(malformed());
         };
         // `PublicEngine` would take another `SubjectPublicKeyInfo` here.
-        let rind =
-            ::rind::rsa::PublicKey::from_pkcs1(key).map_err(|error| malformed().because(error))?;
+        let rind = ::rind::rsa::PublicKey::from_pkcs1(key).map_err(refused)?;
         let key = PublicEngine { rind };
         Ok(Self { key, params })
     }

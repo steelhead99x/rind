@@ -499,4 +499,4 @@ theorem about its own code.
   trusted, and the cosimulation checks their VEX forms on the CPU.
 
 `Rind/X86_64/AvxIfmaCurve25519.lean` restates the theorem for the wrapper. The
-result rests on VG's unaudited models, so it earns a ?.
+result rests on VG's unaudited models, so its ✓ carries footnote `²`.

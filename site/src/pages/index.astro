@@ -18,7 +18,7 @@ const progressLabel = progress.rows.map((row) => `${row.count} of ${progress.tot
 const progressRows = progress.rows.filter((row) => row.count > 0);
 const proven = progress.rows.find((row) => row.kind === "full")!.count;
 const highlights = [
-	{ value: `${proven}/${progress.total}`, label: "operations fully proven", href: "#proofs" },
+	{ value: `${proven}/${progress.total}`, label: "operations proven in Lean", href: "#proofs" },
 	{ value: landing.awsLcSpeedup, label: "faster than aws-lc-rs", href: "#benchmarks" },
 	{ value: "Drop-in", label: "adapter crates", href: "#start" },
 ];
@@ -66,6 +66,7 @@ const highlights = [
 				{warning(replay) && <p class="recheck" set:html={cell(warning(replay)!)} />}
 				<nav class="links" aria-label="Verification">
 					<a href="/verified">Coverage <span aria-hidden="true">↗</span></a>
+					<a href="/foundations">Foundations &amp; axioms <span aria-hidden="true">↗</span></a>
 					<a href="/rigor">Rigor <span aria-hidden="true">↗</span></a>
 				</nav>
 			</div>

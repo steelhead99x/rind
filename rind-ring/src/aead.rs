@@ -302,15 +302,19 @@ impl LessSafeKey {
     where
         A: AsRef<[u8]>,
     {
-        let start = ciphertext.start;
-        let opened = in_out.get_mut(ciphertext).ok_or(error::Unspecified)?;
-        let len = opened.len();
+        let len = in_out
+            .get(ciphertext.clone())
+            .ok_or(error::Unspecified)?
+            .len();
         let tag = rind::aead::Tag::try_from(&tag.0[..]).map_err(|_| error::Unspecified)?;
-        let opened = self.key.open(&nonce.0, aad.as_ref(), tag, opened).is_ok();
-        if opened {
-            in_out.copy_within(start.., 0);
-        }
+        // Moved before it is opened, so what is left after the plaintext is
+        // ciphertext, as ring leaves it.
+        in_out.copy_within(ciphertext, 0);
         let plaintext = in_out.get_mut(..len).ok_or(error::Unspecified)?;
+        let opened = self
+            .key
+            .open(&nonce.0, aad.as_ref(), tag, plaintext)
+            .is_ok();
         if !opened {
             // As ring does, so a caller never reads unauthenticated bytes.
             plaintext.fill(0);

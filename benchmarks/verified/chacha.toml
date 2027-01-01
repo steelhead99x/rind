@@ -8,7 +8,6 @@ theorems = [
 ]
 operations = ["quic-header-protection/chacha20"]
 arch = "x86_64"
-status = "assumed"
 proof = "rind's Lean proof, through Aeneas of its header-protection API's ChaCha20 against RFC 9001 and RFC 8439, HACL*'s rounds included"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaChaQuic.lean"
 
@@ -22,10 +21,31 @@ theorems = [
 ]
 operations = ["quic-header-protection/chacha20"]
 arch = "aarch64"
-status = "assumed"
 proof = "rind's Lean proof, through Aeneas of its header-protection API's ChaCha20 against RFC 9001 and RFC 8439, HACL*'s rounds included"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaChaQuic.lean"
 copy = "Rind.Aarch64.ChaChaQuic"
+
+[[verified]]
+_order = 135900
+library = "rind"
+id = "chacha20poly1305-aarch64-legacy"
+theorems = [
+    "rind.aarch64.chacha20_poly1305_new",
+    "rind.aarch64.seals",
+    "rind.aarch64.opens",
+    "rind.aarch64.seals_aad",
+    "rind.aarch64.opens_aad",
+    "rind.aarch64.chacha20_poly1305_seal",
+    "rind.aarch64.chacha20_poly1305_open",
+    "rind.aarch64.chacha20_poly1305_seal_append_tag",
+    "rind.aarch64.chacha20_poly1305_open_separate_tag",
+]
+operations = ["chacha20poly1305/*", "xchacha20poly1305/*"]
+arch = "aarch64"
+status = "assumed"
+note = "results before #2132 ran older builds of VG's routines, whose proofs rind has since replaced"
+proof = "rind's Lean proof of its AEAD API's ChaCha20-Poly1305 over the build of VG's routines that replaced the one these results ran"
+link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/ChaCha20Poly1305.lean"
 
 [[verified]]
 _order = 136000
@@ -45,7 +65,7 @@ theorems = [
 operations = ["chacha20poly1305/*"]
 arch = "aarch64"
 cpu = ["sve2"]
-status = "assumed"
+since = "08b202989934a8f8c32f0b8c945eaed0734b31a8"
 proof = "rind's Lean proof, through Aeneas, of its AEAD API's ChaCha20-Poly1305 key setup, seal, and open against RFC 8439, for every AAD and message length it takes, down to pyca/verified-garbage's vg_chacha20_poly1305_seal_sve2 and vg_chacha20_poly1305_open_sve2, which rind runs at every length on CPUs with SVE2, composed with pyca/verified-garbage's Lean proofs of those routines, of its own machine code, which rind vendors, on rind's unaudited ArmPilot slice of Arm's Sail model through rind's unaudited lift, and rind's Lean proof that that project's RFC 8439 spec is its own. AAD in more than one slice runs separate passes instead: pyca/verified-garbage's ChaCha20 routines, composed with its Lean proofs of them, and Graviola's scalar Poly1305, whose Rust the proof covers"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/ChaCha20Poly1305.lean"
 
@@ -65,7 +85,7 @@ theorems = [
 operations = ["xchacha20poly1305/*"]
 arch = "aarch64"
 cpu = ["sve2"]
-status = "assumed"
+since = "08b202989934a8f8c32f0b8c945eaed0734b31a8"
 proof = "rind's Lean proof, through Aeneas, of its AEAD API's XChaCha20-Poly1305 key setup, seal, and open against draft-irtf-cfrg-xchacha-03, for every AAD and message length it takes, HChaCha20 over HACL*'s rounds included, down to pyca/verified-garbage's vg_chacha20_poly1305_seal_sve2 and vg_chacha20_poly1305_open_sve2, which rind runs at every length on CPUs with SVE2, composed with pyca/verified-garbage's Lean proofs of those routines, of its own machine code, which rind vendors, on rind's unaudited ArmPilot slice of Arm's Sail model through rind's unaudited lift, and rind's Lean proof that that project's RFC 8439 spec is its own. AAD in more than one slice runs separate passes instead: pyca/verified-garbage's ChaCha20 routines, composed with its Lean proofs of them, and Graviola's scalar Poly1305, whose Rust the proof covers"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/ChaCha20Poly1305.lean"
 
@@ -87,7 +107,7 @@ theorems = [
 operations = ["chacha20poly1305/*"]
 arch = "aarch64"
 cpu = ["!sve2"]
-status = "assumed"
+since = "08b202989934a8f8c32f0b8c945eaed0734b31a8"
 proof = "rind's Lean proof, through Aeneas, of its AEAD API's ChaCha20-Poly1305 key setup, seal, and open against RFC 8439, for every AAD and message length it takes, down to the one pass rind runs on CPUs without SVE2: pyca/verified-garbage's vg_chacha20_poly1305_seal_neon and vg_chacha20_poly1305_open_neon at the lengths they outrun aws-lc's, composed with pyca/verified-garbage's Lean proofs of those routines, of its own machine code, which rind vendors, on rind's unaudited ArmPilot slice of Arm's Sail model through rind's unaudited lift, and rind's Lean proof that that project's RFC 8439 spec is its own, and at the rest rind's structured copy of aws-lc's chacha20_poly1305_seal and chacha20_poly1305_open, composed with rind's Lean proofs of that copy against RFC 8439, of the machine code rind's Linux build emits and its Apple build is checked to hold, on ArmPilot through its own unaudited lift, and with rind's Lean proofs of its constant-time tag compare. AAD in more than one slice runs separate passes instead: pyca/verified-garbage's ChaCha20 routines, composed with its Lean proofs of them, and Graviola's scalar Poly1305, whose Rust the proof covers"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/ChaCha20Poly1305.lean"
 
@@ -107,11 +127,33 @@ theorems = [
 operations = ["xchacha20poly1305/*"]
 arch = "aarch64"
 cpu = ["!sve2"]
-status = "assumed"
+since = "08b202989934a8f8c32f0b8c945eaed0734b31a8"
 proof = "rind's Lean proof, through Aeneas, of its AEAD API's XChaCha20-Poly1305 key setup, seal, and open against draft-irtf-cfrg-xchacha-03, for every AAD and message length it takes, HChaCha20 over HACL*'s rounds included, down to the one pass rind runs on CPUs without SVE2: pyca/verified-garbage's vg_chacha20_poly1305_seal_neon and vg_chacha20_poly1305_open_neon at the lengths they outrun aws-lc's, composed with pyca/verified-garbage's Lean proofs of those routines, of its own machine code, which rind vendors, on rind's unaudited ArmPilot slice of Arm's Sail model through rind's unaudited lift, and rind's Lean proof that that project's RFC 8439 spec is its own, and at the rest rind's structured copy of aws-lc's chacha20_poly1305_seal and chacha20_poly1305_open, composed with rind's Lean proofs of that copy against RFC 8439, of the machine code rind's Linux build emits and its Apple build is checked to hold, on ArmPilot through its own unaudited lift, and with rind's Lean proofs of its constant-time tag compare. AAD in more than one slice runs separate passes instead: pyca/verified-garbage's ChaCha20 routines, composed with its Lean proofs of them, and Graviola's scalar Poly1305, whose Rust the proof covers"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/ChaCha20Poly1305.lean"
 
 # The 1350-byte and 16 KiB report rows run VG on every IFMA family.
+[[verified]]
+_order = 139900
+library = "rind"
+id = "chacha20poly1305-x86-64-legacy"
+theorems = [
+    "rind.x86_64.chacha20_poly1305_new",
+    "rind.x86_64.seals",
+    "rind.x86_64.opens",
+    "rind.x86_64.seals_aad",
+    "rind.x86_64.opens_aad",
+    "rind.x86_64.chacha20_poly1305_seal",
+    "rind.x86_64.chacha20_poly1305_open",
+    "rind.x86_64.chacha20_poly1305_seal_append_tag",
+    "rind.x86_64.chacha20_poly1305_open_separate_tag",
+]
+operations = ["chacha20poly1305/*", "xchacha20poly1305/*"]
+arch = "x86_64"
+status = "assumed"
+note = "results before #2132 could run older builds of VG's routines, whose proofs rind has since replaced"
+proof = "rind's Lean proof of its AEAD API's ChaCha20-Poly1305 over the build of VG's routines that replaced the one these results ran"
+link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaCha20Poly1305.lean"
+
 [[verified]]
 _order = 140000
 library = "rind"
@@ -130,7 +172,7 @@ theorems = [
 operations = ["chacha20poly1305/1350B", "chacha20poly1305/16KB"]
 arch = "x86_64"
 cpu = ["avx", "avx2", "avx512f", "avx512vl", "avx512ifma"]
-status = "assumed"
+since = "08b202989934a8f8c32f0b8c945eaed0734b31a8"
 proof = "rind's Lean proof, through Aeneas, of its AEAD API's ChaCha20-Poly1305 key setup, seal, and open against RFC 8439, for every AAD length it takes, down to pyca/verified-garbage's vg_chacha20_poly1305_seal_ifma and vg_chacha20_poly1305_open_ifma, which rind runs at these sizes on every CPU with the listed features, composed with pyca/verified-garbage's Lean proofs of those routines against its model of its own machine code, which rind vendors, whose instructions rind cosimulates against its ISA models, and rind's Lean proof that that project's RFC 8439 spec is its own. AAD in more than one slice runs separate passes instead: pyca/verified-garbage's AVX2 and AVX-512 ChaCha20 and Poly1305 routines, composed with its Lean proofs of them, and on CPUs without those features aws-lc's ChaCha20_ctr32_ssse3_4x, whose Lean proof is rind's, and HACL*'s ChaCha20 rounds and Graviola's scalar Poly1305, whose Rust the proof covers"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaCha20Poly1305.lean"
 
@@ -150,7 +192,7 @@ theorems = [
 operations = ["xchacha20poly1305/1350B", "xchacha20poly1305/16KB"]
 arch = "x86_64"
 cpu = ["avx", "avx2", "avx512f", "avx512vl", "avx512ifma"]
-status = "assumed"
+since = "08b202989934a8f8c32f0b8c945eaed0734b31a8"
 proof = "rind's Lean proof, through Aeneas, of its AEAD API's XChaCha20-Poly1305 key setup, seal, and open against draft-irtf-cfrg-xchacha-03, for every AAD length it takes, HChaCha20 over HACL*'s rounds included, down to pyca/verified-garbage's vg_chacha20_poly1305_seal_ifma and vg_chacha20_poly1305_open_ifma, which rind runs at these sizes on every CPU with the listed features, composed with pyca/verified-garbage's Lean proofs of those routines against its model of its own machine code, which rind vendors, whose instructions rind cosimulates against its ISA models, and rind's Lean proof that that project's RFC 8439 spec is its own. AAD in more than one slice runs separate passes instead: pyca/verified-garbage's AVX2 and AVX-512 ChaCha20 and Poly1305 routines, composed with its Lean proofs of them, and on CPUs without those features aws-lc's ChaCha20_ctr32_ssse3_4x, whose Lean proof is rind's, and HACL*'s ChaCha20 rounds and Graviola's scalar Poly1305, whose Rust the proof covers"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaCha20Poly1305.lean"
 
@@ -172,8 +214,7 @@ theorems = [
 operations = ["chacha20poly1305/*"]
 arch = "x86_64"
 cpu = ["sse4.1"]
-since = "972eecc8f4bc1b6531286db5ff44bcffd3c2e31b"
-status = "assumed"
+since = "08b202989934a8f8c32f0b8c945eaed0734b31a8"
 proof = "rind's Lean proof of the AEAD API's ChaCha20-Poly1305 seal and open against RFC 8439 for every AAD and message length it accepts. Aeneas connects the API to the one pass. Where CPU and length select VG's IFMA routines, rind imports VG's proofs and proves the specs agree. Otherwise rind proves its copies of aws-lc's seal and open (seal_sse, open_sse, seal_avx2 and open_avx2) on its extension of VG's model, including in-place output, tag and public trace. The proof trusts the SysV wrapper and checks the Linux code and the Apple copies. AAD in more than one slice runs separate passes instead: pyca/verified-garbage's AVX2 and AVX-512 ChaCha20 and Poly1305 routines, composed with its Lean proofs of them, and on CPUs without those features aws-lc's ChaCha20_ctr32_ssse3_4x, whose Lean proof is rind's, and HACL*'s ChaCha20 rounds and Graviola's scalar Poly1305, whose Rust the proof covers"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaCha20Poly1305.lean"
 
@@ -193,8 +234,7 @@ theorems = [
 operations = ["xchacha20poly1305/*"]
 arch = "x86_64"
 cpu = ["sse4.1"]
-since = "972eecc8f4bc1b6531286db5ff44bcffd3c2e31b"
-status = "assumed"
+since = "08b202989934a8f8c32f0b8c945eaed0734b31a8"
 proof = "rind's Lean proof of the AEAD API's XChaCha20-Poly1305 seal and open against draft-irtf-cfrg-xchacha-03, HChaCha20 included, for every AAD and message length it accepts. Aeneas connects the API to the one pass. Where CPU and length select VG's IFMA routines, rind imports VG's proofs and proves the specs agree. Otherwise rind proves its copies of aws-lc's seal and open (seal_sse, open_sse, seal_avx2 and open_avx2) on its extension of VG's model, including in-place output, tag and public trace. The proof trusts the SysV wrapper and checks the Linux code and the Apple copies. AAD in more than one slice runs separate passes instead: pyca/verified-garbage's AVX2 and AVX-512 ChaCha20 and Poly1305 routines, composed with its Lean proofs of them, and on CPUs without those features aws-lc's ChaCha20_ctr32_ssse3_4x, whose Lean proof is rind's, and HACL*'s ChaCha20 rounds and Graviola's scalar Poly1305, whose Rust the proof covers"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaCha20Poly1305.lean"
 
@@ -220,7 +260,6 @@ theorems = [
 operations = ["chacha20poly1305/*"]
 arch = "x86_64"
 cpu = ["!sse4.1", "!ssse3"]
-status = "assumed"
 proof = "rind's Lean proof, through Aeneas, of its AEAD API's ChaCha20-Poly1305 key setup, seal, and open against RFC 8439, for every AAD and message length it takes, down to the separate ChaCha20 and Poly1305 passes rind runs on CPUs without SSE4.1: Graviola's scalar Poly1305, whose Rust the proof covers, and HACL*'s ChaCha20 rounds, whose Rust the proof also covers"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaCha20Poly1305Separate.lean"
 
@@ -240,7 +279,6 @@ theorems = [
 operations = ["xchacha20poly1305/*"]
 arch = "x86_64"
 cpu = ["!sse4.1", "!ssse3"]
-status = "assumed"
 proof = "rind's Lean proof, through Aeneas, of its AEAD API's XChaCha20-Poly1305 key setup, seal, and open against draft-irtf-cfrg-xchacha-03, for every AAD and message length it takes, HChaCha20 over HACL*'s rounds included, down to the separate ChaCha20 and Poly1305 passes rind runs on CPUs without SSE4.1: Graviola's scalar Poly1305, whose Rust the proof covers, and HACL*'s ChaCha20 rounds, whose Rust the proof also covers"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaCha20Poly1305Separate.lean"
 
@@ -262,7 +300,6 @@ theorems = [
 operations = ["chacha20poly1305/*"]
 arch = "x86_64"
 cpu = ["!sse4.1", "ssse3"]
-status = "assumed"
 proof = "rind's Lean proof, through Aeneas, of its AEAD API's ChaCha20-Poly1305 key setup, seal, and open against RFC 8439, for every AAD and message length it takes, down to the separate ChaCha20 and Poly1305 passes rind runs on CPUs without SSE4.1: Graviola's scalar Poly1305, whose Rust the proof covers, and for ChaCha20 HACL*'s rounds up to 128 bytes, whose Rust the proof also covers, and aws-lc's ChaCha20_ctr32_ssse3_4x above, with rind's Lean proof of the x86_64-unknown-linux-gnu object's in-place encryption and secret-independent branch and address trace on the extended VG model, whose instructions rind cosimulates against the CPU. rind checks that Apple's copy holds that object's bytes"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaCha20Poly1305Separate.lean"
 
@@ -282,7 +319,6 @@ theorems = [
 operations = ["xchacha20poly1305/*"]
 arch = "x86_64"
 cpu = ["!sse4.1", "ssse3"]
-status = "assumed"
 proof = "rind's Lean proof, through Aeneas, of its AEAD API's XChaCha20-Poly1305 key setup, seal, and open against draft-irtf-cfrg-xchacha-03, for every AAD and message length it takes, HChaCha20 over HACL*'s rounds included, down to the separate ChaCha20 and Poly1305 passes rind runs on CPUs without SSE4.1: Graviola's scalar Poly1305, whose Rust the proof covers, and for ChaCha20 HACL*'s rounds up to 128 bytes, whose Rust the proof also covers, and aws-lc's ChaCha20_ctr32_ssse3_4x above, with rind's Lean proof of the x86_64-unknown-linux-gnu object's in-place encryption and secret-independent branch and address trace on the extended VG model, whose instructions rind cosimulates against the CPU. rind checks that Apple's copy holds that object's bytes"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaCha20Poly1305Separate.lean"
 
@@ -298,7 +334,6 @@ theorems = [
 ]
 operations = ["quic-header-protection/chacha20"]
 arch = "portable"
-status = "assumed"
 proof = "rind's Lean proof, through Aeneas of its header-protection API's ChaCha20 against RFC 9001 and RFC 8439, HACL*'s rounds included"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaChaQuic.lean"
 copy = "Rind.Portable.ChaChaQuic"
@@ -313,7 +348,6 @@ theorems = [
 operations = ["chacha20poly1305-sealer/*"]
 arch = "x86_64"
 since = { added = "proofs/Rind/X86_64/ChaChaSealer.lean" }
-status = "assumed"
 proof = "Lean proves incremental sealing against RFC 8439 across arbitrary splits, including refusal past the counter limit. Aeneas translates the whole sealer, its key borrow included, which calls the translated ChaCha20 and Poly1305 paths, whose updates of 512 bytes or more run vendored, scrubbing AVX2 and AVX-512 IFMA routines with unaudited Lean proofs over their own x86_64 model."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaChaSealerApi.lean"
 
@@ -327,7 +361,6 @@ theorems = [
 operations = ["chacha20poly1305-sealer/*"]
 arch = "aarch64"
 since = { added = "proofs/Rind/X86_64/ChaChaSealer.lean" }
-status = "assumed"
 proof = "Lean proves incremental sealing against RFC 8439 across arbitrary splits, including refusal past the counter limit. Aeneas translates the whole sealer, its key borrow included, which calls the translated ChaCha20 and generic 64-bit Poly1305 paths."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaChaSealerApi.lean"
 copy = "Rind.Aarch64.ChaChaSealerApi"

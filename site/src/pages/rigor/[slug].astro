@@ -4,9 +4,7 @@ import { ledgerPages } from "../../lib/ledger";
 import { html, lex } from "../../lib/markdown";
 
 export function getStaticPaths() {
-	return ledgerPages
-		.filter((page) => page.path !== "/rigor/reviews")
-		.map((page) => ({ params: { slug: page.path.split("/").at(-1) }, props: { page } }));
+	return ledgerPages.map((page) => ({ params: { slug: page.path.split("/").at(-1) }, props: { page } }));
 }
 
 const { page } = Astro.props;

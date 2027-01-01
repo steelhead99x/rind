@@ -497,13 +497,13 @@ if __name__ == "__main__":
 
     # What decides a verdict checks them all, though it affects no module. Where
     # neither changes, main's run has nothing new to judge.
-    for path, steps in (("admin/lean-reviewed", ["fixtures", "verdicts-full"]), ("admin/lean_axioms.py", ["fixtures", "verdicts-full"]),
+    for path, steps in (("admin/lean_foundations.py", ["fixtures", "verdicts-full"]), ("admin/lean_axioms.py", ["fixtures", "verdicts-full"]),
                         ("benchmarks/verified/aes.toml", ["apple", "verdicts-full"]), ("admin/hol-axioms-x86_64.toml", ["verdicts-full"])):
         kept = (root / path).read_text() if (root / path).exists() else None
         write(root / path, (kept or "") + "# edit\n")
         found = select()
         assert (found["module"], found["check"], found["policy"]) == (["Rind.Keccak"], steps, [path]), found
-        assert not any("lean-proofs" in line or "lean-reviewed" in line for line in found["left"]), found
+        assert not any("lean-proofs" in line for line in found["left"]), found
         if kept is None:
             (root / path).unlink()
         else:
@@ -865,7 +865,17 @@ set_option /- comment -/ maxHeartbeats 1_000_000 in
     write(root / checks, "module\n" + "".join(f"#check_witness {name} using proof\n" for name in pins))
 
     def record(*names, changed=(), inputs="0"):
-        evidence = {name: {"assumes": [], "blockers": ["Rind.New"] if name in changed else []} for name in names}
+        evidence = {
+            name: {
+                "assumes": [],
+                "axioms": {},
+                "blockers": ["Rind.New"] if name in changed else [],
+                "location": ["Rind.Test", "proofs/Rind/Abi.lean"],
+                "trust": [],
+                "upstream": [],
+            }
+            for name in names
+        }
         save_summary(root / snapshot, inputs * 64, evidence)
 
     record(*pins)
@@ -957,10 +967,10 @@ set_option /- comment -/ maxHeartbeats 1_000_000 in
     assert select()["policy"] == [snapshot]
     write(shared, json.dumps(raw | {"extra": "out of band"}))
     assert select()["policy"] == [snapshot]
-    raw["theorems"]["rind.example.keep"]["assumes"] = [{"assumption": "P", "by": ["rind.aarch64.copied"]}]
     record(*pins)
     inputs, all_rows = load_summary(root / snapshot)
-    save_summary(root / snapshot, inputs, all_rows | raw["theorems"])
+    all_rows["rind.example.keep"]["assumes"] = [{"assumption": "P", "by": ["rind.aarch64.copied"]}]
+    save_summary(root / snapshot, inputs, all_rows)
     assert select()["policy"] == [snapshot]
     restore(pinned)
     record(*pins, changed=["rind.aarch64.copied"])

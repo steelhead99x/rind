@@ -59,7 +59,7 @@ def graph(hits):
     Path("hits").write_text(hits)
     shutil.rmtree("graph", ignore_errors=True)
     Path("graph").mkdir()
-    replay(options=("--check-unused", "--dependencies=graph", "--roots=roots", "--describe=roots"))
+    replay(options=("--check-unused", "--dependencies=graph", "--roots=roots"))
     return {path.name: path.read_text() for path in Path("graph").iterdir()}
 
 

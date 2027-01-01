@@ -78,11 +78,6 @@ prove-bytes *ARGS:
 prove *ARGS:
     sh/prove.sh {{ARGS}}
 
-# List what the maintainer has left to sign under today's ✓s, in order, each beside its source (outside `quest gate`).
-[no-exit-message]
-foundations:
-    sh/foundations.sh
-
 # Dispatch every scheduled workflow on the release PR (default: the open one), wait, and record the result on its head.
 release-check *ARGS:
     nix develop --command sh/release-check.sh {{ARGS}}

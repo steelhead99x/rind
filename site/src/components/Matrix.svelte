@@ -3,7 +3,7 @@
 	import type { Status } from "../lib/benchmarks";
 	import type { matrix } from "../lib/matrix";
 
-	const { groups, names, hosts, proofs, marks, statusLabels, bins, stale, full }: typeof matrix = $props();
+	const { groups, names, hosts, proofs, footnotes, marks, statusLabels, bins, stale, full }: typeof matrix = $props();
 	const legendStatuses = ["full", "assumed", "partial"] as const;
 	let ready = $state(false);
 	onMount(() => { ready = true; });
@@ -11,6 +11,16 @@
 	let cpu = $state(0);
 	let host = $derived(hosts[cpu]);
 	let expanded = $state<string[]>([]);
+
+	function formatFootnotes(ids: readonly string[]) {
+		if (!ids.length) return { syms: "", info: "" };
+		const set = new Set(ids);
+		const matched = footnotes.filter((f) => set.has(f.id));
+		return {
+			syms: matched.map((f) => f.symbol).join(""),
+			info: matched.length ? ` (${matched.map((f) => `${f.symbol} ${f.short}`).join(", ")})` : "",
+		};
+	}
 
 	// Proof coverage is for this CPU and OS. An absent proof differs from
 	// a missing measurement, which contributes neither a time nor a grade.
@@ -30,7 +40,8 @@
 		if (cells.every((c) => c.proof?.status === "full")) status = "full";
 		else if (cells.every((c) => c.proof?.status === "full" || c.proof?.status === "assumed")) status = "assumed";
 		else if (cells.some((c) => c.proof)) status = "partial";
-		return { ratio, bin, status };
+		const fns = status === "full" ? formatFootnotes(cells.flatMap((c) => c.proof?.footnotes ?? [])) : { syms: "", info: "" };
+		return { ratio, bin, status, ...fns };
 	}
 
 	const sections = $derived(groups.map((g) => ({
@@ -42,9 +53,9 @@
 	})).filter((g) => g.families.length));
 </script>
 
-{#snippet mark(status: Status | null)}
+{#snippet mark(status: Status | null, syms = "", info = "")}
 	{#if status}
-		<b class:partial={status === "partial"} title={marks[status].meaning} aria-label={marks[status].meaning}>{marks[status].glyph}</b>
+		<b class:partial={status === "partial"} title={`${marks[status].meaning}${info}`} aria-label={`${marks[status].meaning}${info}`}>{marks[status].glyph}{syms}</b>
 	{/if}
 {/snippet}
 
@@ -112,7 +123,7 @@
 								<td>
 									{#if score}
 										<span class="score" data-bin={score.bin}>
-											{score.ratio.toFixed(2)}× {@render mark(score.status)} {@render recheck(lib, score.status)}
+											{score.ratio.toFixed(2)}× {@render mark(score.status, score.syms, score.info)} {@render recheck(lib, score.status)}
 										</span>
 									{:else}–{/if}
 								</td>
@@ -129,8 +140,9 @@
 												<span class="time" title={`${cell.ratio.toFixed(2)}×`} data-bin={cell.bin}>
 													{cell.time}
 													{#if cell.proof}
-														<a href={cell.proof.href} aria-label={`${op.label}, ${names[lib]}, ${marks[cell.proof.status].meaning}. See proof`}>
-															{@render mark(cell.proof.status)}
+														{@const fn = cell.proof.status === "full" ? formatFootnotes(cell.proof.footnotes) : { syms: "", info: "" }}
+														<a href={cell.proof.href} aria-label={`${op.label}, ${names[lib]}, ${marks[cell.proof.status].meaning}${fn.info}. See proof`}>
+															{@render mark(cell.proof.status, fn.syms, fn.info)}
 														</a>
 													{/if}
 													{@render recheck(lib, cell.proof?.status)}
@@ -149,7 +161,7 @@
 	<small>
 		Measured {host.date} on {host.cpu}. Expand a row for individual timings.
 		Each score is the geometric mean of time relative to the fastest implementation for each operation and size.
-		A ✓ covers every measurement in the cell.
+		A ✓ covers every measurement in the cell; superscripts ({footnotes.map((f) => `${f.symbol} ${f.short}`).join(" · ")}) link to <a href="/foundations">verbatim axioms</a>.
 		<a href={`/benchmarks?cpu=${host.name}`}>See this CPU’s report</a>
 	</small>
 </figure>

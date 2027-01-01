@@ -19,7 +19,7 @@ Every child quest has landed, including the families an earlier baseline listed 
 Apply discharges across every TLS 1.3 family in strict order of preference:
 1. **Compose in Lean**: pin a closed theorem with the assumption already supplied so Lean's kernel checks the match (precedent: `rsaPrecomputeRuns` and `rsaPrecomputeClosed` in `proofs/Rind/Aarch64/VgRsaAudit.lean:21`, keeping VG proofs in audit modules per `admin/prove:5622`).
 2. **Pin the constructor theorem** that establishes a key or state invariant.
-3. **Reduce CPU-only assumptions** to reviewed `ENVIRONMENT` checks in `admin/lean_foundations.py` (never listing claims about code or bypassing non-Linux target guards; any non-upstream Lean definitions referenced by `ENVIRONMENT`/`INPUT_PRECONDITIONS` in a `✓` statement closure are hash-pinned in `HUMAN_REVIEWED_FOUNDATIONS`).
+3. **Reduce CPU-only assumptions** to reviewed `ENVIRONMENT` checks in `admin/lean_foundations.py` (never listing claims about code or bypassing non-Linux target guards; any non-upstream Lean definitions referenced by `ENVIRONMENT`/`INPUT_PRECONDITIONS` in a `✓` statement closure are [disclosed by footnote](/CONTRIBUTING.md#axioms-and-footnotes)).
 4. **Use `INPUT_PRECONDITIONS`** only for documented caller limits (none remain), preserving `#2494`'s refusal of code claims there.
 
 This final PR:

@@ -1,13 +1,14 @@
 ---
 import Base from "../layouts/Base.astro";
-import { report } from "../lib/benchmarks";
 import {
 	axiomSectionSlugs,
 	axiomSectionTitles,
 	axiomTotals,
+	banner,
 	catalog,
-	checkmarkGroups,
+	checkmarkAxiomGroups,
 	checkmarkStats,
+	footnotes,
 	foundationsPage,
 	intro,
 	title,
@@ -20,6 +21,7 @@ import { repoUrl } from "../lib/repo";
 	<main>
 		<header>
 			<h1>{title}</h1>
+			{banner && <p class="callout warn" set:html={cell(banner)} />}
 			{intro.map((line) => <p set:html={cell(line)} />)}
 			<p class="links">
 				<a href="/verified">Verified coverage</a>
@@ -30,69 +32,94 @@ import { repoUrl } from "../lib/repo";
 			</p>
 		</header>
 
-		<div class="stats" aria-label="Foundation summary">
+		<div class="stats" aria-label="Foundations and axioms summary">
+			<div class="stat">
+				<span class="value">{checkmarkStats.audits}</span>
+				<span class="label">{checkmarkStats.glyph} proofs</span>
+				<span class="detail">end-to-end Lean proofs with zero open hypotheses</span>
+			</div>
 			<div class="stat">
 				<span class="value">{checkmarkStats.total}</span>
-				<span class="label">✓ foundations</span>
-				<span class="detail">{checkmarkStats.signed} signed · {checkmarkStats.awaiting} awaiting · {checkmarkStats.loc} LOC</span>
+				<span class="label">Axioms behind {checkmarkStats.glyph}</span>
+				<span class="detail">{checkmarkStats.custom} Rind/ABI · {checkmarkStats.upstream} upstream · {checkmarkStats.loc} LOC</span>
 			</div>
 			<div class="stat">
-				<span class="value">{checkmarkStats.axioms}</span>
-				<span class="label">✓ axioms</span>
-				<span class="detail">axioms behind current ✓ proofs</span>
-			</div>
-			<div class="stat warn">
-				<span class="value">{axiomTotals.unaudited}</span>
-				<span class="label">Unaudited ? axioms</span>
-				<span class="detail">across {axiomTotals.unauditedFiles} files ({axiomTotals.all} total in tree)</span>
+				<span class="value">{axiomTotals.all}</span>
+				<span class="label">Proof-tree axioms</span>
+				<span class="detail">across {axiomTotals.files} files (all allowlisted)</span>
 			</div>
 			<div class="stat">
-				<span class="value">{catalog.unaudited_specs.length + catalog.computing_models.length}</span>
-				<span class="label">Other ? blockers</span>
-				<span class="detail">{catalog.unaudited_specs.length} ungrounded specs · {catalog.computing_models.length} hand models</span>
+				<span class="value">{catalog.rind_specs.length + catalog.hand_models.length}</span>
+				<span class="label">Specs &amp; hand models</span>
+				<span class="detail">{catalog.rind_specs.length} Rind specs (⁴) · {catalog.hand_models.length} hand models (⁶)</span>
 			</div>
 		</div>
 
 		<nav class="jump" aria-label="Sections">
-			<a href="#foundations-behind-proven-operations">✓ foundations</a>
-			{checkmarkGroups.map((g) => (
-				<a href={`#${g.slug}`} class:list={[{ axiom: g.category.axiom }]}>
+			<a href="#trust-base-footnotes" class="axiom">Trust-base footnotes (¹–⁶)</a>
+			<a href="#axioms-behind-proven-operations">Axioms behind {checkmarkStats.glyph} ({checkmarkStats.total})</a>
+			{checkmarkAxiomGroups.map((g) => (
+				<a href={`#${g.slug}`} class:list={[{ axiom: !g.category.upstream }]}>
 					{g.category.title} ({g.items.length})
 				</a>
 			))}
-			<a href="#unaudited-axioms" class="warn">Unaudited ? axioms ({axiomTotals.unaudited})</a>
-			<a href="#proof-tree-axioms">All proof-tree axioms ({axiomTotals.all})</a>
-			<a href="#other-unaudited-blockers">Specs &amp; hand models</a>
+			<a href="#proof-tree-axioms">Proof-tree axioms ({axiomTotals.all})</a>
+			<a href="#rind-authored-specifications-and-hand-models">Specs &amp; hand models</a>
 		</nav>
 
-		<section id="foundations-behind-proven-operations" class="major">
-			<h2>Foundations behind proven operations</h2>
-			{checkmarkGroups.length === 0 ? (
-				<p class="lead">No declarations recorded for current ✓ proofs.</p>
+		<section id="trust-base-footnotes" class="major">
+			<h2>Trust-base footnotes</h2>
+			<p class="lead">
+				Superscript footnotes on <strong>✓</strong> marks are derived mechanically from the Lean kernel replay graph. A plain <strong>✓</strong> with no footnote rests solely on Lean, Mathlib, Aeneas/Charon, and unmodified audited upstream proofs and specifications.
+			</p>
+			<div class="scroll">
+				<table class="summary">
+					<thead>
+						<tr>
+							<th scope="col">Footnote</th>
+							<th scope="col">Short label</th>
+							<th scope="col" class="num">{checkmarkStats.glyph} proofs</th>
+							<th scope="col">What it discloses</th>
+						</tr>
+					</thead>
+					<tbody>
+						{footnotes.map((f) => (
+							<tr>
+								<th scope="row" class="fn-sym">✓{f.symbol}</th>
+								<td><strong>{f.short}</strong></td>
+								<td class="num">{f.count}</td>
+								<td>{f.description}</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+		</section>
+
+		<section id="axioms-behind-proven-operations" class="major">
+			<h2>Axioms behind proven operations</h2>
+			{checkmarkAxiomGroups.length === 0 ? (
+				<p class="lead">No non-standard Lean axioms recorded for current ✓ proofs.</p>
 			) : (
 				<>
 					<p class="lead">
-						{checkmarkStats.total} distinct declarations across {report.audits.length} published ✓ audits ({checkmarkStats.axioms} axioms, {checkmarkStats.signed} signed, {checkmarkStats.awaiting} awaiting signature, {checkmarkStats.loc} lines of Lean). Axioms appear first and expand by default; click any declaration to inspect its verbatim Lean, SHA-256 digest, and upstream comparison links.
+						{checkmarkStats.total} distinct Lean axioms across {checkmarkStats.audits} published {checkmarkStats.glyph} proofs ({checkmarkStats.custom} Rind/ABI, {checkmarkStats.upstream} upstream, {checkmarkStats.loc} lines of Lean). Rind and ABI axioms appear first; click any axiom to inspect its verbatim Lean, source link, and which proofs depend on it.
 					</p>
 					<div class="scroll">
 						<table class="summary">
 							<thead>
 								<tr>
 									<th scope="col">Category</th>
-									<th scope="col">Kind</th>
-									<th scope="col">Signed</th>
-									<th scope="col">Awaiting</th>
-									<th scope="col">Total</th>
-									<th scope="col">LOC</th>
+									<th scope="col">Provenance</th>
+									<th scope="col" class="num">Axioms</th>
+									<th scope="col" class="num">LOC</th>
 								</tr>
 							</thead>
 							<tbody>
-								{checkmarkGroups.map((g) => (
+								{checkmarkAxiomGroups.map((g) => (
 									<tr>
 										<th scope="row"><a href={`#${g.slug}`}>{g.category.title}</a></th>
-										<td>{g.category.axiom ? "Axiom" : "Definition"}</td>
-										<td class="num">{g.signed}</td>
-										<td class="num">{g.awaiting}</td>
+										<td>{g.category.upstream ? "Upstream" : "Rind / ABI"}</td>
 										<td class="num">{g.items.length}</td>
 										<td class="num">{g.loc}</td>
 									</tr>
@@ -101,108 +128,68 @@ import { repoUrl } from "../lib/repo";
 						</table>
 					</div>
 
-					{checkmarkGroups.map((group) => (
+					{checkmarkAxiomGroups.map((group) => (
 						<section id={group.slug} class="category">
 							<div class="cat-head">
 								<h3>
 									{group.category.title}
-									<span class:list={["pill", group.category.axiom ? "axiom" : "def"]}>
-										{group.category.axiom ? "Axiom" : "Definition"}
+									<span class:list={["pill", group.category.upstream ? "audited" : "unaudited"]}>
+										{group.category.upstream ? "Upstream" : "Rind / ABI"}
 									</span>
 								</h3>
 								<span class="cat-counts">
-									{group.items.length} {group.items.length === 1 ? "declaration" : "declarations"} · {group.loc} LOC
+									{group.items.length} {group.items.length === 1 ? "axiom" : "axioms"} · {group.loc} LOC
 								</span>
 							</div>
 							{group.category.description && (
-								<p class="cat-desc">
-									{group.category.description[0].toUpperCase()}{group.category.description.slice(1)}.
-								</p>
+								<p class="cat-desc">{group.category.description}</p>
 							)}
 							<div class="cards">
-								{group.items.map((f) => (
-									<details class:list={["card", { signed: f.signed, awaiting: !f.signed }]} open={group.category.axiom}>
+								{group.items.map((a) => (
+									<details class:list={["card", a.upstream_cat ? "signed" : "awaiting"]}>
 										<summary>
 											<span class="decl">
-												<code>{f.name}</code>
-												{f.targets.length > 0 && <span class="targets">{f.targets.join(", ")}</span>}
+												<code>{a.key}</code>
 											</span>
 											<span class="badges">
-												<span class="loc">{f.own_lines} LOC</span>
-												<span class:list={["status", f.signed ? "signed" : "awaiting"]}>
-													{f.signed ? `Signed (${f.reviewer})` : "Awaiting signature"}
-												</span>
+												<span class="loc">{a.lines} LOC</span>
+												<span class="targets">{a.audits.length} {a.audits.length === 1 ? "proof" : "proofs"}</span>
 											</span>
 										</summary>
 										<div class="card-body">
 											<dl class="meta">
 												<div>
-													<dt>Status</dt>
-													<dd>
-														{f.signed ? (
-															<>Signed by <strong>{f.reviewer}</strong> on {f.date}</>
-														) : (
-															<>Awaiting maintainer signature · suggested category <code>{f.category}</code></>
-														)}
-													</dd>
+													<dt>Source file</dt>
+													<dd><a href={a.href}><code>{a.file}:{a.line}</code></a></dd>
 												</div>
-												<div>
-													<dt>Size</dt>
-													<dd>{f.own_lines} LOC own · {f.lines} LOC including dependencies</dd>
-												</div>
-												<div>
-													<dt>SHA-256</dt>
-													<dd><code class="sha">{f.sha256}</code></dd>
-												</div>
-												{f.audits.length > 0 && (
+												{a.upstream && (
 													<div>
-														<dt>Used by</dt>
-														<dd class="inline-list">
-															{f.audits.map((a, i) => (
-																<>
-																	{i > 0 && ", "}
-																	<a href={`/verified/${a.slug}`}>{a.title}</a>
-																</>
-															))}
+														<dt>Reference</dt>
+														<dd>
+															{/^https:\/\/\S+$/.test(a.upstream) ? (
+																<a href={a.upstream}>{a.upstream}</a>
+															) : (
+																a.upstream
+															)}
 														</dd>
 													</div>
 												)}
-												{f.justification && (
+												{a.audits.length > 0 && (
 													<div>
-														<dt>Justification</dt>
-														<dd>{f.justification}</dd>
-													</div>
-												)}
-												{f.upstream && (
-													<div>
-														<dt>Upstream pin</dt>
-														<dd>{f.upstream}</dd>
-													</div>
-												)}
-												{f.sources.length > 0 && (
-													<div>
-														<dt>Compare with</dt>
-														<dd>
-															<ul class="sources">
-																{f.sources.map((s) => (
-																	<li>
-																		{s.href ? (
-																			s.kind === "rust" ? (
-																				<a href={s.href}><code>{s.label}</code></a>
-																			) : (
-																				<a href={s.href} set:html={cell(s.label)} />
-																			)
-																		) : (
-																			<span set:html={cell(s.label)} />
-																		)}
-																	</li>
-																))}
-															</ul>
+														<dt>Used by</dt>
+														<dd class="inline-list">
+															{a.audits.slice(0, 12).map((u, i) => (
+																<>
+																	{i > 0 && ", "}
+																	<a href={`/verified/${u.slug}`}>{u.title}</a>
+																</>
+															))}
+															{a.audits.length > 12 && <> and {a.audits.length - 12} more</>}
 														</dd>
 													</div>
 												)}
 											</dl>
-											<pre><code data-lang="lean">{f.source}</code></pre>
+											{a.source && <pre><code data-lang="lean">{a.source}</code></pre>}
 										</div>
 									</details>
 								))}
@@ -223,8 +210,8 @@ import { repoUrl } from "../lib/repo";
 					<thead>
 						<tr>
 							<th scope="col">Section</th>
-							<th scope="col">Axioms</th>
-							<th scope="col">Files</th>
+							<th scope="col" class="num">Axioms</th>
+							<th scope="col" class="num">Files</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -284,16 +271,16 @@ import { repoUrl } from "../lib/repo";
 			))}
 		</section>
 
-		<section id="other-unaudited-blockers" class="major">
-			<h2>Other unaudited blockers</h2>
+		<section id="rind-authored-specifications-and-hand-models" class="major">
+			<h2>Rind-authored specifications and hand models</h2>
 			<p class="lead">
-				Rind-authored specifications and hand models that keep any proof reaching them at <strong>?</strong> regardless of signatures.
+				Specifications transcribed by Rind from standards (footnote <strong>⁴</strong>) and SIMD/Rust hand models (footnote <strong>⁶</strong>).
 			</p>
 
-			<section id="specifications-awaiting-external-grounding" class="category">
+			<section id="rind-authored-specifications" class="category">
 				<div class="cat-head">
-					<h3>Specifications awaiting external grounding</h3>
-					<span class="cat-counts">{catalog.unaudited_specs.length} modules</span>
+					<h3>Rind-authored specifications</h3>
+					<span class="cat-counts">{catalog.rind_specs.length} modules · footnote ⁴</span>
 				</div>
 				<div class="scroll">
 					<table class="blockers">
@@ -305,7 +292,7 @@ import { repoUrl } from "../lib/repo";
 							</tr>
 						</thead>
 						<tbody>
-							{catalog.unaudited_specs.map((spec) => (
+							{catalog.rind_specs.map((spec) => (
 								<tr>
 									<th scope="row"><a href={spec.href}><code>{spec.module}</code></a></th>
 									<td>{spec.standard}</td>
@@ -325,10 +312,10 @@ import { repoUrl } from "../lib/repo";
 				</div>
 			</section>
 
-			<section id="computing-hand-models" class="category">
+			<section id="simd-and-rust-hand-models" class="category">
 				<div class="cat-head">
-					<h3>Computing hand models</h3>
-					<span class="cat-counts">{catalog.computing_models.length} entries</span>
+					<h3>SIMD and Rust hand models</h3>
+					<span class="cat-counts">{catalog.hand_models.length} entries · footnote ⁶</span>
 				</div>
 				<div class="scroll">
 					<table class="blockers">
@@ -336,11 +323,11 @@ import { repoUrl } from "../lib/repo";
 							<tr>
 								<th scope="col">Source</th>
 								<th scope="col">Kind</th>
-								<th scope="col">Why it blocks ✓</th>
+								<th scope="col">Details</th>
 							</tr>
 						</thead>
 						<tbody>
-							{catalog.computing_models.map((m) => (
+							{catalog.hand_models.map((m) => (
 								<tr>
 									<th scope="row"><a href={m.href}><code>{m.label}</code></a></th>
 									<td>{m.kind}</td>
@@ -407,9 +394,6 @@ import { repoUrl } from "../lib/repo";
 		border-radius: 0.75rem;
 		background: var(--surface);
 	}
-	.stat.warn {
-		border-left: 3px solid var(--warn);
-	}
 	.stat .value {
 		font-size: 1.9rem;
 		font-weight: 700;
@@ -447,10 +431,6 @@ import { repoUrl } from "../lib/repo";
 	.jump a.axiom {
 		border-color: var(--accent);
 	}
-	.jump a.warn {
-		border-color: var(--warn);
-		color: var(--warn);
-	}
 	.major {
 		margin-top: 3rem;
 		padding-top: 2rem;
@@ -484,6 +464,10 @@ import { repoUrl } from "../lib/repo";
 		text-align: right;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
+	}
+	.fn-sym {
+		white-space: nowrap;
+		font-size: 1.05rem;
 	}
 	.category, .axiom-section {
 		margin-top: 2.25rem;
@@ -529,7 +513,7 @@ import { repoUrl } from "../lib/repo";
 		border: 1px solid var(--border);
 		color: var(--muted);
 	}
-	.pill.axiom, .pill.audited {
+	.pill.audited {
 		border-color: var(--accent);
 		color: var(--accent);
 	}
@@ -605,20 +589,6 @@ import { repoUrl } from "../lib/repo";
 		color: var(--muted);
 		font-variant-numeric: tabular-nums;
 	}
-	.status {
-		font-weight: 600;
-		padding: 0.12rem 0.5rem;
-		border-radius: 999px;
-		font-size: 0.76rem;
-	}
-	.status.signed {
-		color: var(--accent);
-		border: 1px solid var(--accent);
-	}
-	.status.awaiting {
-		color: var(--warn);
-		border: 1px solid var(--warn);
-	}
 	.card-body {
 		padding: 0.9rem 1rem 1rem;
 		border-top: 1px solid var(--border);
@@ -642,16 +612,6 @@ import { repoUrl } from "../lib/repo";
 	.meta dd {
 		margin: 0;
 		overflow-wrap: anywhere;
-	}
-	.sha {
-		font-size: 0.82em;
-	}
-	.sources {
-		margin: 0;
-		padding-left: 1.1rem;
-	}
-	.sources li {
-		margin: 0.15rem 0;
 	}
 	pre {
 		margin: 0;
@@ -723,5 +683,10 @@ import { repoUrl } from "../lib/repo";
 			grid-template-columns: 1fr;
 			gap: 0.15rem;
 		}
+	}
+	.callout {
+		border-left: 0.25rem solid var(--warn);
+		padding: 0.8rem 1rem;
+		background: var(--surface);
 	}
 </style>

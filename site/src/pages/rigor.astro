@@ -1,13 +1,14 @@
 ---
 import Base from "../layouts/Base.astro";
 import { cell } from "../lib/markdown";
-import { assumed, assumedTitle, auditLinks, certification, certificationTitle, intro, parts, rigor, sources } from "../lib/rigor";
+import { assumed, assumedTitle, auditCount, auditGlyph, banner, certification, certificationTitle, intro, parts, rigor, sources } from "../lib/rigor";
 ---
 
 <Base page={rigor} title={`rind · ${rigor.title}`}>
 	<main>
 		<header>
 			<h1>{rigor.title}</h1>
+			{banner && <p class="callout warn" set:html={cell(banner)} />}
 			{intro.map((line) => <p set:html={cell(line)} />)}
 		</header>
 		{parts.map((part) => (
@@ -38,10 +39,12 @@ import { assumed, assumedTitle, auditLinks, certification, certificationTitle, i
 						</ul>
 					</section>
 				)}
-				{part.id === "foundations" && auditLinks.length > 0 && (
+				{part.id === "foundations" && auditCount > 0 && (
 					<section>
-						<div><h3>Per-proof audits</h3></div>
-						<ul class="assumed">{auditLinks.map((audit) => <li><a href={audit.href}>{audit.label}</a></li>)}</ul>
+						<div><h3>Per-proof axioms</h3></div>
+						<p>
+							Browse all {auditCount} published {auditGlyph} proofs on <a href="/verified">Coverage</a> or inspect the deduplicated axiom list on <a href="/foundations">Foundations &amp; Axioms</a>.
+						</p>
 					</section>
 				)}
 			</div>
@@ -137,5 +140,10 @@ import { assumed, assumedTitle, auditLinks, certification, certificationTitle, i
 	@media (max-width: 48rem) {
 		section, li { grid-template-columns: 1fr; gap: 0.5rem; }
 		li { gap: 0.1rem; }
+	}
+	.callout {
+		border-left: 0.25rem solid var(--warn);
+		padding: 0.8rem 1rem;
+		background: var(--surface);
 	}
 </style>

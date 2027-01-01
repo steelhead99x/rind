@@ -1,7 +1,7 @@
 ---
 // One host's or tier's times: a row per operation, a column per library, each
 // cell its time, its time over the fastest's, its proof, and rind's gap.
-import { commitUrl, fullReplay, type Host, libraryName, marks, proofHref, proofMark, ratio, staleProof, type Tier } from "../lib/benchmarks";
+import { commitUrl, fullReplay, type Host, libraryName, marks, proofFootnoteSummary, proofGlyph, proofHref, proofMark, ratio, staleProof, type Tier } from "../lib/benchmarks";
 
 interface Props {
 	times: Host | Tier;
@@ -49,10 +49,10 @@ const proofs = "proofs" in t ? t.proofs : undefined;
 											{m.proof !== undefined && (
 												<a
 													href={proofHref(m.proof)}
-													title={`${proofMark(m.proof).meaning}: its proof`}
-													aria-label={`${proofMark(m.proof).meaning}: its proof`}
+													title={`${proofMark(m.proof).meaning}${proofFootnoteSummary(m.proof)}: its proof`}
+													aria-label={`${proofMark(m.proof).meaning}${proofFootnoteSummary(m.proof)}: its proof`}
 												>
-													{proofMark(m.proof).glyph}
+													{proofGlyph(m.proof)}
 												</a>
 											)}
 											{stale && <a class="recheck" href={stale.url}>stale</a>}

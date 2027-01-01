@@ -2,7 +2,7 @@
 
 ## Goal
 
-`Rind.MlDsaSpec`, the FIPS 204 spec every ML-DSA proof is stated against, is proven equal in Lean to a publicly maintained FIPS 204 spec with named human reviewers (hash-pinned as `transliterated-spec` in `HUMAN_REVIEWED_FOUNDATIONS` if non-Lean), so it no longer holds ML-DSA's rows at `?`. A row turns `✓` only once [the other unaudited foundations](/proofs/docs/ledger.md#tcb--axiom-ledger) it reaches are grounded too, which other quests own.
+`Rind.MlDsaSpec`, the FIPS 204 spec every ML-DSA proof is stated against, is proven equal in Lean to a publicly maintained FIPS 204 spec with named human reviewers, so ML-DSA's rows no longer carry footnote ⁴. [The other foundations](/proofs/docs/ledger.md#tcb--axiom-ledger) they reach belong to other quests.
 
 ## Plan
 
@@ -10,8 +10,7 @@ The proofs this quest was opened for have landed. ML-DSA-44, ML-DSA-65 and ML-DS
 
 - ✅ Decided 2026-12-20 ([maintainer](https://github.com/kixel-ai/rind/pull/2375#issuecomment-7898367314)): strict, external only. A Rind-authored spec is a foundation only when it is audited upstream or proven equal to one, so ML-DSA stays `?` until a publicly maintained FIPS 204 spec with named human reviewers exists (rejected: accepting `Rind.MlDsaSpec` on its ACVP and Wycheproof vectors; a Rind-authored Lean port of Galois's Cryptol spec, which would itself be unaudited).
 - `Rind.S2nMlDsa` and `Rind.MlDsaRounding` already prove the spec's NTTs, decompose and use_hint equal to s2n-bignum's HOL Light specs. The parameters, the encodings, the samplers, Power2Round, MakeHint, KeyGen, Sign and Verify have no audited counterpart.
-- The lemma modules over the spec, `Rind/MlDsa{Coding,Ntt,Rounding,Sample,SeedWitnesses}.lean`, also await the maintainer's review for `admin/lean-reviewed`, which this quest owns.
-- Once one exists, vendor it with its provenance (owner, pin, and review evidence), prove each remaining definition equal to it (if non-Lean, register the transliteration in `HUMAN_REVIEWED_FOUNDATIONS` under `transliterated-spec`), and record the foundation metadata per [signed foundations](/CONTRIBUTING.md#signed-foundations). Then replay, and rerun `admin/lean_dependencies.py --reach` to see what still blocks each row.
+- Once one exists, vendor it with its provenance (owner, pin, and review evidence), prove each remaining definition equal to it, and drop it from `SPECS_AWAITING_GROUNDING`. Then replay, and rerun `admin/lean_dependencies.py --reach` to see what still blocks each row.
 
 ## Waiting
 

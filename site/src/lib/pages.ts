@@ -3,7 +3,7 @@
 // that is missing from here.
 import { ledgerPages } from "./ledger";
 import { rigor } from "./rigor";
-import { foundationsPage, foundationGroupsMarkdown, groupFoundations, leanFence } from "./foundations";
+import { axiomGroupsMarkdown, foundationsPage, groupAxioms, leanFence } from "./foundations";
 import { fromPages } from "./from";
 import { benchmarks } from "./benchmarks";
 import * as how from "./how";
@@ -49,7 +49,7 @@ export const home: Page = {
 			blocks(landing.proofText),
 			`Progress across ${verified.progress.hosts} benchmark CPUs ([coverage](/verified)):\n\n${verified.progress.rows.map((row) => `- **${row.count}/${verified.progress.total} (${row.percentage})** ${row.glyph ? `${row.glyph} ` : ""}${row.label}: ${row.note}`).join("\n")}`,
 			...(warning(verified.replay) ? [warning(verified.replay) as string] : []),
-			"[Coverage](/verified) · [Rigor](/rigor)",
+			"[Coverage](/verified) · [Foundations & axioms](/foundations) · [Rigor](/rigor)",
 			...how.markdown(),
 			"## Benchmarks",
 			blocks([...landing.comparison, ...landing.why]),
@@ -75,30 +75,41 @@ export const home: Page = {
 export const verifiedPage: Page = {
 	path: "/verified",
 	title: verified.title,
-	answers: "Which of Rind’s operations run code a published formal proof covers, on which CPU, with a link to each proof, what checks each one’s constant time, and when the proofs last passed their scheduled recheck.",
+	answers: "Which of Rind’s operations run code a published formal proof covers, on which CPU, with a link to each proof’s verbatim axioms, what checks each one’s constant time, and when the proofs last passed their scheduled recheck.",
 	markdown: verified.markdown,
 };
 
-// Render the same audit in Astro and in the standalone Markdown twin.
+// Render the same proof detail page in Astro and in the standalone Markdown twin.
 export function auditMarkdown(a: verified.Audit, checked = verified.replay): string {
 	const banner = warning(checked);
-	const groups = groupFoundations(a.foundations);
-	const awaiting = a.awaiting && (a.total_count === 0 || a.signed_count < a.total_count);
-	const statusLine = awaiting
-		? (a.total_count > 0
-			? `**Awaiting the maintainer’s signature.** ${a.signed_count} of ${a.total_count} foundations signed (${a.reviewed_loc} of ${a.total_loc} LOC).`
-			: `**Awaiting the maintainer’s signature.** ${a.reviewed_loc} lines of human-reviewed Lean recorded so far. Unsigned foundations remain in this proof.`)
-		: `**${a.reviewed_loc} lines of human-reviewed Lean** across ${a.signed_count} signed foundations.`;
+	const groups = groupAxioms(a.axioms);
+	const upstreamCount = a.axiom_count - a.custom_axiom_count;
+	const mark = verified.auditMark(a, checked);
+	const statusLine = a.axiom_count === 0
+		? `**${mark} · 0 Lean axioms** — pure Lean proof over Aeneas-translated Rust.`
+		: `**${mark} · ${a.axiom_count} Lean ${a.axiom_count === 1 ? "axiom" : "axioms"}** (${a.custom_axiom_count} Rind/ABI, ${upstreamCount} upstream · ${a.axiom_loc} LOC).`;
 	return [
 		`# ${a.title}`,
 		...(banner ? [banner] : []),
 		statusLine,
 		a.claim,
 		`The [proof inventory](${repoUrl}/blob/main/benchmarks/verified/) describes ${a.scope}.`,
+		"## Trust-base footnotes",
+		...(a.footnotes.length
+			? a.footnotes.map((f) => `- **${f.symbol} ${f.title}**: ${f.description}`)
+			: ["**Audited upstream foundations only** — this proof triggers no non-upstream trust-base footnotes."]),
 		"## Replay",
 		a.replay ? `The last full replay [passed on ${a.replay.date}](${a.replay.url}) at \`${a.replay.commit}\`.` : "This build has no record of a passing full replay.",
-		a.hol_light === "not used" ? "This proof uses no HOL Light axioms." :
-			`[HOL Light replay records](${repoUrl}/blob/main/benchmarks/hol-replays.json) match the checked-out proofs and axioms. The full replay includes HOL Light.`,
+		a.hol_light === "not used"
+			? "This proof uses no HOL Light axioms."
+			: "HOL Light axioms are mechanically translated from upstream s2n-bignum / mlkem-native or Rind HOL Light proofs and checked in CI against emitted object bytes.",
+		"## Lean axioms",
+		...(groups.length
+			? [
+				`${a.axiom_count} reached non-standard ${a.axiom_count === 1 ? "axiom" : "axioms"} allowlisted in [\`proofs/allowed-axioms.jsonl\`](${repoUrl}/blob/main/proofs/allowed-axioms.jsonl) (${a.custom_axiom_count} Rind/ABI, ${upstreamCount} upstream · ${a.axiom_loc} LOC). Grouped by category with Rind/ABI axioms first.`,
+				...axiomGroupsMarkdown(groups, 3, false),
+			]
+			: ["This proof reaches no non-standard Lean axioms (standard Lean logic axioms only)."]),
 		"## Target theorem statements",
 		...(a.slug === "x25519-aarch64" ? [
 			"On aarch64, the option `o` records a CPU check. Whatever its value, [the target definitions](" + repoUrl + "/blob/main/proofs/Rind/Aarch64/S2nCurve25519.lean) use RFC 7748 X25519 and the base point 9.",
@@ -108,23 +119,16 @@ export function auditMarkdown(a: verified.Audit, checked = verified.replay): str
 			`[Kernel replay verdict](${t.link}) · [${t.template ? "Shared template" : "Source"}](${t.source}) ${t.template ? "copied to" : "in"} \`${t.module}\``,
 			leanFence(t.statement),
 		]),
-		"## Rind foundations",
-		...(groups.length
-			? [
-				`${a.total_count} distinct ${a.total_count === 1 ? "declaration" : "declarations"} (${a.signed_count} signed, ${a.total_count - a.signed_count} awaiting signature, ${a.total_loc} LOC). Grouped by category with axioms first.`,
-				...foundationGroupsMarkdown(groups, 3, false),
-			]
-			: ["No Rind-authored declarations are recorded for this proof."]),
 		"## Upstream foundations",
 		a.upstream.map((f) => `- [${f.name}](${f.link}) · ${f.owner} · \`${f.revision}\` pinned in \`${f.pin}\``).join("\n"),
-		"[All foundations](/foundations) · [All verified operations](/verified) · [What Rind assumes](/rigor#foundations)",
+		"[All foundations & axioms](/foundations) · [All verified operations](/verified) · [What Rind assumes](/rigor#foundations)",
 		"",
 	].join("\n\n");
 }
 
 export const auditPages: Page[] = verified.audits.map((audit) => ({
 	path: `/verified/${audit.slug}`,
-	title: `Proof audit · ${audit.title}`,
+	title: `Proof · ${audit.title}`,
 	answers: audit.claim,
 	markdown: () => auditMarkdown(audit),
 }));

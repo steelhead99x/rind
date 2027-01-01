@@ -32,6 +32,10 @@ let store = object_store::gcp::GoogleCloudStorageBuilder::new()
 
 Nothing: it computes every digest, HMAC, and signature object_store's `CryptoProvider` names.
 
+## Behaves differently
+
+- A PKCS#8 or PKCS#1 signing key whose PEM section holds bytes after the key's DER is refused, which object_store's `aws_lc_rs` provider takes.
+
 ## WebAssembly
 
 It builds for `wasm32-wasip2` and `wasm32-unknown-unknown`, the browser, where

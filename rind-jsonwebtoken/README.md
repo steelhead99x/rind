@@ -30,6 +30,9 @@ Nothing: it backs every algorithm jsonwebtoken names.
 ## Behaves differently
 
 - An ES256 or ES384 public key given as a `SubjectPublicKeyInfo` is read strictly: one with bytes after it, or whose curve is written out as domain parameters rather than named, is refused, which jsonwebtoken's `aws_lc` provider takes. A bare point, uncompressed, compressed, or X9.62 hybrid, is taken as it takes one.
+- An RSA or Ed25519 public key given as a `SubjectPublicKeyInfo` with bytes after it, and any private key with bytes after it, is refused, which the `aws_lc` provider takes.
+- An RSA `SubjectPublicKeyInfo` for RSASSA-PSS alone, `id-RSASSA-PSS`, is refused, under which the `aws_lc` provider verifies PS256/384/512.
+- Reading the modulus and exponent from an RSA public key's DER takes a modulus of 1017 to 8192 bits, where the `aws_lc` provider also takes smaller ones and up to 16384. Both verify only with 2048 to 8192 bits.
 
 ## WebAssembly
 

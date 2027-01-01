@@ -37,7 +37,3 @@ Implementation steps:
 ## Hosts
 
 - linux - builds and runs `cargo fuzz` targets under libFuzzer/ASan
-
-## Related
-
-- [Audit and fix adapter parity candidates, PEM upfront allocation bounds, and README notes](/quest/m0/fix-adapter-parity-and-pem-bounds.md) - fixes the remaining adapter parity/resource cleanups that these fuzzers will guard continuously

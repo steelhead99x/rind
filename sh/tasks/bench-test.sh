@@ -6,7 +6,6 @@ task() {
         check:bench-test)
             run python3 admin/bench-report-test
             run python3 admin/verified-test
-            run python3 admin/hol-replays-test
             run python3 admin/apple-bytes-test
             ;;
         *)

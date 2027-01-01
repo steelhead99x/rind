@@ -9,7 +9,6 @@ theorems = [
 operations = ["quic-header-protection/aes128", "quic-header-protection/aes256"]
 arch = "x86_64"
 cpu = ["!ssse3"]
-status = "assumed"
 proof = "rind's Lean proof of RFC 9001 header protection through key setup and the five-byte mask, using Aeneas's translation of the whole bitsliced cipher and Vale's AES specification. The bitsliced AES has no constant-time proof"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesQuic.lean"
 
@@ -27,7 +26,6 @@ theorems = [
 operations = ["aes128-gcm/*", "aes128-gcm-open/*", "aes192-gcm/*", "aes192-gcm-open/*", "aes256-gcm/*", "aes256-gcm-open/*"]
 arch = "x86_64"
 cpu = ["!ssse3"]
-status = "assumed"
 proof = "rind's Lean proof of AEAD key setup, seal and open against Vale's AES-GCM specification for every accepted length, through Aeneas's translation of bitsliced AES, CTR and integer GHASH, and the Lean proofs of tag comparison. The bitsliced AES and integer GHASH have constant-time checks but no constant-time proof"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesGcmAead.lean"
 
@@ -42,7 +40,6 @@ theorems = [
 operations = ["quic-header-protection/aes128", "quic-header-protection/aes256"]
 arch = "x86_64"
 cpu = ["ssse3", "!aes"]
-status = "assumed"
 proof = "rind's Lean proof of RFC 9001 key setup and the five-byte mask through Aeneas and the SSSE3 vpaes schedule and block assembly against FIPS 197"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesQuic.lean"
 
@@ -57,7 +54,6 @@ theorems = [
 operations = ["quic-header-protection/aes128", "quic-header-protection/aes256"]
 arch = "x86_64"
 cpu = ["ssse3", "aes", "!pclmulqdq"]
-status = "assumed"
 proof = "rind's Lean proof of RFC 9001 key setup and the five-byte mask through Aeneas and the SSSE3 vpaes schedule and block assembly against FIPS 197"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesQuic.lean"
 
@@ -72,7 +68,6 @@ theorems = [
 operations = ["quic-header-protection/aes128", "quic-header-protection/aes256"]
 arch = "x86_64"
 cpu = ["ssse3", "aes", "pclmulqdq", "!sse4.1"]
-status = "assumed"
 proof = "rind's Lean proof of RFC 9001 key setup and the five-byte mask through Aeneas and the SSSE3 vpaes schedule and block assembly against FIPS 197"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesQuic.lean"
 
@@ -90,7 +85,6 @@ theorems = [
 operations = ["aes128-gcm/*", "aes128-gcm-open/*", "aes192-gcm/*", "aes192-gcm-open/*", "aes256-gcm/*", "aes256-gcm-open/*"]
 arch = "x86_64"
 cpu = ["ssse3", "!aes"]
-status = "assumed"
 proof = "rind's Lean proof of AEAD key setup, seal and open for every accepted length against Vale's AES-GCM specification, through Aeneas, the vpaes and SSSE3 GHASH assembly proofs and Lean tag comparisons"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesGcmAead.lean"
 
@@ -108,7 +102,6 @@ theorems = [
 operations = ["aes128-gcm/*", "aes128-gcm-open/*", "aes192-gcm/*", "aes192-gcm-open/*", "aes256-gcm/*", "aes256-gcm-open/*"]
 arch = "x86_64"
 cpu = ["ssse3", "aes", "!pclmulqdq"]
-status = "assumed"
 proof = "rind's Lean proof of AEAD key setup, seal and open for every accepted length against Vale's AES-GCM specification, through Aeneas, the vpaes and SSSE3 GHASH assembly proofs and Lean tag comparisons"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesGcmAead.lean"
 
@@ -126,9 +119,24 @@ theorems = [
 operations = ["aes128-gcm/*", "aes128-gcm-open/*", "aes192-gcm/*", "aes192-gcm-open/*", "aes256-gcm/*", "aes256-gcm-open/*"]
 arch = "x86_64"
 cpu = ["ssse3", "aes", "pclmulqdq", "!sse4.1"]
-status = "assumed"
 proof = "rind's Lean proof of AEAD key setup, seal and open for every accepted length against Vale's AES-GCM specification, through Aeneas, the vpaes and SSSE3 GHASH assembly proofs and Lean tag comparisons"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesGcmAead.lean"
+
+[[verified]]
+_order = 123900
+library = "rind"
+id = "aes-x86-64-intrinsics-legacy"
+theorems = [
+    "rind.x86_64.aes_header_new",
+    "rind.x86_64.aes_header_mask",
+]
+operations = ["aes128-gcm-sealer/*", "aes256-gcm-sealer/*", "quic-header-protection/aes128", "quic-header-protection/aes256"]
+arch = "x86_64"
+cpu = ["aes", "pclmulqdq", "ssse3", "sse4.1"]
+status = "assumed"
+note = "results before #2946 ran AES-NI or PCLMULQDQ through Rust's intrinsics, which proven assembly has since replaced"
+proof = "rind's Lean proof of its AES header protection over the assembly that replaced these results' intrinsics"
+link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesQuic.lean"
 
 [[verified]]
 _order = 124000
@@ -141,7 +149,7 @@ theorems = [
 operations = ["quic-header-protection/aes128", "quic-header-protection/aes256"]
 arch = "x86_64"
 cpu = ["aes", "pclmulqdq", "ssse3", "sse4.1"]
-status = "assumed"
+since = "0ca3c812d4f3879155b09181eae7d79863578d9e"
 proof = "rind's Lean proof, through Aeneas and a hand model of a 16-byte vector store as Intel's manual defines it, of its header-protection API's AES-128 and AES-256 against RFC 9001 and Vale's FIPS 197 spec, composed with rind's Lean proofs of its AES-NI key-expansion and single-block assembly in its extension of pyca/verified-garbage's x86_64 model, trusting generated descriptions of their calls for the argument layouts"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesQuic.lean"
 
@@ -156,7 +164,7 @@ theorems = [
 operations = ["quic-header-protection/aes128", "quic-header-protection/aes256"]
 arch = "aarch64"
 cpu = ["aes", "pmull", "sha2"]
-status = "assumed"
+since = "bef65e809544d51aab5cb79c231647cbb6ba866d"
 proof = "rind's Lean proof of AES-128 and AES-256 header protection against RFC 9001 and Vale's FIPS 197 spec. It uses Aeneas and proofs of the key-expansion and single-block assembly on rind's unaudited ArmPilot slice of Arm's Sail model. It trusts generated descriptions of their calls for the argument layouts."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/AesKey.lean"
 
@@ -173,7 +181,7 @@ arch = "aarch64"
 os = "linux"
 # cipher.rs times only mask. The change to register wiping affects
 # key expansion, which runs in the untimed rind_key setup.
-status = "assumed"
+since = "bef65e809544d51aab5cb79c231647cbb6ba866d"
 proof = "rind's Lean proof of RFC 9001 header protection for either CPU check result. Aeneas's translation composes the API with the single-block assembly proof or the Linux vpaes_set_encrypt_key and vpaes_encrypt machine code proofs against FIPS 197, on rind's unaudited ArmPilot slice of Arm's Sail model. The proof trusts generated descriptions of the assembly calls for the argument layouts."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/AesKey.lean"
 
@@ -191,9 +199,27 @@ theorems = [
 operations = ["aes128-gcm/*", "aes128-gcm-open/*", "aes256-gcm/*", "aes256-gcm-open/*"]
 arch = "x86_64"
 cpu = ["aes", "pclmulqdq", "ssse3", "sse4.1", "avx", "movbe", "!vaes"]
-status = "assumed"
 proof = "rind's Lean proof, through Aeneas and a hand model of a 16-byte vector store as Intel's manual defines it, of its AEAD API's AES-GCM key setup, seal, and open, for every AAD and message length it takes, down to HACL*'s Vale AES-GCM routines and, for seals under 129 bytes and AAD or messages of 2^32 bytes or more, rind's three-, five- and eight-block AES-CTR and PCLMULQDQ GHASH against Vale's gcm_encrypt_LE and gcm_decrypt_LE without their bound of 2^32 bytes, composed with rind's Lean proofs of its AES-NI and PCLMULQDQ assembly in its extension of pyca/verified-garbage's x86_64 model, trusting generated descriptions of their calls for the argument layouts, with Vale's F* proofs of Gcm_blocks_stdcall, Gcm_blocks_decrypt_stdcall, and Compute_iv_stdcall, of the code Vale prints at HACL* f557259007db, which rind imports, and with rind's Lean proofs of its constant-time tag compare. AAD in more than one slice runs separate passes instead: aws-lc's aes_hw_ctr32_encrypt_blocks and rind's PCLMULQDQ GHASH."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesGcmApi.lean"
+
+[[verified]]
+_order = 127900
+library = "rind"
+id = "aes-gcm-x86-64-vpclmulqdq-legacy"
+theorems = [
+    "rind.x86_64.aes_gcm_new",
+    "rind.x86_64.aes_gcm_seal",
+    "rind.x86_64.aes_gcm_open",
+    "rind.x86_64.aes_gcm_open_separate_tag",
+    "rind.x86_64.aes_gcm_seal_append_tag",
+]
+operations = ["aes128-gcm/*", "aes128-gcm-open/*", "aes256-gcm/*", "aes256-gcm-open/*"]
+arch = "x86_64"
+cpu = ["aes", "pclmulqdq", "ssse3", "sse4.1", "avx", "avx2", "bmi2", "movbe", "vaes", "vpclmulqdq"]
+status = "assumed"
+note = "results before #2946 ran AES-NI counter mode through Rust's intrinsics, and those before #3080 could run VG's prepared AVX-512 AES-GCM, both since replaced"
+proof = "rind's Lean proof of its AEAD API's AES-GCM over the VAES code that replaced VG's for these results' longer messages"
+link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesGcmVaes.lean"
 
 [[verified]]
 _order = 128000
@@ -209,7 +235,7 @@ theorems = [
 operations = ["aes128-gcm/*", "aes128-gcm-open/*", "aes256-gcm/*", "aes256-gcm-open/*"]
 arch = "x86_64"
 cpu = ["aes", "pclmulqdq", "ssse3", "sse4.1", "avx", "avx2", "bmi2", "movbe", "vaes", "vpclmulqdq"]
-status = "assumed"
+since = "0ca3c812d4f3879155b09181eae7d79863578d9e"
 proof = "rind's Lean proof, through Aeneas translations of the VAES key constructors and accessors and hand models of the AVX-512 by-16 AES-GCM and GHASH, and of the VAES assembly calls and table views Aeneas cannot translate, and of the SIMD intrinsics as Intel's manual defines them, of its AEAD API's AES-GCM key setup, seal, and open, for every AAD and message length it takes, down to rind's structured copies of BoringSSL's aes_gcm_enc_update_vaes_avx2, aes_gcm_dec_update_vaes_avx2, aes_gcm_enc_update_vaes_avx512, and aes_gcm_dec_update_vaes_avx512, the table gcm_init_vpclmulqdq_avx2 and gcm_init_vpclmulqdq_avx512 write, rind's three-, five- and eight-block and AVX-512 by-16 AES-CTR and GHASH at the lengths its selector gives them, and HACL*'s Vale AES-GCM routines for opens under 256 bytes without AVX-512, against Vale's gcm_encrypt_LE and gcm_decrypt_LE, composed with rind's Lean proofs of its AES-NI and PCLMULQDQ assembly and of those four update kernels and two key setups, as rind's Linux build emits them, in its extension of pyca/verified-garbage's x86_64 model, which rind cosimulates against the CPU, with Vale's F* proofs of Gcm_blocks_decrypt_stdcall and Compute_iv_stdcall, of the code Vale prints at HACL* f557259007db, which rind imports, and with rind's Lean proofs of its constant-time tag compare. AAD in more than one slice runs separate passes instead: aws-lc's aes_hw_ctr32_encrypt_blocks and, from 16 blocks, pyca/verified-garbage's vg_aes_ctr_vaes, and rind's PCLMULQDQ or AVX-512 GHASH."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesGcmVaes.lean"
 
@@ -227,9 +253,28 @@ theorems = [
 operations = ["aes128-gcm/*", "aes128-gcm-open/*", "aes256-gcm/*", "aes256-gcm-open/*"]
 arch = "x86_64"
 cpu = ["aes", "pclmulqdq", "ssse3", "sse4.1", "!avx"]
-status = "assumed"
 proof = "rind's Lean proof, through Aeneas and a hand model of a 16-byte vector store as Intel's manual defines it, of its AEAD API's AES-GCM key setup, seal, and open, for every AAD and message length it takes, down to its three-, five- and eight-block AES-CTR and PCLMULQDQ GHASH, against Vale's gcm_encrypt_LE and gcm_decrypt_LE without their bound of 2^32 bytes, composed with rind's Lean proofs of its AES-NI and PCLMULQDQ assembly in its extension of pyca/verified-garbage's x86_64 model, trusting generated descriptions of their calls for the argument layouts, and with rind's Lean proofs of its constant-time tag compare. AAD in more than one slice runs separate passes instead: aws-lc's aes_hw_ctr32_encrypt_blocks and rind's PCLMULQDQ GHASH."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesGcmApi.lean"
+
+[[verified]]
+_order = 129900
+library = "rind"
+id = "aes-aarch64-intrinsics-legacy"
+theorems = [
+    "rind.aarch64.aes_gcm_new",
+    "rind.aarch64.aes_gcm_seal",
+    "rind.aarch64.aes_gcm_open",
+    "rind.aarch64.aes_gcm_open_separate_tag",
+    "rind.aarch64.aes_gcm_seal_append_tag",
+]
+operations = ["aes128-gcm/*", "aes128-gcm-open/*", "aes256-gcm/*", "aes256-gcm-open/*", "aes128-gcm-sealer/*", "aes256-gcm-sealer/*", "quic-header-protection/aes128", "quic-header-protection/aes256"]
+arch = "aarch64"
+cpu = ["aes", "pmull", "sha2"]
+status = "assumed"
+note = "results before #2539 ran AES or PMULL GHASH through Rust's intrinsics, which proven assembly has since replaced"
+proof = "rind's Lean proof of its AEAD API's AES-GCM over the assembly that replaced these results' intrinsics"
+link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesGcmApi.lean"
+copy = "Rind.Aarch64.AesGcmApi"
 
 [[verified]]
 _order = 130000
@@ -245,7 +290,7 @@ theorems = [
 operations = ["aes128-gcm/*", "aes128-gcm-open/*", "aes256-gcm/*", "aes256-gcm-open/*"]
 arch = "aarch64"
 cpu = ["aes", "pmull", "sha2"]
-status = "assumed"
+since = "bef65e809544d51aab5cb79c231647cbb6ba866d"
 proof = "rind's Lean proof, through Aeneas, of its AEAD API's AES-GCM key setup, seal, and open, for every AAD and message length it takes, down to its PMULL GHASH, its one-pass AES-GCM for short messages, and s2n-bignum's aes128_gcm_enc, aes128_gcm_dec, aes256_gcm_enc, and aes256_gcm_dec for the whole blocks of longer ones, and on cores with SHA3 their _alt forms, which rind runs only when the blocks' address plus their length is below 2^63, as their proofs require, against Vale's gcm_encrypt_LE and gcm_decrypt_LE, composed with s2n-bignum's HOL Light proofs of those kernels at aa59eba4 and with rind's Lean proofs of its constant-time tag compare. Single-block hardware AES, PMULL GHASH and the one-pass short path use their assembly proofs on rind's unaudited ArmPilot slice of Arm's Sail model, trusting generated descriptions of their calls for the argument layouts. AAD in more than one slice runs separate passes instead: rind's eight-block AES-CTR and PMULL GHASH."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesGcmApi.lean"
 copy = "Rind.Aarch64.AesGcmApi"
@@ -265,7 +310,6 @@ operations = ["aes192-gcm/*", "aes192-gcm-open/*"]
 arch = "aarch64"
 cpu = ["aes", "pmull", "sha2"]
 since = { added = "proofs/Rind/Aarch64/AesGcmOps.lean" }
-status = "assumed"
 proof = "rind's Lean proof, through Aeneas, of its AEAD API's AES-192-GCM key setup, seal, and open against Vale's gcm_encrypt_LE and gcm_decrypt_LE for every AAD and message length it takes. It covers the one-pass AES-GCM for short messages, and eight-block AES-CTR then PMULL GHASH for longer ones. admin/apple-bytes checks that Apple's build holds the same bytes as the Linux build the proofs are of. Open also uses rind's Lean proofs of its constant-time tag compare. Hardware AES, PMULL GHASH and the one-pass short path use their assembly proofs on rind's unaudited ArmPilot slice of Arm's Sail model, trusting generated descriptions of their calls for the argument layouts. AAD in more than one slice runs separate passes instead: the same eight-block AES-CTR and PMULL GHASH at every length."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesGcmApi.lean"
 copy = "Rind.Aarch64.AesGcmApi"
@@ -286,7 +330,6 @@ arch = "aarch64"
 os = "linux"
 # The verified CTR routine keeps the block count in x12 across helper calls.
 since = "35a5aec5ef4c9ee988e8ccd550a44f5fa67103c7"
-status = "assumed"
 proof = "rind's Lean proof through Aeneas of AES-GCM key setup, seal and open against Vale's SP 800-38D spec at every accepted length. Without the crypto extension it composes vpaes_set_encrypt_key, vpaes_encrypt, vpaes_ctr32_encrypt_blocks, gcm_init_neon and gcm_ghash_neon over eight-block chunks and a tail. Generated descriptions of the calls relate this path to the Linux machine code of vpaes and NEON GHASH, on rind's unaudited ArmPilot slice of Arm's Sail model. With the extension it uses PMULL and the short path, then s2n-bignum's kernels for AES-128 and AES-256, and CTR then GHASH for AES-192. Single-block hardware AES, PMULL GHASH and the one-pass short path use their assembly proofs on ArmPilot, trusting generated descriptions of their calls for the argument layouts. AAD in more than one slice runs separate passes instead: hardware AES-CTR and PMULL GHASH with the extension, vpaes_ctr32_encrypt_blocks and gcm_ghash_neon without it."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesGcmApi.lean"
 copy = "Rind.Aarch64.AesGcmApi"
@@ -312,7 +355,6 @@ operations = [
     "aes128-gcm-open/*", "aes192-gcm-open/*", "aes256-gcm-open/*",
 ]
 arch = "portable"
-status = "assumed"
 proof = "rind's Lean proof of AES-128, AES-192 and AES-256 GCM key setup, seal and open against Vale's AES-GCM specification for every accepted AAD and message length. It uses Aeneas's translations of the AEAD API, bitsliced AES and integer GHASH on both portable widths. Neither has a constant-time proof"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesGcmApi.lean"
 copy = "Rind.Portable.AesGcmApi"
@@ -329,7 +371,6 @@ theorems = [
 ]
 operations = ["quic-header-protection/aes128", "quic-header-protection/aes256"]
 arch = "portable"
-status = "assumed"
 proof = "rind's Lean proof of AES-128 and AES-256 QUIC key setup and the five-byte header mask on both portable widths against Vale's AES specification and rind's transcription of RFC 9001. The bitsliced AES has no constant-time proof"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesQuic.lean"
 copy = "Rind.Portable.AesQuic"
@@ -350,7 +391,6 @@ theorems = [
 ]
 operations = ["aes128-ctr/*", "aes192-ctr/*", "aes256-ctr/*"]
 arch = "portable"
-status = "assumed"
 proof = "rind's Lean proof through Aeneas of AES-128, AES-192 and AES-256 key setup, block encryption and CTR at every supported counter width on both portable widths. It uses Vale's FIPS 197 specification and rind's transcription of SP 800-38A. Equivalence to HACL* covers 128-bit counters with AES-128 or AES-256 below 2^32 bytes. The bitsliced AES has no constant-time proof"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesModesApi.lean"
 copy = "Rind.Portable.AesModesApi"
@@ -380,7 +420,6 @@ operations = [
     "aes128-cbc-decrypt/*", "aes192-cbc-decrypt/*", "aes256-cbc-decrypt/*",
 ]
 arch = "portable"
-status = "assumed"
 proof = "rind's Lean proof through Aeneas of AES-128, AES-192 and AES-256 CBC key setup, whole-block encryption and decryption, and PKCS#7 padding and unpadding. Padded encryption covers output up to half the address space on 64-bit targets and 2^30 bytes on 32-bit targets. It uses Vale's FIPS 197 specification and rind's transcriptions of SP 800-38A and RFC 5652. The bitsliced AES has no constant-time proof"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesModesApi.lean"
 copy = "Rind.Portable.AesModesApi"
@@ -407,7 +446,6 @@ operations = [
     "aes256-kw-wrap/*", "aes256-kw-unwrap/*", "aes256-kwp-wrap/*", "aes256-kwp-unwrap/*",
 ]
 arch = "portable"
-status = "assumed"
 proof = "rind's Lean proof through Aeneas of key setup, wrap and unwrap in KW and KWP with AES-128, AES-192 and AES-256 on both portable widths. It uses Vale's FIPS 197 specification and rind's transcription of SP 800-38F. Equivalence to the Cryptol specification covers AES-256 only, with KWP ciphertexts below 2^32 bytes. The bitsliced AES has no constant-time proof"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/AesKw.lean"
 copy = "Rind.Portable.AesKw"
@@ -421,7 +459,7 @@ theorems = [
 ]
 operations = ["aes128-gcm-sealer/*", "aes256-gcm-sealer/*"]
 arch = "x86_64"
-status = "assumed"
+since = "0ca3c812d4f3879155b09181eae7d79863578d9e"
 proof = "rind's Lean proof of incremental sealing against Vale's one-shot AES-GCM for every partition. Aeneas translates the whole sealer, its key borrow included, and its block loops, which call its translations of CTR and GHASH. The proof covers AES-NI and VG's VAES CTR, PCLMULQDQ and AVX-512 GHASH, SSSE3 vpaes and GHASH, and bitsliced AES with integer GHASH. The bitsliced AES and integer GHASH have constant-time checks but no constant-time proof."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/GcmSealer.lean"
 
@@ -435,7 +473,7 @@ theorems = [
 operations = ["aes128-gcm-sealer/*", "aes256-gcm-sealer/*"]
 arch = "aarch64"
 cpu = ["aes", "pmull", "sha2"]
-status = "assumed"
+since = "bef65e809544d51aab5cb79c231647cbb6ba866d"
 proof = "rind's Lean proof of incremental sealing against Vale's one-shot AES-GCM for every partition. Aeneas translates the whole sealer, its key borrow included, and its block loops, which call its translations of CTR and GHASH over hardware AES and PMULL. PMULL GHASH runs the assembly proof on rind's unaudited ArmPilot slice of Arm's Sail model through rind's unaudited lift, with the quoted call boundary trusting the argument layout. admin/prove copies the shared API proof to AArch64."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/GcmSealer.lean"
 copy = "Rind.Aarch64.GcmSealer"
@@ -451,7 +489,6 @@ operations = ["aes128-gcm-sealer/*", "aes256-gcm-sealer/*"]
 arch = "aarch64"
 os = "linux"
 since = "35a5aec5ef4c9ee988e8ccd550a44f5fa67103c7"
-status = "assumed"
 proof = "rind's Lean proof of incremental sealing against Vale's one-shot AES-GCM for every partition. Aeneas translates the whole sealer, its key borrow included, and its block loops, which call its translations of CTR and GHASH over hardware AES and PMULL or vpaes and NEON GHASH. PMULL GHASH runs the assembly proof on rind's unaudited ArmPilot slice of Arm's Sail model, trusting generated descriptions of its calls for the argument layouts. admin/prove copies the shared API proof to AArch64. Generated descriptions of vpaes's and NEON GHASH's calls relate the software path to the Linux machine code on that model."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/GcmSealer.lean"
 copy = "Rind.Aarch64.GcmSealer"
@@ -466,8 +503,6 @@ theorems = [
 ]
 operations = ["aes128-gcm-sealer/*", "aes256-gcm-sealer/*"]
 arch = "portable"
-status = "assumed"
-note = "nothing unaudited is left under its theorems, but the maintainer has not signed the definitions of rind's own that they rest on"
 proof = "rind's Lean proof of incremental sealing against Vale's one-shot AES-GCM for every partition, on both portable widths. Aeneas translates the whole sealer, its key borrow included, and its block loops, which call its translations of the portable backend's bitsliced AES and integer GHASH. admin/prove copies the shared sealer proof for the portable backend and the MCUs."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/GcmSealer.lean"
 copy = "Rind.Portable.GcmSealer"

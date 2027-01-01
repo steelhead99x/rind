@@ -214,6 +214,69 @@ fn aead_api_parity() {
     same_debug(&o_ok, &t_ok);
 }
 
+/// Opening leaves the whole buffer as ring leaves it, wherever the ciphertext
+/// starts. A forged tag zeroes the plaintext's place, at the front.
+#[test]
+fn aead_open_leaves_the_buffer_as_ring_does() {
+    let results = both!(|c| {
+        use c::aead::{Aad, LessSafeKey, Nonce, Tag, UnboundKey};
+        let mut results = Vec::new();
+        for alg in [
+            &c::aead::AES_128_GCM,
+            &c::aead::AES_256_GCM,
+            &c::aead::CHACHA20_POLY1305,
+        ] {
+            let raw = vec![0x42u8; alg.key_len()];
+            let key = LessSafeKey::new(UnboundKey::new(alg, &raw).unwrap());
+            let nonce = || Nonce::assume_unique_for_key([0x11; 12]);
+            for (len, start) in [(0usize, 5usize), (1, 1), (9, 0), (9, 3), (9, 40), (70, 16)] {
+                let mut sealed = vec![0x5a; len];
+                let tag = key
+                    .seal_in_place_separate_tag(nonce(), Aad::empty(), &mut sealed)
+                    .unwrap();
+                let mut forged = <[u8; 16]>::try_from(tag.as_ref()).unwrap();
+                forged[15] ^= 1;
+                let mut buffer = vec![0xcc; start];
+                buffer.extend_from_slice(&sealed);
+
+                // Opened, the plaintext then what ring leaves after it.
+                let opened = &mut buffer.clone();
+                key.open_in_place_separate_tag(
+                    nonce(),
+                    Aad::empty(),
+                    Tag::try_from(tag.as_ref()).unwrap(),
+                    opened,
+                    start..,
+                )
+                .unwrap();
+                results.push((alg.key_len(), len, start, opened.clone()));
+
+                let mut separate = buffer.clone();
+                key.open_in_place_separate_tag(
+                    nonce(),
+                    Aad::empty(),
+                    Tag::from(forged),
+                    &mut separate,
+                    start..,
+                )
+                .unwrap_err();
+                assert_eq!(separate[..len], vec![0; len]);
+                results.push((alg.key_len(), len, start, separate));
+
+                buffer.extend_from_slice(&forged);
+                key.open_within(nonce(), Aad::empty(), &mut buffer, start..)
+                    .unwrap_err();
+                assert_eq!(buffer[..len], vec![0; len]);
+                results.push((alg.key_len(), len, start, buffer));
+            }
+        }
+        results
+    });
+    for (ours, theirs) in results.0.iter().zip(&results.1) {
+        assert_eq!(ours, theirs);
+    }
+}
+
 #[test]
 fn quic_api_parity() {
     let (o, t) = both!(|c| {

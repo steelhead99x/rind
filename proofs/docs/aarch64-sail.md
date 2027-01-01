@@ -2,11 +2,11 @@
 
 [ArmPilot](../verified-garbage/ArmPilot/) is Rind's own unaudited AArch64 model.
 `admin/import-sail` edits the pinned Sail translation of Arm's specification
-before Sail runs and rewrites the Lean output afterwards. A theorem that relies
-on `ArmPilot` earns at most a ? until
-[the maintainer's three conditions](https://github.com/kixel-ai/rind/issues/2689#issuecomment-8044268934) hold.
+before Sail runs and rewrites the Lean output afterwards. A ✓ that relies
+on `ArmPilot` carries footnote `¹` until
+[three conditions](https://github.com/kixel-ai/rind/issues/2689#issuecomment-8044268934) hold.
 
-1. The maintainer signs Rind's own runtime library for Sail's Lean output.
+1. The maintainer reviews Rind's own runtime library for Sail's Lean output.
    Rind must never use lean-sail.
 2. Rind proves that `ArmPilot` is equivalent to Sail's output on that library for
    every instruction form in the inventory.

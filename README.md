@@ -20,11 +20,11 @@
 
 ## What does Lean prove?
 
-Rind proves its cryptography in [Lean][lean], from the Rust API down to the assembly it ships. A proof holds for every possible input, not just the ones a test tries. The work isn’t finished: [coverage][coverage] varies by operation and CPU.
+Rind proves its cryptography in [Lean][lean], from the Rust API down to the assembly it ships. A proof holds for every possible input, not just the ones a test tries. [Coverage][coverage] varies by operation and CPU.
 
-[Aeneas][aeneas] translates the Rust API into Lean, and a model of each CPU instruction says what the assembly does. Rind checks its x86-64 models against [Kraken][kraken]’s audited instruction semantics, though coverage is still incomplete. Some assembly arrives already proven, such as [s2n-bignum][s2n]’s.
+[Aeneas][aeneas] translates the Rust API into Lean, and instruction models specify what the assembly does—including [Kraken][kraken] on x86-64, Arm’s ASL via Sail on AArch64, and cosimulated models tested against real CPUs, Intel SDE, and QEMU. Some assembly arrives already proven, such as [s2n-bignum][s2n]’s.
 
-Like recent LLM-discovered math proofs, LLM slop marked ✓ is as trustworthy as the audited [foundations][trust] it rests on, which are publicly maintained with named human reviewers. Where no such foundation exists, such as an instruction no audited model covers, Rind writes its own model, tests it against real CPUs and emulators, and marks the proof unaudited (?).
+Every ✓ is kernel-replayed in Lean with zero `sorry` and zero open hypotheses. Every reached Lean axiom is allowlisted in `proofs/allowed-axioms.jsonl` and published verbatim on [Foundations & Axioms][foundations], with superscript footnotes (**¹–⁶**) flagging any non-upstream trust-base dependency (plain ✓ uses audited upstream [foundations][trust] only).
 
 Rind’s own ✓ means correct results and no panics. It doesn’t cover constant time or wiping keys: [coverage][coverage] shows what checks each operation’s constant time beside its proof.
 
@@ -35,7 +35,7 @@ Rind’s own ✓ means correct results and no panics. It doesn’t cover constan
 - **[Input validation][theorem]** Rind returns an error for invalid parameters, such as a key of the wrong length.
 - **[Zeroing][wipe-proof]** Dropping a key wipes all of it. Copies on the stack and in registers generally remain.
 
-[Browse proofs by operation and CPU][coverage] · [Check the foundations][trust] · [Run the proofs][proofs]
+[Browse proofs by operation and CPU][coverage] · [Browse axioms & footnotes][foundations] · [Check the foundations][trust] · [Run the proofs][proofs]
 
 ## Benchmarks
 
@@ -62,7 +62,7 @@ Each row compares time to Rind on matching inputs. Lower is better.
 | QUIC headers | 1.00× ? | 1.42× | - | 1.54× | - | - | - |
 | X25519MLKEM768 | 1.00× | 1.54× | 3.03× | - | 1.30× | - | - |
 
-Functional correctness: ✓ fully proven · ? proven on unaudited foundations · ◐ partly proven · `-` no measurement
+Functional correctness: ✓ fully proven · ? open hypothesis or caveat · ◐ partly proven · `-` no measurement
 
 aws-lc-rs has no public HPKE API.
 
@@ -246,6 +246,7 @@ code retains its original licenses, listed in [LICENSE].
 [wipe-proof]: https://github.com/kixel-ai/rind/blob/main/proofs/docs/release-rust.md
 [panic-proof]: https://github.com/kixel-ai/rind/blob/main/proofs/Rind/PanicFree.lean
 [coverage]: https://rind.kixel.me/verified
+[foundations]: https://rind.kixel.me/foundations
 [method]: https://github.com/kixel-ai/rind/blob/main/docs/benchmarks.md#methodology
 [trust]: https://rind.kixel.me/rigor#foundations
 [switch]: https://rind.kixel.me/from

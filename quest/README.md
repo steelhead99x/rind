@@ -13,13 +13,11 @@ from its upstream, immediate `README.md` positioning cleanup ([readme-positionin
 ready work that speeds up proofs and trims CI/test drag (`proof-speed`, `proof-ergonomics`, `ci-speed`), and rind's side of the
 shared release pilot (`release-gate`). m1 holds hot-tier proof-trust
 foundations (minimizing untrusted Lean LOC, publicly maintained upstream
-foundations with named human reviewers, hash-pinned maintainer approval for
-every non-upstream declaration reached by `✓`, local upstream HOL Light replays,
-ArmPilot/Sail and Kraken ISA refinement, generic `CallDesc` ABI descriptors,
+foundations with named human reviewers, allowlisted axioms and trust-base
+footnotes for every non-upstream declaration reached by `✓`, ArmPilot/Sail and Kraken ISA refinement, generic `CallDesc` ABI descriptors,
 satisfiability witnesses, and TLS 1.3 assumption discharge), remaining m1
 hot-tier proofs, and bi-weekly upstream security sweeps. m2 holds the remaining
-hot-tier proofs (gated on the maintainer signing the first foundation batch and
-measuring review cost), mechanical axiom generation, deeper TCB hardening (spec
+hot-tier proofs, mechanical axiom generation, deeper TCB hardening (spec
 grounding, Rust panic freedom), and the correctness announcement. Cold-tier
 proof quests (`m3`) were retired on 2026-12-27 so verification stays focused on
 hot-tier `x86_64` and `aarch64`. m4 holds externally blocked CI/release

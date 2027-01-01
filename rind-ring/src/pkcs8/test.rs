@@ -13,12 +13,18 @@ fn documents_match_rind() {
             key.to_scalar().as_ref(),
             key.public_key().as_ref(),
         );
-        assert!(document.as_ref() == key.to_pkcs8().as_ref());
+        assert_same(&document, key.to_pkcs8().as_ref());
     }
 
     let key = rind::ed25519::KeyPair::generate().unwrap();
     let document = Document::new(&ED25519, key.to_seed().as_ref(), key.public_key().as_ref());
-    assert!(document.as_ref() == key.to_pkcs8().as_ref());
+    assert_same(&document, key.to_pkcs8().as_ref());
+}
+
+/// Compares without branching on the private key, for `admin/ctgrind`.
+#[cfg(feature = "alloc")]
+fn assert_same(document: &Document, expected: &[u8]) {
+    rind::constant_time::verify(document.as_ref(), expected).unwrap();
 }
 
 /// Each template's lengths agree with its document's.

@@ -158,3 +158,26 @@ fn matches_rustls_pki_types() {
         }
     }
 }
+
+/// rind refuses bytes after a key's DER, which aws-lc-rs ignores, as the
+/// README says.
+#[test]
+fn bytes_after_the_key_are_refused() {
+    for pem in [PKCS8, PKCS1] {
+        let (begin, base64, end) = split(pem);
+        let padding = base64.len() - base64.trim_end_matches('=').len();
+        // A zero byte in place of one of padding, or else in a new group.
+        let longer = match padding {
+            0 => format!("{base64}AA=="),
+            1 => base64.replace('=', "A"),
+            _ => base64.replacen('=', "A", 1),
+        };
+        let longer = format!("{begin}\n{longer}\n{end}\n");
+        assert!(reference(longer.as_bytes()).is_some());
+        assert!(
+            rind_object_store::default_provider()
+                .sign(SigningAlgorithm::RS256, longer.as_bytes())
+                .is_err()
+        );
+    }
+}

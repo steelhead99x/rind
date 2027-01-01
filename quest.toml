@@ -204,14 +204,13 @@ run = "sh/dispatch.sh task versions"
 # must match the recipe and snapshot it was exported with.
 [tests.audit]
 tier = "pr"
-paths = ["ALGORITHMS.md", "docs/audit/overview.md", "admin/verified.py", "Cargo.lock", "rind*/Cargo.toml", "rind*/README.md", "README.md", "**/*.rs", "quest/"]
+paths = ["ALGORITHMS.md", "benchmarks/lean-proofs/", "docs/audit/overview.md", "admin/verified.py", "Cargo.lock", "rind*/Cargo.toml", "rind*/README.md", "README.md", "**/*.rs", "quest/"]
 inputs = [
   "admin/constant_time.py",
   ".gitignore",
   "**/.gitignore",
   "admin/audit",
   "admin/bench-report",
-  "admin/hol_replays.py",
   "admin/lean_axioms.py",
   "admin/lean_copies.py",
   "admin/lean_dependencies.py",
@@ -220,6 +219,7 @@ inputs = [
   "proofs/extract/",
   "admin/lean_source.py",
   "admin/s2n_fork.py",
+  "benchmarks/lean-proofs/",
   "benchmarks/verified/",
   "proofs/copies.toml",
   "admin/sources.toml",
@@ -244,10 +244,10 @@ run = "sh/dispatch.sh task audit"
 tier = "pr"
 paths = [
   "admin/audit", "admin/audit-test", "admin/git_env.py", "admin/verified.py", "admin/bench-report", "admin/constant_time.py",
-  "admin/hol_replays.py", "admin/lean_axioms.py", "admin/lean_copies.py", "admin/lean_dependencies.py", "admin/lean_foundations.py",
+  "admin/lean_axioms.py", "admin/lean_copies.py", "admin/lean_dependencies.py", "admin/lean_foundations.py",
   "admin/lean_source.py", "admin/s2n_fork.py", "admin/prove_lib/", "admin/prove-bytes", "admin/import-*", "admin/sail-snapshot", "admin/sail/",
   "admin/sources.toml", "admin/upstream-licenses.toml",
-  "ALGORITHMS.md", "benchmarks/verified/", "Cargo.lock", "**/Cargo.toml", "rind*/README.md", "rind*/src/lib.rs", "admin/*/src/lib.rs",
+  "ALGORITHMS.md", "benchmarks/lean-proofs/", "benchmarks/verified/", "Cargo.lock", "**/Cargo.toml", "rind*/README.md", "rind*/src/lib.rs", "admin/*/src/lib.rs",
   "thirdparty/s2n-bignum/RIND.md",
 ]
 inputs = ["sh/dispatch.sh", "sh/tasks/lib.sh", "sh/tasks/audit-test.sh"]
@@ -422,7 +422,7 @@ paths = [
 ]
 inputs = [
   "admin/constant_time.py", "admin/replay_status.py", "ALGORITHMS.md",
-  "admin/bench-report", "admin/hol_replays.py", "admin/s2n_fork.py", "admin/proof-docs-test",
+  "admin/bench-report", "admin/s2n_fork.py", "admin/proof-docs-test",
   "admin/lean*", "admin/olean-audit.lean", "admin/tcb-allowlist", "admin/prove", "admin/prove_lib/", "admin/prove-bytes", "admin/kernel-replay*", "admin/check-bv-lrat*", "admin/ledger", "admin/hol-axioms*",
   "admin/proof-quotes", "admin/import-*", "admin/*vectors.rs", "admin/check-quote.sh", "admin/proof-quotes-hand-models",
   "admin/assembly-wrapper-bindings", "admin/wrapper-abi/", "admin/drop-glue*", "admin/drop-cosim*",
@@ -445,7 +445,7 @@ paths = [
   "proofs/Rind/*/*Ct.lean", "proofs/Rind/*/*Asm.lean", "proofs/Rind/Aarch64/AesBlock.lean",
   "README.md", "benchmarks/", "flake.nix", "quest/m2/README.md", "rind-rustls/tests/allocations.rs", "rind/src/low/", "thirdparty/s2n-bignum/",
   "proofs/Rind/*/Generated/", "proofs/Rind/Sha3.lean", "proofs/copies.toml", "proofs/hol-light/objects.txt", "proofs/verified-garbage/RindIsa/Proven.lean", "proofs/verified-garbage/RindIsa/Proven/",
-  "admin/bench-report", "admin/ledger", "admin/proof-quotes", "admin/tcb-allowlist", "proofs/allowed-axioms.jsonl", "admin/foundation-sources.toml", "admin/foundation_sources.py", "admin/bench-report-test", "admin/verified.py", "admin/verified-test", "admin/git_env.py", "admin/hol_replays.py", "admin/s2n_fork.py", "admin/hol-replays-test", "admin/apple-bytes", "admin/apple-bytes-test",
+  "admin/bench-report", "admin/ledger", "admin/proof-quotes", "admin/tcb-allowlist", "proofs/allowed-axioms.jsonl", "admin/bench-report-test", "admin/verified.py", "admin/verified-test", "admin/git_env.py", "admin/s2n_fork.py", "admin/apple-bytes", "admin/apple-bytes-test",
   "admin/hol-axioms", "admin/hol-axioms*.toml", "admin/import-vg", "admin/lean-copies", "admin/lean_*.py", "admin/prove-bytes", "admin/prove_lib/", "proofs/extract/", "admin/wrapper-abi/manifest.py",
   ".github/workflows/bench.yml",
 ]
@@ -510,7 +510,6 @@ inputs = [
   "admin/check-quote.sh", "admin/proof-quotes-hand-models",
   "benchmarks/lean-proofs/", "benchmarks/verified/",
   "admin/lean-copies",
-  "admin/lean-reviewed",
   "admin/lean_axioms.py",
   "admin/lean_copies.py",
   "admin/lean_foundations.py",
@@ -523,8 +522,6 @@ inputs = [
   "admin/import-sail",
   "admin/audit",
   "flake.nix",
-  "admin/foundation-sources.toml",
-  "admin/foundation_sources.py",
   "admin/hol-axioms*.toml",
   "admin/lean-modules",
   "admin/lean-heartbeats-allowlist",
@@ -559,11 +556,11 @@ paths = ["admin/panic-guard", "admin/panic-guard-test"]
 inputs = ["sh/dispatch.sh", "sh/tasks/lib.sh", "sh/tasks/panic-guard-test.sh", "admin/git_env.py", "admin/lean_copies.py", "admin/lean_source.py"]
 run = "sh/dispatch.sh task panic-guard-test"
 
-# AWAITING_HUMAN_REVIEW and proofs/panic-guard.toml against the diff's base: the
+# Heartbeat budgets and proofs/panic-guard.toml against the diff's base: the
 # first may only shrink, and what the second says is proven must stay proven.
 [tests.ledger-ratchet]
 tier = "pr"
-paths = ["admin/lean_foundations.py", "admin/ledger", "admin/panic-guard", "admin/lean-modules", "admin/lean-heartbeats-allowlist", "proofs/"]
+paths = ["admin/panic-guard", "admin/lean-modules", "admin/lean-heartbeats-allowlist", "proofs/"]
 cache = false
 inputs = ["sh/dispatch.sh", "sh/tasks/lib.sh", "sh/tasks/ledger-ratchet.sh", "admin/lean_copies.py", "admin/lean_source.py", "admin/lean-modules", "admin/lean-heartbeats-allowlist"]
 run = "sh/dispatch.sh task ledger-ratchet"
@@ -573,7 +570,7 @@ run = "sh/dispatch.sh task ledger-ratchet"
 tier = "pr"
 paths = [
   "proofs/", "rind/src/low/", ".gitignore", "**/.gitignore",
-  "admin/ledger", "admin/ledger-test", "admin/verified.py", "admin/x86-inventory", "admin/audit", "admin/foundation-sources.toml", "admin/foundation_sources.py", "admin/audit-scope", "admin/tcb-allowlist", "admin/lean-copies", "admin/lean-reviewed", "admin/lean_*.py", "admin/test-scope.toml", "admin/assembly-wrapper-bindings", "admin/hol-axioms*.toml", "admin/s2n_fork.py",
+  "admin/ledger", "admin/ledger-test", "admin/verified.py", "admin/x86-inventory", "admin/audit", "admin/audit-scope", "admin/tcb-allowlist", "admin/lean-copies", "admin/lean_*.py", "admin/test-scope.toml", "admin/assembly-wrapper-bindings", "admin/hol-axioms*.toml", "admin/s2n_fork.py",
   "benchmarks/lean-proofs/", "benchmarks/verified/", "thirdparty/s2n-bignum/RIND.md",
   "admin/proof-quotes", "admin/proof-quotes-test", "admin/check-quote.sh", "admin/proof-quotes-hand-models", "admin/import-fiat", "admin/import-proof-quotes", "admin/prove", "admin/prove_lib/", "admin/prove-bytes",
   "admin/lean-translations", "admin/lean-translations-test", "admin/lean-modules", "admin/git_env.py",
@@ -593,7 +590,7 @@ paths = [
   "admin/check-quote.sh", "admin/check-quote-test", "admin/proof-quotes",
   "admin/translation-cache-test", "admin/prove-lib-test",
   "admin/vg-bytes",
-  "admin/lean-modules", "admin/lean-modules-test", "admin/verified.py", "admin/lean-verdicts-test", "admin/lean-reviewed", "admin/lean-copies", "admin/lean-copies-test", "admin/test-scope.toml", "admin/import-fiat", "admin/import-proof-quotes", "admin/import-vg-models",
+  "admin/lean-modules", "admin/lean-modules-test", "admin/verified.py", "admin/lean-verdicts-test", "admin/lean-copies", "admin/lean-copies-test", "admin/test-scope.toml", "admin/import-fiat", "admin/import-proof-quotes", "admin/import-vg-models",
   "admin/lean-heartbeats-allowlist",
   "admin/vg-bridges", "admin/vg-bridges-test",
   "admin/memory-budget", "admin/memory-budget-test",
@@ -687,8 +684,6 @@ paths = [
   "admin/tcb-allowlist",
   "admin/lean_axioms.py",
   "admin/lean_copies.py",
-  "admin/foundation-sources.toml",
-  "admin/foundation_sources.py",
   "admin/proof-quotes",
   "admin/verified.py",
   "proofs/allowed-axioms.jsonl",
@@ -704,9 +699,6 @@ paths = [
   "benchmarks/constant-time.toml",
   "admin/lean_foundations.py",
   "proofs/docs/trust-base.md",
-  "proofs/Rind/X86_64/X25519Agreement.lean",
-  "proofs/Rind/X86_64/Md5.lean",
-  "proofs/Rind/X86_64/Sha3.lean",
   "benchmarks/gaps.toml",
   "benchmarks/lean-proofs/",
   "benchmarks/verified/",

@@ -130,6 +130,6 @@ The site publishes the same pages with `admin/ledger render --site`.
 - axioms and hand models for [x86_64](https://rind.kixel.me/rigor/x86_64), [AArch64](https://rind.kixel.me/rigor/aarch64), [the portable backend](https://rind.kixel.me/rigor/portable), [microcontrollers](https://rind.kixel.me/rigor/mcu), and [code they share](https://rind.kixel.me/rigor/shared);
 - [specs awaiting external grounding](https://rind.kixel.me/rigor/specs);
 - [API policies](https://rind.kixel.me/rigor/policies), with the source of each limit;
-- [hand models that compute on data](https://rind.kixel.me/rigor/computing-hand-models), which block a ✓;
-- [what the maintainer signed](https://rind.kixel.me/rigor/reviews);
+- [hand models that compute on data](https://rind.kixel.me/rigor/computing-hand-models), which carry footnote `⁶`;
+- [foundations and reached axioms](https://rind.kixel.me/foundations);
 - [overrides of compiled code](https://rind.kixel.me/rigor/compiled-code).

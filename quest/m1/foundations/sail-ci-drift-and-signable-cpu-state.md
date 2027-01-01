@@ -1,17 +1,17 @@
-# [M] Check Sail's output in CI and let exactly seven CPU-state definitions be signed
+# [M] Check Sail's output in CI and keep its seven CPU-state definitions apart
 
 ## Goal
 
-CI fails, and the merge queue drops the PR, when `proofs/sail-trial/Armv9/` differs from what the Sail that `proofs/sail-trial/sail.nix` pins prints for the pinned Arm model. `admin/lean_foundations.py` lets a signature cover exactly the seven definitions of Arm's registers and memory that the aarch64 calling rules need, and still refuses every other declaration of an ISA model.
+CI fails, and the merge queue drops the PR, when `proofs/sail-trial/Armv9/` differs from what the Sail that `proofs/sail-trial/sail.nix` pins prints for the pinned Arm model. The seven definitions of Arm's registers and memory that the aarch64 calling rules need sit in a module of their own, `ArmState`.
 
-Non-goals: signing anything, extending `AWAITING_HUMAN_REVIEW`, changing any mark, counting `Armv9/` as audited, or relaxing the rule on ISA models in general.
+Non-goals: changing any mark, counting `Armv9/` as audited, or relaxing the rule on ISA models in general.
 
 ## Plan
 
 Decided 2026-12-25 (maintainer, `/quest-import` of [#2689](https://github.com/kixel-ai/rind/issues/2689)):
 
 - ✅ Run `proofs/sail-trial/sail.nix` in CI, with a read-only token and no secrets, to catch drift automatically (rejected: regenerating only locally; closing #2689 once [#2779](https://github.com/kixel-ai/rind/pull/2779) lands, with no CI check).
-- ✅ Keep the exception to the seven definitions ([decision](https://github.com/kixel-ai/rind/issues/2689#issuecomment-8042110151)) and sign nothing here. Signing stays in [maintainer-review-tiny-foundations](/quest/m1/foundations/maintainer-review-tiny-foundations.md).
+- ✅ Keep the exception to the seven definitions ([decision](https://github.com/kixel-ai/rind/issues/2689#issuecomment-8042110151)). (Manual maintainer signing was retired on 2026-12-30 in favor of explicit footnotes on `rind.kixel.me`.)
 
 [#2779](https://github.com/kixel-ai/rind/pull/2779) proves `ArmPilot` against Sail's own output and states all 97 published aarch64 theorems about machine code over it. It leaves these two steps to a later PR. Its `proofs/sail-trial/LANDING.md`, step 5, holds the design below in full, and `TRUST.md` beside it says why the check is needed: until it exists, a hand edit to `Armv9/`, with its proof adjusted, passes everything.
 
@@ -25,17 +25,14 @@ Decided 2026-12-25 (maintainer, `/quest-import` of [#2689](https://github.com/ki
 - Run `sail.nix` exactly as it is. Any edit, even to its stale first comment, needs a new answer from the maintainer.
 - Moving to a Sail release stays with `UPSTREAM.md`'s Sail entry, whose "Goes when" line says when `sail.nix` can go. Sail is proof tooling, which [upstream-updates](/quest/m1/upstream-updates.md) leaves out. This check then shows whether the release prints the same text.
 
-### The exception
+### The seven definitions
 
 - Move `VL`, `VL.bits`, `Machine`, `readLE`, `SailM`, `Mem_read` and `Mem_set` from `ArmPilot/EL0.lean` to a new module `ArmState` in `proofs/verified-garbage`, which `EL0.lean` imports. Names and bodies stay; `LANDING.md` has the text.
-- That tree is in `UNAUDITED_TREES`, which would block a ✓ even with a signature. Exempt this one file, and add the module to `source_file` in `admin/lean_dependencies.py` and to `admin/lean-reviewed`. Unsigned, the seven still block every ✓ that reaches them.
-- Add `ArmState` to `UNSIGNABLE`, and let `unsignable` through for these seven names, as it does for `Rind.Der.FunsExternal`, and for what Lean generates from them: the constructors, fields and eliminators of `VL` and `Machine` (`besideOf` in `admin/kernel-replay.lean`) and the functions it makes of each `match`. Refuse one that `uses` anything but these and Lean's own library.
-- Add `LANDING.md`'s sentence on the exception to `AGENTS.md`, and match it in `CONTRIBUTING.md`'s "What it cannot cover".
-- `admin/ledger-test` plants an eighth definition in `ArmState`, one of the seven names in another `ArmPilot` module, and a `Mem_read` that names an instruction. All three must be refused. It also checks that a signature on each of the seven is accepted and clears it, and that without one it still blocks.
+- That tree is in `UNAUDITED_TREES`. Add the module to `source_file` in `admin/lean_dependencies.py`, and have `module_trust_tags` give the seven footnote ¹ until they are grounded.
 
 ### What it leaves accurate
 
-- Add the Sail batch to [maintainer-review-tiny-foundations](/quest/m1/foundations/maintainer-review-tiny-foundations.md): what `TRUST.md` lists, the seven definitions, and the rule that counts `Armv9/` as audited because this check compares it. Except the seven from that quest's non-goal on ISA models.
+- Document what `TRUST.md` lists, the seven definitions, and the rule that counts `Armv9/` as checked because this CI gate compares it.
 - Rewrite the "Remains" section of [armpilot-discharge-vg](/quest/m1/foundations/armpilot-discharge-vg.md) if it still lists work #2779 finished.
 - Say in `TRUST.md`, `LANDING.md` and `admin/regenerate`'s header that CI now runs the check.
 
@@ -59,5 +56,4 @@ Decided 2026-12-25 (maintainer, `/quest-import` of [#2689](https://github.com/ki
 ## Related
 
 - [Name the CPU extensions each aarch64 calling rule may use](/quest/m1/foundations/aarch64-calling-rule-extensions.md) - changes `Trial/Relation.lean`, so it should land before the maintainer signs that file
-- [Maintainer reviews and hash-pins the remaining foundations wave](/quest/m1/foundations/maintainer-review-tiny-foundations.md) - signs what this makes signable
 - [Discharge VG's AArch64 ISA out of the TCB via ArmPilot Sail refinement](/quest/m1/foundations/armpilot-discharge-vg.md) - the refinement this guards

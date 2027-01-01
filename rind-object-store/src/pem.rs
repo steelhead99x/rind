@@ -52,9 +52,7 @@ impl Kind {
 /// Returns the first private key in `pem`, or why there is none.
 pub(crate) fn first_key(pem: &[u8]) -> Result<Key, &'static str> {
     let mut rest = pem;
-    // Room for every byte of the input and the fill `next_section` adds, so
-    // it never reallocates, which would free an unwiped copy.
-    let mut base64 = Zeroizing::new(Vec::with_capacity(pem.len().saturating_add(3)));
+    let mut base64 = Zeroizing::new(Vec::with_capacity(section_capacity(pem.len(), MAX_SECTION)));
     loop {
         let (kind, len) =
             next_section(&mut rest, &mut base64, MAX_SECTION)?.ok_or("no items found")?;
@@ -70,6 +68,13 @@ pub(crate) fn first_key(pem: &[u8]) -> Result<Key, &'static str> {
             Kind::Public => {}
         }
     }
+}
+
+/// Room for the longest section an input of `len` bytes can hold and the fill
+/// `next_section` adds, so its buffer never reallocates, which would free an
+/// unwiped copy.
+fn section_capacity(len: usize, max_section: usize) -> usize {
+    len.min(max_section).saturating_add(3)
 }
 
 /// Reads lines from `rest` through the end of the next section with a known
@@ -116,7 +121,7 @@ fn next_section(
         if read > max_section {
             return Err("section too large");
         }
-        // `base64` holds at most the input's bytes, so this never reallocates.
+        // `base64` holds at most `read` bytes, so this never reallocates.
         base64.extend(line.iter().filter(|c| !is_whitespace(**c)));
     }
 }

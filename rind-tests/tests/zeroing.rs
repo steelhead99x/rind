@@ -102,14 +102,15 @@ fn check_heap_wiped(f: impl FnOnce()) {
     // The first print on a thread allocates the buffer the test harness
     // captures it in, which outlives `f`.
     println!("checking the heap");
-    // On Darwin the ABI harness's mutex allocates on first lock. SHA-512
-    // enters the trampoline before we count blocks owned by the key.
-    #[cfg(target_vendor = "apple")]
+    // The first call into rind detects the CPU, which in a debug build frees
+    // the names of the variables that deny a feature. On Darwin the ABI
+    // harness's mutex allocates on first lock. SHA-512 does both before the
+    // count, so neither is taken for the value's.
     let _ = rind::digest::digest(&rind::digest::SHA512, b"");
     let live = LIVE.get();
-    HEAP.set(true);
+    let outer = HEAP.replace(true);
     f();
-    HEAP.set(false);
+    HEAP.set(outer);
     assert_eq!(LIVE.get(), live, "the value leaked heap blocks");
 }
 
@@ -159,14 +160,108 @@ fn detects_unwiped_scratch() {
     check_scratch_wiped(|| scratch(true));
 }
 
+/// A value whose drop wipes `inline` or `heap` if its flag is not 0, for the
+/// canaries below. No field needs padding, whose bytes a move need not keep.
+#[cfg(not(target_family = "wasm"))]
+struct Planted {
+    inline: [usize; 4],
+    heap: Option<Box<[u8; 32]>>,
+    wipes: [usize; 2],
+}
+
+#[cfg(all(not(target_family = "wasm"), feature = "zeroize"))]
+impl Wipes for Planted {}
+
+#[cfg(not(target_family = "wasm"))]
+impl Drop for Planted {
+    fn drop(&mut self) {
+        let mut heap = self.heap.take();
+        if let ([_, 1], Some(heap)) = (self.wipes, &mut heap) {
+            **heap = [0; 32];
+        }
+        std::hint::black_box(&heap);
+        drop(heap);
+        if self.wipes[0] == 1 {
+            self.inline = [0; 4];
+        }
+        self.wipes = [0; 2];
+        std::hint::black_box(self);
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn planted(wipes: [usize; 2]) -> Planted {
+    Planted {
+        inline: [1; 4],
+        heap: Some(Box::new([1; 32])),
+        wipes,
+    }
+}
+
+/// The check that every key below goes through passes a drop that wipes all,
+/// and fails each that leaves something. wasm aborts on panic.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn passes_a_wiped_value() {
+    check_zeroed_on_drop(|| planted([1, 1]));
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+#[should_panic(expected = "was not cleared after drop")]
+fn detects_an_unwiped_field() {
+    check_zeroed_on_drop(|| planted([0, 1]));
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+#[should_panic(expected = "heap blocks the drop did not wipe")]
+fn detects_an_unwiped_heap_block() {
+    check_zeroed_on_drop(|| planted([1, 0]));
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+#[should_panic(expected = "leaked heap blocks")]
+fn detects_a_leaked_heap_block() {
+    check_zeroed_on_drop(|| {
+        let mut value = planted([1, 1]);
+        // Without `black_box`, the optimizer can drop the unused allocation.
+        std::mem::forget(std::hint::black_box(value.heap.take()));
+        value
+    });
+}
+
+/// A value that is zero before its drop shows nothing of the drop.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+#[should_panic(expected = "was zero before its drop")]
+fn detects_a_zero_value() {
+    check_zeroed_on_drop(|| Planted {
+        inline: [0; 4],
+        heap: None,
+        wipes: [0; 2],
+    });
+}
+
+/// A drop checked outside [`check_heap_wiped`] would miss the heap.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+#[should_panic(expected = "not under check_heap_wiped")]
+fn refuses_a_drop_outside_the_heap_check() {
+    check_span_zeroed_on_drop(Box::pin(planted([1, 1])), 0, size_of::<Planted>());
+}
+
 #[test]
 fn rsa() {
     use rind::rsa::KeyPair;
     let rsa = KeyPair::from_pkcs1(include_bytes!("../../rind/src/high/rsa/rsa8192.der")).unwrap();
     // Encode the public key, which some targets do only on first use.
     rsa.public_key().as_ref();
-    check_heap_wiped(|| check_zeroed_on_drop(Box::pin(rsa.to_pkcs8())));
-    check_zeroed_on_drop(Box::pin(rsa));
+    check_zeroed_on_drop(|| rsa.to_pkcs8());
+    let pkcs8 = rsa.to_pkcs8();
+    check_zeroed_on_drop(|| KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap());
+    check_zeroed_on_drop(|| rsa);
 }
 
 #[test]
@@ -179,8 +274,10 @@ fn rsa_oaep() {
     .unwrap();
     let label = OaepLabel::EMPTY;
     let ciphertext = key.public_key().encrypt(b"plaintext", label).unwrap();
-    check_zeroed_on_drop(Box::pin(key.decrypt(ciphertext.as_ref(), label).unwrap()));
-    check_zeroed_on_drop(Box::pin(key));
+    check_zeroed_on_drop(|| key.decrypt(ciphertext.as_ref(), label).unwrap());
+    check_zeroed_on_drop(|| key);
+    let pkcs8 = include_bytes!("../../rind/src/high/rsa/rsa8192.pkcs8.der");
+    check_zeroed_on_drop(|| DecryptingKey::from_pkcs8(&OAEP_SHA256, pkcs8).unwrap());
 }
 
 #[test]
@@ -203,10 +300,10 @@ fn ecdsa() {
         let key = KeyPair::from_pkcs8(algorithm, pkcs8).unwrap();
         // The pair holds its algorithm, which its drop wipes too.
         assert_eq!(key.algorithm(), algorithm);
-        check_heap_wiped(|| check_zeroed_on_drop(Box::pin(key.to_pkcs8())));
-        check_zeroed_on_drop(Box::pin(key.to_scalar()));
-        check_zeroed_on_drop(Box::pin(key.to_sec1()));
-        check_zeroed_on_drop(Box::pin(key));
+        check_zeroed_on_drop(|| key.to_pkcs8());
+        check_zeroed_on_drop(|| key.to_scalar());
+        check_zeroed_on_drop(|| key.to_sec1());
+        check_zeroed_on_drop(|| key);
     }
 }
 
@@ -217,12 +314,12 @@ fn ed25519() {
         "../../rind/src/high/asn1/testdata/ed25519-p8v2.bin"
     ))
     .unwrap();
-    check_heap_wiped(|| check_zeroed_on_drop(Box::pin(ed25519.to_pkcs8())));
-    check_heap_wiped(|| check_zeroed_on_drop(Box::pin(ed25519.to_pkcs8v1())));
-    check_zeroed_on_drop(Box::pin(ed25519.to_seed()));
+    check_zeroed_on_drop(|| ed25519.to_pkcs8());
+    check_zeroed_on_drop(|| ed25519.to_pkcs8v1());
+    check_zeroed_on_drop(|| ed25519.to_seed());
     let seed = ed25519.to_seed();
-    check_zeroed_on_drop(Box::pin(KeyPair::from_seed(seed.as_bytes())));
-    check_zeroed_on_drop(Box::pin(ed25519));
+    check_zeroed_on_drop(|| KeyPair::from_seed(seed.as_bytes()));
+    check_zeroed_on_drop(|| ed25519);
 }
 
 #[test]
@@ -230,33 +327,40 @@ fn ml_dsa() {
     use rind::ml_dsa::{KeyPair, MlDsa44, MlDsa65, MlDsa87, ParameterSet};
     fn check<P: ParameterSet>() {
         let key = KeyPair::<P>::generate().unwrap();
-        check_heap_wiped(|| check_zeroed_on_drop(Box::pin(key.to_pkcs8())));
-        check_zeroed_on_drop(Box::pin(key.to_seed().unwrap()));
+        check_zeroed_on_drop(|| key.to_pkcs8());
+        check_zeroed_on_drop(|| key.to_seed().unwrap());
         let seed = key.to_seed().unwrap();
-        // Check the secret expansion before verification also caches a
-        // public expansion. Only the secret allocation requires wiping.
-        check_heap_wiped(|| {
-            let signing_key = KeyPair::<P>::from_seed(seed.as_bytes());
-            check_zeroed_on_drop(Box::pin(signing_key));
-        });
+        check_zeroed_on_drop(|| KeyPair::<P>::from_seed(seed.as_bytes()));
         // Signing keeps its secret polynomials on the heap, and wipes them.
         let before = ALLOCATIONS.get();
         let signature =
             check_scratch_wiped(|| key.sign(rind::ml_dsa::Context::EMPTY, b"message").unwrap());
         assert_ne!(ALLOCATIONS.get(), before, "signing scratch left the heap");
+        let before = ALLOCATIONS.get();
+        let _ = check_scratch_wiped(|| {
+            let mut signer = key.signer(rind::ml_dsa::Context::EMPTY);
+            signer.update(b"message");
+            signer.sign().unwrap()
+        });
+        assert_ne!(ALLOCATIONS.get(), before, "signing scratch left the heap");
         // The first (uncached) verification allocates nothing.
         let before = ALLOCATIONS.get();
-        let verify = || {
-            key.public_key()
-                .verify(rind::ml_dsa::Context::EMPTY, b"message", signature.as_ref())
-                .unwrap()
-        };
-        verify();
+        key.public_key()
+            .verify(rind::ml_dsa::Context::EMPTY, b"message", signature.as_ref())
+            .unwrap();
         assert_eq!(ALLOCATIONS.get(), before, "uncached verification allocated");
-        // The second verification keeps the public expansion. Drop frees
-        // it before wiping the whole in-place value.
-        verify();
-        check_zeroed_on_drop(Box::pin(key));
+
+        // The second verification keeps the public expansion, the one block
+        // that drop may free unwiped.
+        check_heap_wiped(|| {
+            let key = KeyPair::<P>::from_seed(seed.as_bytes());
+            for _ in 0..2 {
+                key.public_key()
+                    .verify(rind::ml_dsa::Context::EMPTY, b"message", signature.as_ref())
+                    .unwrap();
+            }
+            check_drop(Box::pin(key), 0, size_of::<KeyPair<P>>(), 1);
+        });
     }
     check::<MlDsa44>();
     check::<MlDsa65>();
@@ -347,12 +451,12 @@ fn ecdh() {
             .unwrap()
             .public_key()
             .clone();
-        check_zeroed_on_drop(Box::pin(key.agree(peer.as_ref()).unwrap()));
-        check_zeroed_on_drop(Box::pin(key.to_scalar()));
-        check_heap_wiped(|| check_zeroed_on_drop(Box::pin(key.to_pkcs8())));
+        check_zeroed_on_drop(|| key.agree(peer.as_ref()).unwrap());
+        check_zeroed_on_drop(|| key.to_scalar());
+        check_zeroed_on_drop(|| key.to_pkcs8());
         let loaded = PrivateKey::from_pkcs8(algorithm, key.to_pkcs8().as_ref()).unwrap();
-        check_zeroed_on_drop(Box::pin(loaded));
-        check_zeroed_on_drop(Box::pin(key));
+        check_zeroed_on_drop(|| loaded);
+        check_zeroed_on_drop(|| key);
     }
 }
 
@@ -360,23 +464,24 @@ fn ecdh() {
 fn mlkem() {
     use rind::kem::*;
     fn check<A: Algorithm>() {
-        let key = DecapsulationKey::<A>::generate().unwrap();
-        check_zeroed_on_drop(Box::pin(key.public_key().clone()));
-        let (ciphertext, secret) = key.public_key().encapsulate().unwrap();
-        check_zeroed_on_drop(Box::pin(secret));
-        let decapsulated = DecapsulationKey::<A>::generate()
-            .unwrap()
-            .decapsulate(&ciphertext);
-        check_zeroed_on_drop(Box::pin(decapsulated));
-        let seed = key.to_seed().unwrap();
         // A key keeps its decoded public key in a block of its own.
-        check_heap_wiped(|| {
-            let key = DecapsulationKey::<A>::from_seed(seed.as_bytes());
-            check_zeroed_on_drop(Box::pin(key.public_key().clone()));
-            check_zeroed_on_drop(Box::pin(key));
-        });
-        check_zeroed_on_drop(Box::pin(seed));
-        check_zeroed_on_drop(Box::pin(key));
+        check_zeroed_on_drop(|| DecapsulationKey::<A>::generate().unwrap());
+        let key = DecapsulationKey::<A>::generate().unwrap();
+        check_zeroed_on_drop(|| key.public_key().clone());
+        let (ciphertext, secret) = key.public_key().encapsulate().unwrap();
+        // A changed ciphertext decapsulates to a secret of the key's own.
+        let mut tampered = ciphertext.as_ref().to_vec();
+        tampered[0] ^= 1;
+        let tampered = Ciphertext::<A>::new(&tampered).unwrap();
+        assert_ne!(key.decapsulate(&tampered).as_ref(), secret.as_ref());
+        for ciphertext in [&ciphertext, &tampered] {
+            check_zeroed_on_drop(|| key.decapsulate(ciphertext));
+            check_scratch_wiped(|| drop(key.decapsulate(ciphertext)));
+        }
+        check_zeroed_on_drop(|| secret);
+        let seed = key.to_seed().unwrap();
+        check_zeroed_on_drop(|| DecapsulationKey::<A>::from_seed(seed.as_bytes()));
+        check_zeroed_on_drop(|| seed);
     }
     check::<MlKem512>();
     check::<MlKem768>();
@@ -387,12 +492,8 @@ fn mlkem() {
     macro_rules! expanded {
         ($($set:ty),*) => {$(
             let bytes = DecapsulationKey::<$set>::generate().unwrap().to_bytes();
-            check_heap_wiped(|| {
-                check_zeroed_on_drop(Box::pin(
-                    DecapsulationKey::<$set>::new(bytes.as_ref()).unwrap(),
-                ));
-            });
-            check_zeroed_on_drop(Box::pin(bytes));
+            check_zeroed_on_drop(|| DecapsulationKey::<$set>::new(bytes.as_ref()).unwrap());
+            check_zeroed_on_drop(|| bytes);
         )*};
     }
     expanded!(MlKem512, MlKem768, MlKem1024);
@@ -419,31 +520,28 @@ fn hpke() {
                 aead,
             };
             let (enc, sender) = Sender::new(suite, key.public_key(), b"info").unwrap();
-            check_zeroed_on_drop(Box::pin(sender));
-            check_zeroed_on_drop(Box::pin(
-                Recipient::new(suite, &key, &enc, b"info").unwrap(),
-            ));
+            check_zeroed_on_drop(|| sender);
+            check_zeroed_on_drop(|| Recipient::new(suite, &key, &enc, b"info").unwrap());
             // No message, however long, leaves state on the heap.
             check_heap_wiped(|| {
                 let (enc, mut sender) = Sender::new(suite, key.public_key(), b"info").unwrap();
                 let mut message = vec![0u8; 16384];
                 sender.seal_in_place_append_tag(b"", &mut message).unwrap();
-                check_zeroed_on_drop(Box::pin(sender));
+                check_zeroed_on_drop(|| sender);
                 let mut recipient = Recipient::new(suite, &key, &enc, b"info").unwrap();
                 recipient.open_in_place(b"", &mut message).unwrap();
-                check_zeroed_on_drop(Box::pin(recipient));
+                check_zeroed_on_drop(|| recipient);
             });
         }
         for kdf in [&HKDF_SHA256, &HKDF_SHA384, &HKDF_SHA512] {
             let (enc, exporter) = Exporter::sender(kdf, key.public_key(), b"info").unwrap();
-            check_zeroed_on_drop(Box::pin(exporter));
-            check_zeroed_on_drop(Box::pin(
-                Exporter::recipient(kdf, &key, &enc, b"info").unwrap(),
-            ));
+            check_zeroed_on_drop(|| exporter);
+            check_zeroed_on_drop(|| Exporter::recipient(kdf, &key, &enc, b"info").unwrap());
         }
-        check_zeroed_on_drop(Box::pin(PrivateKey::derive(kem, b"ikm").unwrap()));
-        check_zeroed_on_drop(Box::pin(key.to_bytes()));
-        check_zeroed_on_drop(Box::pin(key));
+        check_zeroed_on_drop(|| PrivateKey::derive(kem, b"ikm").unwrap());
+        check_zeroed_on_drop(|| key.to_bytes());
+        check_zeroed_on_drop(|| PrivateKey::from_bytes(kem, key.to_bytes().as_ref()).unwrap());
+        check_zeroed_on_drop(|| PrivateKey::generate(kem).unwrap());
     }
 }
 
@@ -455,21 +553,21 @@ fn hkdf() {
         let salt = Salt::new(algorithm, b"salt");
         let prk = salt.extract(b"ikm");
         let info: &[&[u8]] = &[b"info"];
-        check_zeroed_on_drop(Box::pin(prk.expand(info, algorithm)));
-        check_zeroed_on_drop(Box::pin(prk.expand(info, &rind::hmac::HMAC_SHA256)));
-        check_zeroed_on_drop(Box::pin(
-            prk.expand(info, PhantomData::<rind::aead::Key<rind::aead::Aes256Gcm>>),
-        ));
-        check_zeroed_on_drop(Box::pin(prk.expand(
-            info,
-            PhantomData::<rind::aead::quic::HeaderProtectionKey<rind::aead::ChaCha20Poly1305>>,
-        )));
-        check_zeroed_on_drop(Box::pin(
-            prk.expand(info, PhantomData::<rind::aead::RandomizedNonceKey>),
-        ));
-        check_zeroed_on_drop(Box::pin(Prk::new(algorithm, &[0xff; 32])));
-        check_zeroed_on_drop(Box::pin(prk));
-        check_zeroed_on_drop(Box::pin(salt));
+        check_zeroed_on_drop(|| prk.expand(info, algorithm));
+        check_zeroed_on_drop(|| prk.expand(info, &rind::hmac::HMAC_SHA256));
+        check_zeroed_on_drop(|| {
+            prk.expand(info, PhantomData::<rind::aead::Key<rind::aead::Aes256Gcm>>)
+        });
+        check_zeroed_on_drop(|| {
+            prk.expand(
+                info,
+                PhantomData::<rind::aead::quic::HeaderProtectionKey<rind::aead::ChaCha20Poly1305>>,
+            )
+        });
+        check_zeroed_on_drop(|| prk.expand(info, PhantomData::<rind::aead::RandomizedNonceKey>));
+        check_zeroed_on_drop(|| Prk::new(algorithm, &[0xff; 32]));
+        check_zeroed_on_drop(|| prk);
+        check_zeroed_on_drop(|| salt);
     }
 }
 
@@ -482,8 +580,8 @@ fn hmac() {
         // A partial block leaves message bytes buffered beside the keyed states.
         let mut ctx = Context::with_key(&key);
         ctx.update(&[0xffu8; 3]);
-        check_zeroed_on_drop(Box::pin(ctx));
-        check_zeroed_on_drop(Box::pin(key));
+        check_zeroed_on_drop(|| ctx);
+        check_zeroed_on_drop(|| key);
     }
 }
 
@@ -497,7 +595,7 @@ fn pbkdf2() {
         &PBKDF2_HMAC_SHA384,
         &PBKDF2_HMAC_SHA512,
     ] {
-        check_zeroed_on_drop(Box::pin(Secret::new(algorithm, b"password")));
+        check_zeroed_on_drop(|| Secret::new(algorithm, b"password"));
     }
 }
 
@@ -513,8 +611,8 @@ fn aead() {
     fn check<A: Algorithm<KeyBytes: for<'a> TryFrom<&'a [u8]>>>() {
         let bytes = aead_key::<A>();
         let key = Key::<A>::new(&bytes);
-        check_zeroed_on_drop(Box::pin(key.clone()));
-        check_zeroed_on_drop(Box::pin(key));
+        check_zeroed_on_drop(|| key.clone());
+        check_zeroed_on_drop(|| key);
         // No message, however long, leaves state on the heap.
         check_heap_wiped(|| {
             let key = Key::<A>::new(&bytes);
@@ -522,8 +620,8 @@ fn aead() {
             let _ = key
                 .seal_in_place_separate_tag(nonce, &[], &mut [0u8; 16384])
                 .unwrap();
-            check_zeroed_on_drop(Box::pin(key.clone()));
-            check_zeroed_on_drop(Box::pin(key));
+            check_zeroed_on_drop(|| key.clone());
+            check_zeroed_on_drop(|| key);
         });
 
         // A sealer mid-block, holding unused keystream and a partial block.
@@ -533,7 +631,7 @@ fn aead() {
         // 1045 bytes runs x86_64's vector Poly1305 update (from 512 bytes)
         // while still leaving unused keystream and a partial block.
         sealer.update(&mut [0xff; 1045]).unwrap();
-        check_zeroed_on_drop(Box::pin(sealer));
+        check_zeroed_on_drop(|| sealer);
     }
     check::<Aes128Gcm>();
     check::<Aes192Gcm>();
@@ -541,13 +639,13 @@ fn aead() {
     check::<ChaCha20Poly1305>();
 
     let randomized = RandomizedNonceKey::new(&[0xffu8; 32]);
-    check_zeroed_on_drop(Box::pin(randomized.clone()));
-    check_zeroed_on_drop(Box::pin(randomized));
+    check_zeroed_on_drop(|| randomized.clone());
+    check_zeroed_on_drop(|| randomized);
 
     // Its next sequence number is past 0, so it has bits to wipe too.
     let mut nonces = NonceCounter::new(&[0xff; 12]);
     let _ = nonces.next().unwrap();
-    check_zeroed_on_drop(Box::pin(nonces));
+    check_zeroed_on_drop(|| nonces);
 }
 
 #[test]
@@ -558,14 +656,14 @@ fn aead_gcm() {
     fn check<A: AesGcmAlgorithm<KeyBytes: for<'a> TryFrom<&'a [u8]>>>() {
         let bytes = aead_key::<A>();
         let key = || Key::<A>::new(&bytes, TagLength::Truncated32);
-        check_zeroed_on_drop(Box::pin(key()));
+        check_zeroed_on_drop(key);
         check_heap_wiped(|| {
             let key = key();
             let iv = Iv::assume_unique_for_key(&[0; 12]).unwrap();
             let _ = key
                 .seal_in_place_separate_tag(iv, &[], &mut [0u8; 16384])
                 .unwrap();
-            check_zeroed_on_drop(Box::pin(key));
+            check_zeroed_on_drop(|| key);
         });
     }
     check::<Aes128Gcm>();
@@ -579,7 +677,7 @@ fn aead_quic() {
     use rind::aead::{Aes128Gcm, Aes256Gcm, ChaCha20Poly1305};
 
     fn check<A: QuicAlgorithm<KeyBytes: for<'a> TryFrom<&'a [u8]>>>() {
-        check_zeroed_on_drop(Box::pin(HeaderProtectionKey::<A>::new(&aead_key::<A>())));
+        check_zeroed_on_drop(|| HeaderProtectionKey::<A>::new(&aead_key::<A>()));
     }
     check::<Aes128Gcm>();
     check::<Aes256Gcm>();
@@ -595,39 +693,48 @@ fn cipher() {
     let key128 = [0xffu8; 16];
     let key192 = [0xffu8; 24];
     let key256 = [0xffu8; 32];
-    check_zeroed_on_drop(Box::pin(Aes::<Aes128>::new(&key128)));
-    check_zeroed_on_drop(Box::pin(AesCtr::<Aes128, 128>::new(&key128)));
-    check_zeroed_on_drop(Box::pin(AesCbcEncryptingKey::<Aes128>::new(&key128)));
-    check_zeroed_on_drop(Box::pin(AesCbcDecryptingKey::<Aes128>::new(&key128)));
-    check_zeroed_on_drop(Box::pin(Aes::<Aes192>::new(&key192)));
-    check_zeroed_on_drop(Box::pin(AesCtr::<Aes192, 128>::new(&key192)));
-    check_zeroed_on_drop(Box::pin(AesCbcEncryptingKey::<Aes192>::new(&key192)));
-    check_zeroed_on_drop(Box::pin(AesCbcDecryptingKey::<Aes192>::new(&key192)));
-    check_zeroed_on_drop(Box::pin(Aes::<Aes256>::new(&key256)));
-    check_zeroed_on_drop(Box::pin(AesCtr::<Aes256, 128>::new(&key256)));
-    check_zeroed_on_drop(Box::pin(AesCbcEncryptingKey::<Aes256>::new(&key256)));
-    check_zeroed_on_drop(Box::pin(AesCbcDecryptingKey::<Aes256>::new(&key256)));
-    check_zeroed_on_drop(Box::pin(ChaCha20::new(&[0xffu8; 32])));
-    let ctr = AesCtr::<Aes128>::new(&key128);
-    let mut ctr_stream = ctr.stream(CtrNonce::assume_unique_for_key([0; 16]));
-    ctr_stream.apply_keystream(&mut [0xffu8; 17]).unwrap();
-    check_zeroed_on_drop(Box::pin(ctr_stream));
+    check_zeroed_on_drop(|| Aes::<Aes128>::new(&key128));
+    check_zeroed_on_drop(|| AesCtr::<Aes128, 128>::new(&key128));
+    check_zeroed_on_drop(|| AesCbcEncryptingKey::<Aes128>::new(&key128));
+    check_zeroed_on_drop(|| AesCbcDecryptingKey::<Aes128>::new(&key128));
+    check_zeroed_on_drop(|| Aes::<Aes192>::new(&key192));
+    check_zeroed_on_drop(|| AesCtr::<Aes192, 128>::new(&key192));
+    check_zeroed_on_drop(|| AesCbcEncryptingKey::<Aes192>::new(&key192));
+    check_zeroed_on_drop(|| AesCbcDecryptingKey::<Aes192>::new(&key192));
+    check_zeroed_on_drop(|| Aes::<Aes256>::new(&key256));
+    check_zeroed_on_drop(|| AesCtr::<Aes256, 128>::new(&key256));
+    check_zeroed_on_drop(|| AesCbcEncryptingKey::<Aes256>::new(&key256));
+    check_zeroed_on_drop(|| AesCbcDecryptingKey::<Aes256>::new(&key256));
+    check_zeroed_on_drop(|| ChaCha20::new(&[0xffu8; 32]));
+    // A stream mid-block holds unused keystream.
+    macro_rules! ctr_stream {
+        ($($aes:ty, $key:expr);*) => {$(
+            let ctr = AesCtr::<$aes>::new($key);
+            let mut stream = ctr.stream(CtrNonce::assume_unique_for_key([0; 16]));
+            stream.apply_keystream(&mut [0xffu8; 17]).unwrap();
+            check_zeroed_on_drop(|| stream);
+        )*};
+    }
+    ctr_stream!(Aes128, &key128; Aes192, &key192; Aes256, &key256);
     let chacha = ChaCha20::new(&[0xffu8; 32]);
     let mut chacha_stream = chacha.stream(ChaChaNonce::assume_unique_for_key([0; 12], 0));
     chacha_stream.apply_keystream(&mut [0xffu8; 17]).unwrap();
-    check_zeroed_on_drop(Box::pin(chacha_stream));
+    check_zeroed_on_drop(|| chacha_stream);
 }
 
 #[test]
 fn key_wrap() {
     use rind::cipher::{Aes128, Aes192, Aes256};
-    use rind::key_wrap::{AesKek, Kw};
+    use rind::key_wrap::{AesKek, Kw, Kwp};
     let key128 = [0xffu8; 16];
     let key192 = [0xffu8; 24];
     let key256 = [0xffu8; 32];
-    check_zeroed_on_drop(Box::pin(AesKek::<Aes128, Kw>::new(&key128)));
-    check_zeroed_on_drop(Box::pin(AesKek::<Aes192, Kw>::new(&key192)));
-    check_zeroed_on_drop(Box::pin(AesKek::<Aes256, Kw>::new(&key256)));
+    check_zeroed_on_drop(|| AesKek::<Aes128, Kw>::new(&key128));
+    check_zeroed_on_drop(|| AesKek::<Aes192, Kw>::new(&key192));
+    check_zeroed_on_drop(|| AesKek::<Aes256, Kw>::new(&key256));
+    check_zeroed_on_drop(|| AesKek::<Aes128, Kwp>::new(&key128));
+    check_zeroed_on_drop(|| AesKek::<Aes192, Kwp>::new(&key192));
+    check_zeroed_on_drop(|| AesKek::<Aes256, Kwp>::new(&key256));
 }
 
 // With the `zeroize` feature, every type this file checks claims
@@ -639,19 +746,35 @@ trait Wipes {}
 #[cfg(not(feature = "zeroize"))]
 impl<T> Wipes for T {}
 
-fn check_zeroed_on_drop<T: Unpin + Wipes>(value: Pin<Box<T>>) {
-    check_span_zeroed_on_drop(value, 0, size_of::<T>());
+/// Checks that dropping the value `make` returns zeroes it in place and every
+/// heap block it holds, and leaks none. `make` must allocate those blocks, so
+/// that this counts them.
+fn check_zeroed_on_drop<T: Unpin + Wipes>(make: impl FnOnce() -> T) {
+    check_heap_wiped(|| check_span_zeroed_on_drop(Box::pin(make()), 0, size_of::<T>()));
 }
 
-/// Checks that dropping `value` zeroes its `len` bytes from offset `at`.
+/// Checks that dropping `value` zeroes its `len` bytes from offset `at`, and
+/// every heap block it holds.
 fn check_span_zeroed_on_drop<T: Unpin + Wipes>(value: Pin<Box<T>>, at: usize, len: usize) {
+    check_drop(value, at, len, 0);
+}
+
+/// [`check_span_zeroed_on_drop`], but for `public` heap blocks, which the drop
+/// must free unwiped: they hold no secret.
+fn check_drop<T: Unpin + Wipes>(value: Pin<Box<T>>, at: usize, len: usize, public: usize) {
     assert!(at + len <= size_of::<T>());
     // SAFETY: `at + len` is within `value`.
     let ptr = unsafe { (value.deref() as *const T as *const u8).add(at) };
-    // Nothing in place to check is a boxed value, whose heap block is.
-    assert!(len != 0 || HEAP.get(), "nothing checked");
+    // Outside it, the drop could free unwiped blocks unseen.
+    assert!(HEAP.get(), "not under check_heap_wiped");
     println!("this value is {len} bytes in length");
     let before_drop = read_into_vec(ptr, len);
+    // A value that is all zero shows nothing. One of no length is a boxed
+    // value, whose heap block holds its bytes.
+    assert!(
+        len == 0 || before_drop.iter().any(|&byte| byte != 0),
+        "the value was zero before its drop"
+    );
 
     // Drop `value` and then read its contents to verify they've been zeroed.
     //
@@ -672,8 +795,8 @@ fn check_span_zeroed_on_drop<T: Unpin + Wipes>(value: Pin<Box<T>>, at: usize, le
     // SAFETY: We obtained `addr` by unwrapping a valid `Box<T>`, so it is aligned and non-null.
     let ((), unwiped, size) = frees_unwiped(|| unsafe { ptr::drop_in_place(addr) });
     assert_eq!(
-        unwiped, 0,
-        "the drop freed heap blocks it did not wipe, the last {size} bytes"
+        unwiped, public,
+        "heap blocks the drop did not wipe, the last {size} bytes"
     );
     let after_drop = read_into_vec(ptr, len);
     // SAFETY: We obtained `addr` by unwrapping a valid `Box<T>`, so it is allocated and `T-`aligned.

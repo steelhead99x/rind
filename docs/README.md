@@ -33,7 +33,7 @@ Map of the repository's documentation.
 - [Panic freedom](../proofs/docs/panic-freedom.md) — entry points proven never to panic.
 - [Release Rust and drop glue](../proofs/docs/release-rust.md) — machine-code proofs of compiled Rust and key-zeroing drop glue.
 - [Spec tests](../proofs/docs/spec-tests.md) — differential and vector testing of executable Lean specifications.
-- [HOL Light proofs](../proofs/docs/hol-light.md) — rind's HOL Light assembly proofs, upstream replays, and generated axioms.
+- [HOL Light proofs](../proofs/docs/hol-light.md) — replays of rind's own and forked HOL Light assembly proofs, and the axioms generated from upstream's.
 - [verified-garbage models](../proofs/docs/vg.md) — VG imports, bridges, cosimulation, and x86-64 flag cross-checks.
 - [AArch64 Sail pilot](../proofs/docs/aarch64-sail.md) — `ArmPilot` instruction refinement and calls over release words.
 - [x86-64 ISA audit boundary](../proofs/Foundations/Isa/README.md) — Kraken instruction refinement and linked-routine bindings.

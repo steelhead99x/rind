@@ -4,6 +4,8 @@
 use aws_lc_rs as theirs;
 use rind_aws_lc_rs as ours;
 
+use super::der;
+
 /// Why a key was refused, if it was.
 type Outcome = Result<(), &'static str>;
 type Load = (String, Box<dyn Fn(&[u8]) -> Outcome>);
@@ -289,6 +291,33 @@ fn one_slice() {
     }
 }
 
+/// Public keys named `id-RSASSA-PSS`, of sizes either side of each limit.
+#[test]
+fn pss_only_sizes() {
+    let loads: Vec<(Load, Load)> = loads!(ours).into_iter().zip(loads!(theirs)).collect();
+    for bits in [
+        512, 1016, 1024, 2040, 2047, 2048, 8192, 8200, 16384, 16392usize,
+    ] {
+        let mut n = vec![0xff; bits.div_ceil(8)];
+        if bits % 8 != 0 {
+            n[0] >>= 8 - bits % 8;
+        } else {
+            n.insert(0, 0);
+        }
+        for (what, e) in [("65537", &[1, 0, 1][..]), ("an even exponent", &[2])] {
+            let key = der(0x30, &[&der(0x02, &[&n]), &der(0x02, &[e])]);
+            let id = der(0x06, &[&[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1, 10]]);
+            let spki = der(0x30, &[&der(0x30, &[&id]), &der(0x03, &[&[0], &key])]);
+            compare(
+                &format!("a PSS key of {bits} bits, {what}"),
+                &spki,
+                &loads,
+                |ours, theirs| ours == theirs,
+            );
+        }
+    }
+}
+
 /// `$body` with `$c` naming each crate gives the same outcome.
 macro_rules! same {
     ($what:expr, |$c:ident| $body:expr) => {{
@@ -356,6 +385,18 @@ fn ecdsa_private_and_public_key() {
         let short = vec![1; scalar.len() - 1];
         let padded = [&[0, 0][..], scalar].concat();
         let oversized = [&[1, 0][..], scalar].concat();
+        // The scalar 1's public key, the curve's generator.
+        let mut one = zero.clone();
+        *one.last_mut().unwrap() = 1;
+        let agreement = [
+            &theirs::agreement::ECDH_P256,
+            &theirs::agreement::ECDH_P384,
+            &theirs::agreement::ECDH_P521,
+        ][index];
+        let generator = theirs::agreement::PrivateKey::from_private_key(agreement, &one)
+            .unwrap()
+            .compute_public_key()
+            .unwrap();
         for (what, scalar, public) in [
             ("short scalar, mismatched", short.as_slice(), public),
             (
@@ -363,6 +404,8 @@ fn ecdsa_private_and_public_key() {
                 &padded,
                 other.public_key().as_ref(),
             ),
+            ("leading zeros", &padded, public),
+            ("shortened", &[1], generator.as_ref()),
             ("oversized scalar", &oversized, public),
             ("sound", scalar, public),
             ("mismatched", scalar, other.public_key().as_ref()),

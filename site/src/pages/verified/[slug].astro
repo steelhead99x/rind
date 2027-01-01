@@ -1,11 +1,11 @@
 ---
 import Base from "../../layouts/Base.astro";
-import { groupFoundations } from "../../lib/foundations";
+import { groupAxioms } from "../../lib/foundations";
 import { cell } from "../../lib/markdown";
 import { auditPages } from "../../lib/pages";
 import { warning } from "../../lib/replay";
 import { repoUrl } from "../../lib/repo";
-import { audits, replay } from "../../lib/verified";
+import { auditMark, audits, provenGlyph, replay } from "../../lib/verified";
 
 export function getStaticPaths() {
 	return audits.map((audit, i) => ({
@@ -16,8 +16,9 @@ export function getStaticPaths() {
 
 const { audit, page } = Astro.props;
 const banner = warning(replay);
-const groups = groupFoundations(audit.foundations);
-const awaiting = audit.awaiting && (audit.total_count === 0 || audit.signed_count < audit.total_count);
+const groups = groupAxioms(audit.axioms);
+const upstreamCount = audit.axiom_count - audit.custom_axiom_count;
+const mark = auditMark(audit);
 ---
 
 <Base page={page} title={`rind · ${page.title}`}>
@@ -25,7 +26,7 @@ const awaiting = audit.awaiting && (audit.total_count === 0 || audit.signed_coun
 		<p class="back">
 			<a href="/verified">← Verified coverage</a>
 			<span aria-hidden="true">·</span>
-			<a href="/foundations">All foundations</a>
+			<a href="/foundations">All foundations &amp; axioms</a>
 		</p>
 
 		<article class={replay?.state}>
@@ -33,20 +34,15 @@ const awaiting = audit.awaiting && (audit.total_count === 0 || audit.signed_coun
 
 			{banner && <p class="callout warn" set:html={cell(banner)} />}
 
-			<p class:list={["callout", { warn: awaiting }]}>
-				{awaiting ? (
-					audit.total_count > 0 ? (
-						<>
-							<strong>Awaiting the maintainer’s signature.</strong> {audit.signed_count} of {audit.total_count} foundations signed ({audit.reviewed_loc} of {audit.total_loc} LOC).
-						</>
-					) : (
-						<>
-							<strong>Awaiting the maintainer’s signature.</strong> {audit.reviewed_loc} lines of human-reviewed Lean recorded so far. Unsigned foundations remain in this proof.
-						</>
-					)
+			<p class="callout">
+				{audit.axiom_count === 0 ? (
+					<>
+						<strong>{mark} · 0 Lean axioms</strong> — pure Lean proof over Aeneas-translated Rust.
+					</>
 				) : (
 					<>
-						<strong>{audit.reviewed_loc} lines of human-reviewed Lean</strong> across {audit.signed_count} signed foundations.
+						<strong>{mark} · {audit.axiom_count} Lean {audit.axiom_count === 1 ? "axiom" : "axioms"}</strong>{" "}
+						({audit.custom_axiom_count} Rind/ABI · {upstreamCount} upstream · {audit.axiom_loc} LOC).
 					</>
 				)}
 			</p>
@@ -55,6 +51,29 @@ const awaiting = audit.awaiting && (audit.total_count === 0 || audit.signed_coun
 			<p>
 				The <a href={`${repoUrl}/blob/main/benchmarks/verified/`}>proof inventory</a> describes {audit.scope}.
 			</p>
+
+			<section id="trust-base-footnotes">
+				<h2>Trust-base footnotes</h2>
+				{audit.footnotes.length === 0 ? (
+					<p>
+						<strong>Audited upstream foundations only</strong> — this proof triggers no non-upstream trust-base footnotes.
+					</p>
+				) : (
+					<ul class="footnotes">
+						{audit.footnotes.map((f) => (
+							<li>
+								<span class="fn-badge">{provenGlyph()}{f.symbol}</span>
+								<div>
+									<strong>{f.title}</strong> — {f.description}
+								</div>
+							</li>
+						))}
+					</ul>
+				)}
+				<p class="note">
+					<a href="/foundations#trust-base-footnotes">See all footnotes (¹–⁶) and deduplicated axioms</a>.
+				</p>
+			</section>
 
 			<section id="replay">
 				<h2>Replay</h2>
@@ -68,14 +87,87 @@ const awaiting = audit.awaiting && (audit.total_count === 0 || audit.signed_coun
 					)}
 				</p>
 				<p>
-					{audit.hol_light === "not used" ? (
-						"This proof uses no HOL Light axioms."
-					) : (
-						<>
-							<a href={`${repoUrl}/blob/main/benchmarks/hol-replays.json`}>HOL Light replay records</a> match the checked-out proofs and axioms. The full replay includes HOL Light.
-						</>
-					)}
+					{audit.hol_light === "not used"
+						? "This proof uses no HOL Light axioms."
+						: "HOL Light axioms are mechanically translated from upstream s2n-bignum / mlkem-native or Rind HOL Light proofs and checked in CI against emitted object bytes."}
 				</p>
+			</section>
+
+			<section id="lean-axioms">
+				<h2>Lean axioms</h2>
+				{groups.length === 0 ? (
+					<p>This proof reaches no non-standard Lean axioms (standard Lean logic axioms only).</p>
+				) : (
+					<>
+						<p>
+							{audit.axiom_count} reached non-standard {audit.axiom_count === 1 ? "axiom" : "axioms"} allowlisted in{" "}
+							<a href={`${repoUrl}/blob/main/proofs/allowed-axioms.jsonl`}><code>proofs/allowed-axioms.jsonl</code></a>{" "}
+							({audit.custom_axiom_count} Rind/ABI, {upstreamCount} upstream · {audit.axiom_loc} LOC). Grouped by category with Rind/ABI axioms first.
+						</p>
+
+						<nav class="jump" aria-label="Axiom categories">
+							{groups.map((g) => (
+								<a href={`#${g.slug}`} class:list={[{ axiom: !g.category.upstream }]}>
+									{g.category.title} ({g.items.length})
+								</a>
+							))}
+						</nav>
+
+						{groups.map((group) => (
+							<section id={group.slug} class="category">
+								<div class="cat-head">
+									<h3>
+										{group.category.title}
+										<span class:list={["pill", group.category.upstream ? "audited" : "unaudited"]}>
+											{group.category.upstream ? "Upstream" : "Rind / ABI"}
+										</span>
+									</h3>
+									<span class="cat-counts">
+										{group.items.length} {group.items.length === 1 ? "axiom" : "axioms"} · {group.loc} LOC
+									</span>
+								</div>
+								{group.category.description && (
+									<p class="cat-desc">{group.category.description}</p>
+								)}
+								<div class="cards">
+									{group.items.map((a) => (
+										<details class:list={["card", a.upstream_cat ? "signed" : "awaiting"]} open={!a.upstream_cat && group.items.length <= 6}>
+											<summary>
+												<span class="decl">
+													<code>{a.key}</code>
+												</span>
+												<span class="badges">
+													<span class="loc">{a.lines} LOC</span>
+												</span>
+											</summary>
+											<div class="card-body">
+												<dl class="meta">
+													<div>
+														<dt>Source file</dt>
+														<dd><a href={a.href}><code>{a.file}:{a.line}</code></a></dd>
+													</div>
+													{a.upstream && (
+														<div>
+															<dt>Reference</dt>
+															<dd>
+																{/^https:\/\/\S+$/.test(a.upstream) ? (
+																	<a href={a.upstream}>{a.upstream}</a>
+																) : (
+																	a.upstream
+																)}
+															</dd>
+														</div>
+													)}
+												</dl>
+												{a.source && <pre><code data-lang="lean">{a.source}</code></pre>}
+											</div>
+										</details>
+									))}
+								</div>
+							</section>
+						))}
+					</>
+				)}
 			</section>
 
 			<section id="target-theorem-statements">
@@ -100,123 +192,6 @@ const awaiting = audit.awaiting && (audit.total_count === 0 || audit.signed_coun
 				))}
 			</section>
 
-			<section id="rind-foundations">
-				<h2>Rind foundations</h2>
-				{groups.length === 0 ? (
-					<p>No Rind-authored declarations are recorded for this proof.</p>
-				) : (
-					<>
-						<p>
-							{audit.total_count} distinct {audit.total_count === 1 ? "declaration" : "declarations"} ({audit.signed_count} signed, {audit.total_count - audit.signed_count} awaiting signature, {audit.total_loc} LOC). Grouped by category with axioms first; click any definition to inspect its verbatim Lean and comparison links.
-						</p>
-
-						<nav class="jump" aria-label="Foundation categories">
-							{groups.map((g) => (
-								<a href={`#${g.slug}`} class:list={[{ axiom: g.category.axiom }]}>
-									{g.category.title} ({g.items.length})
-								</a>
-							))}
-						</nav>
-
-						{groups.map((group) => (
-							<section id={group.slug} class="category">
-								<div class="cat-head">
-									<h3>
-										{group.category.title}
-										<span class:list={["pill", group.category.axiom ? "axiom" : "def"]}>
-											{group.category.axiom ? "Axiom" : "Definition"}
-										</span>
-									</h3>
-									<span class="cat-counts">
-										{group.items.length} {group.items.length === 1 ? "declaration" : "declarations"} · {group.loc} LOC
-									</span>
-								</div>
-								{group.category.description && (
-									<p class="cat-desc">
-										{group.category.description[0].toUpperCase()}{group.category.description.slice(1)}.
-									</p>
-								)}
-								<div class="cards">
-									{group.items.map((f) => (
-										<details class:list={["card", { signed: f.signed, awaiting: !f.signed }]} open={group.category.axiom}>
-											<summary>
-												<span class="decl">
-													<code>{f.name}</code>
-													{f.targets.length > 0 && <span class="targets">{f.targets.join(", ")}</span>}
-												</span>
-												<span class="badges">
-													<span class="loc">{f.own_lines} LOC</span>
-													<span class:list={["status", f.signed ? "signed" : "awaiting"]}>
-														{f.signed ? `Signed (${f.reviewer})` : "Awaiting signature"}
-													</span>
-												</span>
-											</summary>
-											<div class="card-body">
-												<dl class="meta">
-													<div>
-														<dt>Status</dt>
-														<dd>
-															{f.signed ? (
-																<>Signed by <strong>{f.reviewer}</strong> on {f.date}</>
-															) : (
-																<>Awaiting maintainer signature · suggested category <code>{f.category}</code></>
-															)}
-														</dd>
-													</div>
-													<div>
-														<dt>Size</dt>
-														<dd>{f.own_lines} LOC own · {f.lines} LOC including dependencies</dd>
-													</div>
-													<div>
-														<dt>SHA-256</dt>
-														<dd><code class="sha">{f.sha256}</code></dd>
-													</div>
-													{f.justification && (
-														<div>
-															<dt>Justification</dt>
-															<dd>{f.justification}</dd>
-														</div>
-													)}
-													{f.upstream && (
-														<div>
-															<dt>Upstream pin</dt>
-															<dd>{f.upstream}</dd>
-														</div>
-													)}
-													{f.sources.length > 0 && (
-														<div>
-															<dt>Compare with</dt>
-															<dd>
-																<ul class="sources">
-																	{f.sources.map((s) => (
-																		<li>
-																			{s.href ? (
-																				s.kind === "rust" ? (
-																					<a href={s.href}><code>{s.label}</code></a>
-																				) : (
-																					<a href={s.href} set:html={cell(s.label)} />
-																				)
-																			) : (
-																				<span set:html={cell(s.label)} />
-																			)}
-																		</li>
-																	))}
-																</ul>
-															</dd>
-														</div>
-													)}
-												</dl>
-												<pre><code data-lang="lean">{f.source}</code></pre>
-											</div>
-										</details>
-									))}
-								</div>
-							</section>
-						))}
-					</>
-				)}
-			</section>
-
 			<section id="upstream-foundations">
 				<h2>Upstream foundations</h2>
 				<ul>
@@ -229,7 +204,7 @@ const awaiting = audit.awaiting && (audit.total_count === 0 || audit.signed_coun
 			</section>
 
 			<footer>
-				<a href="/foundations">All foundations</a>
+				<a href="/foundations">All foundations &amp; axioms</a>
 				<span aria-hidden="true">·</span>
 				<a href="/verified">All verified operations</a>
 				<span aria-hidden="true">·</span>
@@ -281,6 +256,33 @@ const awaiting = audit.awaiting && (audit.total_count === 0 || audit.signed_coun
 		border-top: 1px solid var(--border);
 		padding-top: 1.5rem;
 		font-size: 1.4rem;
+	}
+	.footnotes {
+		list-style: none;
+		padding: 0;
+		margin: 0.75rem 0;
+		display: grid;
+		gap: 0.6rem;
+		max-width: 76ch;
+	}
+	.footnotes li {
+		display: grid;
+		grid-template-columns: auto 1fr;
+		gap: 0.75rem;
+		align-items: baseline;
+		padding: 0.65rem 0.9rem;
+		border: 1px solid var(--border);
+		border-radius: 0.6rem;
+		background: var(--surface);
+	}
+	.fn-badge {
+		font-weight: 700;
+		color: var(--accent);
+		white-space: nowrap;
+	}
+	.note {
+		color: var(--muted);
+		font-size: 0.92rem;
 	}
 	.theorem h3 {
 		font-size: 1rem;
@@ -351,9 +353,13 @@ const awaiting = audit.awaiting && (audit.total_count === 0 || audit.signed_coun
 		border: 1px solid var(--border);
 		color: var(--muted);
 	}
-	.pill.axiom {
+	.pill.audited {
 		border-color: var(--accent);
 		color: var(--accent);
+	}
+	.pill.unaudited {
+		border-color: var(--warn);
+		color: var(--warn);
 	}
 	.cards {
 		display: grid;
@@ -407,10 +413,6 @@ const awaiting = audit.awaiting && (audit.total_count === 0 || audit.signed_coun
 		padding: 0;
 		font-weight: 600;
 	}
-	.targets {
-		font-size: 0.8rem;
-		color: var(--muted);
-	}
 	.badges {
 		display: inline-flex;
 		align-items: center;
@@ -421,20 +423,6 @@ const awaiting = audit.awaiting && (audit.total_count === 0 || audit.signed_coun
 	.loc {
 		color: var(--muted);
 		font-variant-numeric: tabular-nums;
-	}
-	.status {
-		font-weight: 600;
-		padding: 0.12rem 0.5rem;
-		border-radius: 999px;
-		font-size: 0.76rem;
-	}
-	.status.signed {
-		color: var(--accent);
-		border: 1px solid var(--accent);
-	}
-	.status.awaiting {
-		color: var(--warn);
-		border: 1px solid var(--warn);
 	}
 	.card-body {
 		padding: 0.9rem 1rem 1rem;
@@ -459,16 +447,6 @@ const awaiting = audit.awaiting && (audit.total_count === 0 || audit.signed_coun
 	.meta dd {
 		margin: 0;
 		overflow-wrap: anywhere;
-	}
-	.sha {
-		font-size: 0.82em;
-	}
-	.sources {
-		margin: 0;
-		padding-left: 1.1rem;
-	}
-	.sources li {
-		margin: 0.15rem 0;
 	}
 	pre {
 		overflow-x: auto;

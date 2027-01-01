@@ -25,8 +25,6 @@ PROVE_ONLY = matcher([
 TASKS_ONLY = matcher([
     # The offline checks' own tests and tools.
     "admin/*-test", "admin/audit-scope", "admin/bench-report", "admin/constant_time.py", "admin/replay_status.py",
-    # What the maintainer compares each foundation with, which no proof reads.
-    "admin/foundation-sources.toml", "admin/foundation_sources.py",
     # Where the ledger reads the audited foundations' pins from.
     "admin/audit",
     # Importers of code whose output prove.yml checks instead.
@@ -101,9 +99,8 @@ class Selection(unittest.TestCase):
         ], ["quest/README.md", proof, rust, "rind-ring/src/aead.rs"])
         self.check("ledger-test", [proof, rust, "admin/lean_source.py"], ["quest/README.md", "admin/memory-budget"])
         self.check("ledger-ratchet", [
-            "admin/lean_foundations.py", "admin/ledger", "admin/panic-guard", "proofs/panic-guard.toml", proof,
-            "admin/lean-modules", "admin/lean-heartbeats-allowlist",
-        ], [rust])
+            "admin/panic-guard", "proofs/panic-guard.toml", proof, "admin/lean-modules", "admin/lean-heartbeats-allowlist",
+        ], [rust, "admin/lean_foundations.py"])
         self.check("prove-test", ["admin/memory-budget", "sh/prove.sh", "sh/test-prove.sh", "proofs/hol-light/objects.txt"], [proof, rust])
 
     def test_panic_guard(self):

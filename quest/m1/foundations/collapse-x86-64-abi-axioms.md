@@ -13,7 +13,7 @@ Decided 2026-12-24 (maintainer, `/quest-plan` hand-rolled axioms/models audit):
 
 - Once [x86-kraken-isa-refinement](/quest/m1/foundations/x86-kraken-isa-refinement.md) moves every Kraken-coverable x86_64 family onto `Kraken.Call` (every other family already targets `SysV` `CallDesc`), collapse every Kraken-grounded family into one single `sysv_x86_64_call.kraken` axiom, and collapse remaining ungrounded `RindIsa`/VG families (AVX-512/VAES/IFMA) into one single `sysv_x86_64_call.ungrounded` axiom so ungrounded ISA semantics never taint audited Kraken `✓` theorems.
 - Retire `sysv_x86_64_call.ungrounded` once its remaining instructions are grounded against Kraken or `s2n-bignum`'s `x86.ml`.
-- Delete the retired per-family names from `proofs/allowed-axioms.jsonl` and refresh `admin/ledger` and `admin/foundation-sources.toml`.
+- Delete the retired per-family names from `proofs/allowed-axioms.jsonl` and refresh `admin/ledger`.
 - Validate with `just prove lean --changed`, `admin/ledger check`, `admin/test-lean-dependencies`, and `just ci`.
 
 ## Hosts
@@ -27,4 +27,4 @@ Decided 2026-12-24 (maintainer, `/quest-plan` hand-rolled axioms/models audit):
 ## Related
 
 - [Collapse AArch64 per-family ABI axioms to one audited Sail axiom](/quest/m1/foundations/collapse-aarch64-abi-axioms.md) - sibling AArch64 ABI collapse running independently of x86_64
-- [Maintainer reviews and hash-pins the remaining foundations wave](/quest/m1/foundations/maintainer-review-tiny-foundations.md) - signs the collapsed audited ABI axiom instead of 22+ per-family axioms
+- Shrinks the x86-64 ABI axiom surface shown on `/foundations` from 22+ per-family axioms to a single collapsed axiom.

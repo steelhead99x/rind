@@ -13,7 +13,7 @@
 #   PUBLIC (takes only public inputs), or retired in GROUNDED;
 # - every test named in TRACED or CTGRIND exists in `rind/src`;
 # - every GROUNDED retirement is backed by a theorem in
-#   `benchmarks/lean-proofs/` with no blockers or assumptions;
+#   `benchmarks/lean-proofs/` with no blockers, assumptions or trust-base footnotes;
 # - every `ct_sde_*` test in `rind/src` (excluding planted-leak fixtures) is
 #   matched by exactly one shard of `.github/workflows/ctgrind.yml`'s
 #   `x86_64-sde` matrix.
@@ -220,8 +220,9 @@ def trace_errors(roots, exist, theorems, traced=TRACED, ctgrind=CTGRIND, public=
                 "a trace is retired only through GROUNDED"
             )
         for routine, theorem in grounded[arch].items():
-            evidence = theorems.get(theorem, {"blockers": ["no recorded theorem"], "assumes": []})
-            if rests := [*evidence["blockers"], *(a["assumption"] for a in evidence["assumes"])]:
+            evidence = theorems.get(theorem, {"blockers": ["no recorded theorem"], "assumes": [], "trust": []})
+            # A footnoted model still earns a ✓, but is unaudited, so it retires no trace.
+            if rests := [*evidence["blockers"], *evidence["trust"], *(a["assumption"] for a in evidence["assumes"])]:
                 found.append(f"{routine} is GROUNDED on {arch}, but `{theorem}` rests on {', '.join(rests)}")
         checked = {r for routines in tests.values() for r in routines}
         checked |= public[arch] | set(grounded[arch])
@@ -244,9 +245,10 @@ def sde_matrix_rows(workflow_text):
 
 def self_test():
     evidence = {
-        "ungrounded": {"blockers": ["VG"], "assumes": []},
-        "conditional": {"blockers": [], "assumes": [{"assumption": "Runs", "by": []}]},
-        "sound": {"blockers": [], "assumes": []},
+        "ungrounded": {"blockers": ["VG"], "assumes": [], "trust": []},
+        "footnoted": {"blockers": [], "assumes": [], "trust": ["cosim-isa"]},
+        "conditional": {"blockers": [], "assumes": [{"assumption": "Runs", "by": []}], "trust": []},
+        "sound": {"blockers": [], "assumes": [], "trust": []},
     }
     empty = set()
     checks = [
@@ -259,6 +261,7 @@ def self_test():
         ({"ordinary"}, {"ordinary": ["r"]}, {}, empty, {}, 1),
         ({"ct_sde_planted_t"}, {"ct_sde_planted_t": ["r"]}, {}, empty, {}, 1),
         (set(), {}, {}, empty, {"r": "ungrounded"}, 1),
+        (set(), {}, {}, empty, {"r": "footnoted"}, 1),
         (set(), {}, {}, empty, {"r": "conditional"}, 1),
         (set(), {}, {}, empty, {"r": "missing"}, 1),
         (set(), {}, {}, empty, {"r": "sound"}, 0),

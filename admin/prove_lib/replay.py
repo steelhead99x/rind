@@ -77,23 +77,18 @@ def kernel_replay(directory, modules, options):
 def replay_graphs(directory, modules, options, delta=False):
     """Replay `modules`, all of the default libraries' among them, and write what
     each declaration rests on to `directory/dependencies`, for
-    `admin/lean_dependencies.py`, only once every group has passed. Beside that
-    goes what Aeneas declares in place of each function and type that this run's
-    translations leave to rind, which clears a stand-in of the same type."""
+    `admin/lean_dependencies.py`, only once every group has passed."""
     pending = directory / "pending"
     pending.mkdir()
     # In the order that `admin/kernel-replay.lean` reads them. Only the full graph
     # can reject unused allowlist entries.
     extra = ["--allowed-axioms=allowed-axioms.jsonl", *([] if delta else ["--check-unused"]), f"--dependencies={pending}"]
-    for option, flag in (("--roots", "--roots"), ("--described", "--describe")):
-        path = directory / option.strip("-")
-        with open(path, "wb") as file:
-            run([sys.executable, DEPENDENCIES, option], cwd=PROOFS, stdout=file)
-        extra.append(f"{flag}={path}")
+    roots_path = directory / "roots"
+    with open(roots_path, "wb") as file:
+        run([sys.executable, DEPENDENCIES, "--roots"], cwd=PROOFS, stdout=file)
+    extra.append(f"--roots={roots_path}")
     extra.append("--required-witnesses=required-witnesses.txt")
     replay_modules(directory, modules, "replay", extra, options, jobs=workers())
-    templates = [f"--modules={directory / 'modules'}"] if delta else []
-    run(["lake", "env", "python3", DEPENDENCIES, "--templates", pending, *templates], cwd=PROOFS)
     pending.rename(directory / "dependencies")
 
 

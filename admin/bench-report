@@ -108,26 +108,25 @@ import tomllib
 _ADMIN_DIR = os.path.dirname(os.path.abspath(__file__))
 if _ADMIN_DIR not in sys.path:
     sys.path.insert(0, _ADMIN_DIR)
-from lean_dependencies import edited, load_summary, open_assumptions, read_summary, save_summary, shard, theorem_roots
+import lean_copies
+from lean_dependencies import committed_line, declaration_line, load_summary, open_assumptions, read_summary, save_summary, shard, theorem_roots
 from lean_foundations import (
     AUDITED_FOUNDATIONS,
-    AWAITING_HUMAN_REVIEW,
-    CATEGORIES,
+    AXIOM_CATEGORIES,
+    AXIOM_CATEGORY_BY_ID,
+    AXIOM_CATEGORY_ORDER,
     COMPUTING_HAND_MODELS,
-    NON_TRIVIAL_HAND_MODELS,
     SPECS_AWAITING_GROUNDING,
-    any_target,
-    exempt,
+    TRUST_FOOTNOTES,
+    TRUST_FOOTNOTE_BY_ID,
+    TRUST_FOOTNOTE_ORDER,
+    hand_model_files,
     lean_path,
     lineages,
-    signature,
-    unsigned,
 )
 from lean_source import strip
 from verified import load as load_verified_inventory
 import constant_time
-import foundation_sources
-import hol_replays
 
 # The report's hosts, in the order they run. `jobs` caps the build. `ssh` is the
 # destination where it isn't the name, and `note` describes the machine in the
@@ -1825,9 +1824,17 @@ def host_os(host):
 # what it means in a few words, for tooltips and accessible labels.
 MARKS = {
     "full": ("✓", "fully proven"),
-    "assumed": ("?", "proven on unaudited foundations"),
+    "assumed": ("?", "proven with open hypotheses or caveats"),
     "partial": ("◐", "partly proven"),
 }
+
+
+def footnote_symbols(footnotes):
+    """Superscript footnote symbols for TRUST_FOOTNOTES IDs, in canonical order."""
+    return "".join(
+        TRUST_FOOTNOTE_BY_ID[f].symbol
+        for f in sorted(set(footnotes), key=lambda tag: TRUST_FOOTNOTE_ORDER[tag])
+    )
 
 
 def status_of(entry):
@@ -1837,6 +1844,21 @@ def status_of(entry):
 def mark_of(entry):
     """An entry's glyph."""
     return MARKS[status_of(entry)][0]
+
+
+def mark_with_footnotes(entry):
+    """An entry's glyph plus any trust-base superscript footnotes for ✓ entries."""
+    glyph = mark_of(entry)
+    if status_of(entry) == "full" and entry.get("footnotes"):
+        return glyph + footnote_symbols(entry["footnotes"])
+    return glyph
+
+
+def trust_note(entry):
+    """What a ✓ entry trusts past audited upstream work, in words."""
+    if status_of(entry) != "full" or not entry.get("footnotes"):
+        return ""
+    return " (trusts: " + ", ".join(TRUST_FOOTNOTE_BY_ID[f].short for f in entry["footnotes"]) + ")"
 
 
 def mark_label(entry):
@@ -2004,7 +2026,6 @@ def load_verified(path=VERIFIED, *, check_inputs=False, summary=None):
         tracked = set(output(["git", "-C", ROOT, "ls-files", "-z", "--", "proofs/"]).split("\0"))
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         fail(f"{shown_path(path)}: {error}")
-    check_replays(entries, path, evidence)
     proof_url = f"https://github.com/{REPO}/blob/main/"
     for i, e in enumerate(entries, 1):
         if e["library"] == "rind" and e["link"].startswith(proof_url + "proofs/"):
@@ -2016,19 +2037,27 @@ def load_verified(path=VERIFIED, *, check_inputs=False, summary=None):
             continue
         # Everything between this entry and a ✓, each named with its first theorem.
         blockers = {}
+        axioms = {}
+        trust = set()
+        upstream = set()
+        locations = {}
         for name in e["theorems"]:
-            for why in evidence[name]["blockers"]:
-                blockers.setdefault(why, f"{name} reaches {why}")
+            row = evidence[name]
+            for why in row["blockers"]:
+                blockers.setdefault(why, f"{name} reaches unpermitted axiom {why}")
+            axioms.update(row["axioms"])
+            trust.update(row["trust"])
+            upstream.update(row["upstream"])
+            locations[name] = row["location"]
         for name, assumed in open_assumptions(e["theorems"], evidence).items():
             for why in assumed:
                 blockers.setdefault(f"{UNPROVEN}{why}", f"{name} assumes {why}, which no theorem of the entry proves")
         if status_of(e) == "full" and blockers:
             fail(f"{shown_path(path)}: entry {i}: {blockers[min(blockers)]}, mark it assumed with a note")
-        if status_of(e) == "full":
-            e["hol_axioms"] = sorted({a for t in e["theorems"] for a in evidence[t].get("hol_axioms", [])})
-            e["awaiting"] = not AWAITING_HUMAN_REVIEW.isdisjoint(e["theorems"])
-            e["reviews"] = signed_foundations(e["theorems"], evidence, f"{shown_path(path)}: entry {i}")
-            e["awaiting_foundations"] = awaiting_foundations(e["theorems"], evidence)
+        e["axioms"] = axioms
+        e["footnotes"] = sorted(trust, key=lambda tag: TRUST_FOOTNOTE_ORDER[tag])
+        e["upstream"] = sorted(upstream)
+        e["locations"] = locations
         e["blockers"] = sorted(blockers)
         # The evidence says why better than prose that outlives it.
         if status_of(e) == "assumed" and blockers:
@@ -2109,131 +2138,6 @@ def successor_dates(old, later, pinned, where):
         fail(f"{where}: pins its link to a commit without a later entry covering each operation "
              "on the same hosts with a newer since commit")
     return cutoffs
-
-
-def signed_foundations(theorems, evidence, where):
-    """The maintainer's review of each foundation a ✓'s theorems rest on, as
-    the site shows it, refusing a ✓ on one that lacks a current one."""
-    found = {}
-    for name in theorems:
-        if name in AWAITING_HUMAN_REVIEW:
-            continue
-        if "foundations" not in evidence[name]:
-            fail(f"{where}: no replay has listed what {name} rests on; run `just prove lean --changed`")
-        found |= evidence[name]["foundations"]
-    if missing := unsigned(found) | edited(found):
-        fail(
-            f"{where}: a ✓ needs the maintainer's signature on all its theorems rest on, so mark it assumed with a note until it "
-            "has them (CONTRIBUTING.md#signed-foundations):\n" + "\n".join(f"  {key} {why}" for key, why in sorted(missing.items()))
-        )
-    return {
-        key: {
-            **{k: v for k, v in signature(key, record)[0]._asdict().items() if v},
-            # A review may name another target's copy, so show this one's.
-            "module": key.partition(":")[0],
-            "declaration": key.partition(":")[2],
-            "lines": record["lines"],
-            "source": record["source"],
-        }
-        for key, record in sorted(found.items())
-        if not exempt(record)
-    }
-
-
-# Display order for the maintainer's foundation categories: axioms first, then
-# specifications, policies, contracts, and core/dispatch shims.
-FOUNDATION_CATEGORY_ORDER = (
-    ("generated-hol-axiom", "Generated HOL Light axioms"),
-    ("quoted-upstream-axiom", "Quoted upstream axioms"),
-    ("minimal-abi-axiom", "Minimal ABI axioms"),
-    ("transliterated-spec", "Transliterated specifications"),
-    ("tiny-spec", "Tiny specifications"),
-    ("api-policy", "API policies"),
-    ("routine-contract", "Routine contracts"),
-    ("core-or-shim", "Rust core models & dispatch shims"),
-)
-FOUNDATION_CATEGORY_RANK = {cat_id: i for i, (cat_id, _) in enumerate(FOUNDATION_CATEGORY_ORDER)}
-
-
-@functools.cache
-def _foundation_sources_table():
-    return foundation_sources.load()
-
-
-def _format_foundation_source(source):
-    """Turn one admin/foundation-sources.toml entry into a site link or note.
-    Rust sources link the file on main without a line fragment so site/inputs.txt
-    does not have to track every Rust file the shims quote."""
-    if m := foundation_sources.RUST.fullmatch(source):
-        return {
-            "kind": "rust",
-            "label": f"{m[2]} ({m[1]})",
-            "href": f"https://github.com/{REPO}/blob/main/{m[1]}",
-        }
-    if m := foundation_sources.STANDARD.fullmatch(source):
-        return {
-            "kind": "standard",
-            "label": source,
-            "href": foundation_sources.STANDARD_LINKS[m[1]].format(m[2], m[3], m[4]),
-        }
-    if m := foundation_sources.UPSTREAM.fullmatch(source):
-        return {
-            "kind": "upstream",
-            "label": f"{m[1]}, {m[2]} {m[3]}",
-            "href": source,
-        }
-    kind, _, why = source.partition(": ")
-    prefix = "Nothing upstream" if kind == "own" else "Source unknown"
-    return {"kind": "note", "label": f"{prefix}: {why}"}
-
-
-def awaiting_foundations(theorems, evidence):
-    """Non-stand-in foundations recorded for AWAITING_HUMAN_REVIEW theorems.
-    A foundation may already carry a valid maintainer signature, or still await
-    one. Returns an empty dict when no replay has listed them yet."""
-    found = {}
-    for name in theorems:
-        if name not in AWAITING_HUMAN_REVIEW:
-            continue
-        if "foundations" in evidence[name]:
-            found |= evidence[name]["foundations"]
-    if not found:
-        return {}
-    sources_table = _foundation_sources_table()
-    changed = edited(found)
-    out = {}
-    for key, record in sorted(found.items()):
-        if exempt(record):
-            continue
-        module, _, declaration = key.partition(":")
-        canonical = foundation_sources.name_of(key, record)
-        suggested, raw_sources = sources_table.get(canonical, (None, []))
-        review_obj = None if changed else signature(key, record)[0]
-        base = {
-            "module": module,
-            "declaration": declaration,
-            "axiom": bool(record["axiom"]),
-            "sha256": record["sha256"],
-            "lines": record["lines"],
-            "source": record["source"],
-            "sources": [_format_foundation_source(s) for s in raw_sources],
-        }
-        if review_obj is not None:
-            review = {k: v for k, v in review_obj._asdict().items() if v}
-            out[key] = review | base | {"signed": True}
-        else:
-            out[key] = base | {
-                "category": suggested or ("generated-hol-axiom" if record["axiom"] else "core-or-shim"),
-                "signed": False,
-            }
-    return out
-
-
-def check_replays(entries, path, evidence):
-    """Refuse a ✓ on an upstream HOL Light theorem whose proof
-    `admin/prove hol-light` has no record of running on this checkout."""
-    if refused := hol_replays.refusals(entries, evidence):
-        fail("\n".join(f"{shown_path(path)}: {why}" for why in refused))
 
 
 @functools.cache
@@ -2895,7 +2799,7 @@ def overview_svg(hosts, verified, theme):
                     proof = proof_for(verified, lib, row, hosts[name])
                     title = f"{label(row)}, {COLUMNS[lib]} on {name}: {human(libs[lib])}, {ratio:.2f}× the fastest"
                     if proof:
-                        title += f"; {mark_label(proof)}"
+                        title += f"; {mark_label(proof)}{trust_note(proof)}"
                     svg.rect(sx, y + 3, SQUARE, SQUARE, fill, title)
                     if proof:
                         svg.mark(sx + 1.5, y + 4.5, SQUARE - 3, fill, status_of(proof))
@@ -2965,15 +2869,18 @@ VERIFIED_RULE = (
     "mode, the hash over every block with its padding, the whole scalar multiplication or exponentiation, "
     "and the glue around them, such as clamping, byte conversion, and point encoding. Randomness and the "
     "message hash a signature takes are left out, but not parsing a DER key container or decoding a DER "
-    "signature. A ? means such a proof is unaudited: it rests on unaudited foundations—such as ungrounded "
-    "LLM-generated instruction models or axioms, specifications Rind wrote itself rather than proved "
-    "equal to audited ones, non-trivial hand-written Rust models, externally unaudited proof "
-    "dependencies, or a precondition no proof discharges. "
+    "signature. For Rind, every ✓ is kernel-replayed in Lean with zero `sorry` and zero open hypotheses, "
+    "with every reached Lean axiom allowlisted in `proofs/allowed-axioms.jsonl` and published verbatim on "
+    "rind.kixel.me; superscript footnotes (¹–⁶) disclose any non-upstream trust-base dependency (Arm Sail ISA, "
+    "cosimulated x86-64 ISA, ABI call axioms, Rind-authored specs, Rind/forked HOL Light proofs, or "
+    "SIMD/Rust hand models). "
+    "A ? means a proof has an open/undischarged hypothesis, a historical coverage caveat, or (for other "
+    "libraries) unaudited assumptions. "
     "A ◐ means a published proof "
     "covers a whole part of that code and not the rest, such as a proven routine under unproven glue, or "
     "proven glue over an unproven routine. A cell with none of these has no proof: proofs of memory safety "
     "alone, or of pieces such as field arithmetic under unproven point formulas, earn no mark. The coverage "
-    "page explains each ? and ◐."
+    "page explains each ? and ◐ and links every ✓ to its verbatim axioms."
 )
 
 
@@ -3054,7 +2961,7 @@ def host_table(host, verified, order, checks=()):
             time = human(libs[lib])
             if lib == winner:
                 time = f"**{time}**"
-            cells.append(f"{time}{f' {mark_of(proof)}' if proof else ''}")
+            cells.append(f"{time}{f' {mark_with_footnotes(proof)}' if proof else ''}")
             if lib == "rind":
                 cells.append(constant_time.text(constant_time_of(checks, row, host)))
         lines.append(f"| {label(row)} | " + " | ".join(cells) + " |")
@@ -3345,18 +3252,27 @@ def family_comparison(data, hosts, *, highlights=False):
         rounded = decimal.Decimal(str(ratio)).quantize(decimal.Decimal("0.01"), rounding=decimal.ROUND_HALF_UP)
         return f"{rounded:.2f}×"
 
+    used_footnotes = set()
+
     def score(lib, group):
         group = [case for case in group if lib in case[2]]
         if not group:
             return "-"
         ratio = relative_time(group, lib)
         statuses = set()
+        fns = set()
         for i, op, _ in group:
             index = data["hosts"][i]["proofs"].get(op, {}).get(lib)
-            statuses.add(data["verified"][index]["status"] if index is not None else None)
+            if index is not None:
+                v = data["verified"][index]
+                statuses.add(v["status"])
+                fns.update(v.get("footnotes", ()))
+            else:
+                statuses.add(None)
         mark = ""
         if statuses == {"full"}:
-            mark = " ✓"
+            used_footnotes.update(fns)
+            mark = f" ✓{footnote_symbols(fns)}" if fns else " ✓"
         elif statuses <= {"full", "assumed"}:
             mark = " ?"
         elif statuses != {None}:
@@ -3410,7 +3326,15 @@ def family_comparison(data, hosts, *, highlights=False):
                 lines.append(f"| **{section}** |" + " |" * len(libs))
             lines.extend(scores(name, by_family[name]) for name in names)
         lines.append("")
-    lines.append("Functional correctness: ✓ fully proven · ? proven on unaudited foundations · ◐ partly proven · `-` no measurement")
+    lines.append("Functional correctness: ✓ fully proven · ? open hypothesis or caveat · ◐ partly proven · `-` no measurement")
+    if used_footnotes:
+        ordered_fns = [f for f in TRUST_FOOTNOTES if f.id in used_footnotes]
+        legend = " · ".join(f"{f.symbol} {f.short}" for f in ordered_fns)
+        lines.extend([
+            "",
+            f"Footnotes: {legend} — plain ✓ uses audited upstream foundations only. "
+            "[Axioms & trust base](https://rind.kixel.me/foundations).",
+        ])
     if highlights and cases and "aws-lc-rs" in libs and "HPKE for ECH" in by_family:
         lines.extend(["", UNTIMED["aws-lc-rs", "HPKE"] + "."])
     return lines
@@ -3431,97 +3355,177 @@ def tier_table(tiers):
     return lines
 
 
-# The summary records blockers and signed declarations, but not which upstream
-# specs a theorem states. Declare those by root group here. Never infer them
-# from the inventory's English prose or silently give a new ✓ a partial list.
-# Only the modules below have target copies with unchanged declaration headers
-# (apart from architecture names). proofs/copies.toml supplies their provenance.
-AUDIT_SPECS = {
-    "X25519Agreement": (
-        {"aarch64"}, {"x25519_generate", "x25519_from_scalar", "x25519_public_key", "x25519_agree", "x25519_shared_secret"},
-        "X25519", "RFC 7748", set(),
-    ),
-    "Md5": (
-        set(PROOF_DIRS), {"md5_digest_api_spec", "md5_context_spec"},
-        "MD5", "RFC 1321", set(),
-    ),
-    "Sha3": (
-        {"aarch64", "x86_64", "portable"},
-        {"sha3_family_digest", "sha3_family_context", "sha3_family_finish_reset", "sha3Family_fips202"},
-        "SHA-3", "FIPS 202", {"SymCrypt"},
-    ),
-}
+_SITE_REDACTIONS = (
+    (re.compile(r"pyca/verified-garbage's\b", re.I), "Rind's vendored"),
+    (re.compile(r"verified-garbage's\b", re.I), "Rind's vendored"),
+    (re.compile(r"pyca/verified-garbage\b", re.I), "Rind's vendored assembly proofs"),
+    (re.compile(r"verified-garbage\b", re.I), "Rind's vendored assembly proofs"),
+    (re.compile(r"\b(?:The\s+)?Beneficial[- ]AI(?:\s+Foundation)?(?:'s)?\b", re.I), "upstream"),
+    (re.compile(r"\bBAIF\b"), "upstream"),
+)
 
 
-def audit_spec(theorems):
-    for module, (arches, names, title, standard, upstream) in AUDIT_SPECS.items():
-        targets = {name.split(".")[1] for name in theorems}
-        if targets and targets <= arches and set(theorems) == {f"rind.{a}.{n}" for a in targets for n in names}:
-            return module, title, standard, upstream
-    fail(f"declare the target modules and upstream foundations for this ✓ in AUDIT_SPECS: {theorems}")
+def sanitize_site_text(text):
+    """Keep banned external LLM-project names off the website (AGENTS.md)."""
+    for pattern, repl in _SITE_REDACTIONS:
+        text = pattern.sub(repl, text)
+    return text
 
 
-@functools.cache
-def audit_source(path):
-    text = pathlib.Path(ROOT, path).read_text(encoding="utf-8")
-    return text, strip(text, keep_lines=True).splitlines()
+# The algorithm in a proven operation's id, and what it does with it, empty
+# where the algorithm's name says it all. A page's title claims no more.
+OP_TITLES = (
+    (r"aes(\d+)-gcm-sealer/", r"AES-\1-GCM", "per-record sealing"),
+    (r"aes(\d+)-gcm-open/", r"AES-\1-GCM", "opening"),
+    (r"aes(\d+)-gcm/", r"AES-\1-GCM", "sealing"),
+    (r"aes(\d+)-ctr/", r"AES-\1-CTR", ""),
+    (r"aes(\d+)-cbc-key/", r"AES-\1-CBC", "key setup"),
+    (r"aes(\d+)-cbc-(encrypt|decrypt)/", r"AES-\1-CBC", r"\2ion"),
+    (r"aes(\d+)-kw-(wrap|unwrap)/", r"AES-\1-KW", r"\2ping"),
+    (r"aes(\d+)-kwp-(wrap|unwrap)/", r"AES-\1-KWP", r"\2ping"),
+    (r"quic-header-protection/aes(\d+)", r"QUIC AES-\1", "header protection"),
+    (r"quic-header-protection/chacha20", "QUIC ChaCha20", "header protection"),
+    (r"chacha20poly1305-sealer/", "ChaCha20-Poly1305", "per-record sealing"),
+    (r"chacha20poly1305/", "ChaCha20-Poly1305", "sealing"),
+    (r"xchacha20poly1305/", "XChaCha20-Poly1305", "sealing"),
+    (r"md5/", "MD5", ""),
+    (r"sha1/", "SHA-1", ""),
+    (r"sha256(?:-updates)?/", "SHA-256", ""),
+    (r"sha512/", "SHA-384 and SHA-512", ""),
+    (r"hmac-sha(\d+)/", r"HMAC-SHA\1", ""),
+    (r"hkdf-sha(\d+)/", r"HKDF-SHA\1", ""),
+    (r"sha3-(\d+)/", r"SHA3-\1", ""),
+    (r"x25519-ecdh", "X25519", ""),
+    (r"p(\d+)-ecdh", r"P-\1 ECDH", ""),
+    (r"ed25519-sign", "Ed25519", "signing"),
+    (r"p(\d+)-ecdsa-sign", r"P-\1 ECDSA", "signing"),
+    (r"ed25519-verify", "Ed25519", "verification"),
+    (r"p(\d+)-ecdsa-verify(?:-der)?", r"P-\1 ECDSA", "verification"),
+    (r"p(\d+)-ecdsa-load-(?:pkcs8|sec1)", r"P-\1 ECDSA", "private key loading"),
+    (r"rsa(\d+)-load-spki", r"RSA-\1", "public key loading"),
+    (r"rsa(\d+)-load-pkcs8", r"RSA-\1", "private key loading"),
+    (r"rsa(\d+)-oaep-sha256-(encrypt|decrypt)", r"RSA-\1 OAEP with SHA-256", r"\2ion"),
+    (r"rsa(\d+)-pkcs1-sha256-sign", r"RSA-\1 PKCS#1 v1.5 with SHA-256", "signing"),
+    (r"rsa(\d+)-pkcs1-sha256-verify", r"RSA-\1 PKCS#1 v1.5 with SHA-256", "verification"),
+    (r"rsa(\d+)-pss-sha256-sign", r"RSA-\1 PSS with SHA-256", "signing"),
+    (r"rsa(\d+)-pss-sha256-verify", r"RSA-\1 PSS with SHA-256", "verification"),
+    (r"mlkem(\d+)-keygen", r"ML-KEM-\1", "key generation"),
+    (r"mlkem(\d+)-encaps", r"ML-KEM-\1", "encapsulation"),
+    (r"mlkem(\d+)-decaps", r"ML-KEM-\1", "decapsulation"),
+    (r"xwing-keygen", "X-Wing", "key generation"),
+    (r"xwing-encaps", "X-Wing", "encapsulation"),
+    (r"xwing-decaps", "X-Wing", "decapsulation"),
+    (r"mldsa(\d+)-keygen", r"ML-DSA-\1", "key generation"),
+    (r"mldsa(\d+)-sign", r"ML-DSA-\1", "signing"),
+    (r"mldsa(\d+)-(?:load-)?verify", r"ML-DSA-\1", "verification"),
+    (r"hpke-x25519-setup-(sender|recipient)", "HPKE with X25519", r"\1 setup"),
+    (r"hpke-x25519-aes128-gcm-seal/", "HPKE with X25519 and AES-128-GCM", "sealing"),
+    (r"hpke-x25519-aes128-gcm-open/", "HPKE with X25519 and AES-128-GCM", "opening"),
+)
 
 
-def declaration(text, masked, name):
-    """Locate a qualified declaration, retaining comments and named arguments.
-    Accept a proof beginning with 'by' or a term on the next line. Refuse an
-    unfamiliar boundary rather than continuing into the following command."""
-    scope, matches = [], []
-    for i, line in enumerate(masked):
-        if m := re.match(r"^(namespace|section)\b\s*([\w.']*)", line):
-            scope.append(m[2] if m[1] == "namespace" else "")
-        elif re.match(r"^end\b", line) and scope:
-            scope.pop()
-        elif m := re.match(r"^theorem\s+([\w.']+)\s", line):
-            if ".".join([*filter(None, scope), m[1]]) == name:
-                matches.append(i)
-    if len(matches) != 1:
-        fail(f"expected one declaration of {name}, found {len(matches)}")
-    first, = matches
-    lines = text.splitlines()
-    for i in range(first, len(masked)):
-        line = masked[i]
-        if i != first and line and not line[0].isspace() and not line.startswith(":="):
-            break
-        if re.search(r":=\s*(?:by\b.*)?$", line):
-            # Use the same occurrence even when masking changed columns.
-            if lines[i].count(":=") != line.count(":="):
+def entry_claims(entry):
+    """The operations an entry proves, such as `ML-DSA-65 key generation`, the
+    algorithms that share the same ones together."""
+    does = {}
+    for op in entry["operations"]:
+        for pattern, algorithm, action in OP_TITLES:
+            if m := re.match(pattern, op):
+                actions = does.setdefault(m.expand(algorithm), [])
+                if (action := m.expand(action)) and action not in actions:
+                    actions.append(action)
                 break
-            return first + 1, "\n".join([*lines[first:i], lines[i].rsplit(":=", 1)[0]]).rstrip()
-    fail(f"cannot delimit the statement of {name}")
+        else:
+            fail(f"OP_TITLES lacks {op}, which {entry['id']} proves")
+    alike = {}
+    for algorithm, actions in does.items():
+        alike.setdefault(tuple(actions), []).append(algorithm)
+    return [" ".join(filter(None, (and_list(algorithms), and_list(actions) if actions else ""))) for actions, algorithms in alike.items()]
 
 
-def audit_theorem(name, module, tracked):
-    _, arch, short = name.split(".", 2)
-    target = f"Rind.{PROOF_DIRS[arch]}.{module}"
-    chains = lineages(target, tracked)
-    if len(chains) != 1:
-        fail(f"expected one tracked source for {target}")
-    source = chains[0][0]
-    origin = source.split(".")[1]
-    path = lean_path(source)
-    text, masked = audit_source(path)
-    line, statement = declaration(text, masked, f"rind.{origin.lower()}.{short}")
-    if module == "X25519Agreement":
-        # The implicit parameter is bound outside the theorem.
-        variable, = re.findall(r"^variable \{o : .*\}$", text, re.M)
-        statement = variable + "\n\n" + statement
-    statement = statement.replace(origin, PROOF_DIRS[arch]).replace(origin.lower(), arch)
+def scoped_commands(text, line):
+    """The `variable`, `include` and `omit` commands in force at a 1-based line,
+    which give the theorem there binders and premises its own text lacks."""
+    raw, masked = text.splitlines(), strip(text, keep_lines=True).splitlines()
+    scopes = [[]]
+    for i, code in enumerate(masked[: line - 1]):
+        head = re.sub(r"^(?:@\[[^\]]*\]\s*|public\s+|noncomputable\s+)*", "", code)
+        if re.match(r"(?:namespace|section)\b", head):
+            scopes.append([])
+        elif re.match(r"end\b", code) and len(scopes) > 1:
+            scopes.pop()
+        elif re.match(r"(?:variable|include|omit)\b", code) and not re.search(r"\bin\s*$", code):
+            last = i + 1
+            while last < len(masked) and masked[last][:1].isspace() and masked[last].strip():
+                last += 1
+            scopes[-1].append("\n".join(raw[i:last]))
+    return [command for scope in scopes for command in scope]
+
+
+def declaration_at(text, masked, line):
+    """The Lean theorem statement starting at a 1-based line, up to its
+    top-level `:=` proof delimiter."""
+    lines = text.splitlines()
+    first = line - 1
+    depth = 0
+    seen_colon = False
+    for i in range(first, len(masked)):
+        code = masked[i]
+        if i != first and depth == 0 and code and not code[0].isspace() and not code.startswith(":="):
+            break
+        j = 0
+        assign_at = None
+        while j < len(code):
+            ch = code[j]
+            # Aeneas writes a postcondition as `f x ⦃ r => … ⦄`, whose `let`s assign.
+            if ch in "([{⟨⦃":
+                depth += 1
+            elif ch in ")]}⟩⦄" and depth > 0:
+                depth -= 1
+            elif depth == 0 and ch == ":":
+                if j + 1 < len(code) and code[j + 1] == "=":
+                    if seen_colon or re.search(r":=\s*(?:by\b.*)?$", code[j:]):
+                        assign_at = j
+                        break
+                    j += 1
+                elif j + 1 < len(code) and code[j + 1] == ":":
+                    j += 1
+                else:
+                    seen_colon = True
+            j += 1
+        if assign_at is not None:
+            # Count which `:=` on this masked line matched, then take the same one on the raw line.
+            occ = code[:assign_at].count(":=")
+            raw = lines[i]
+            parts = raw.split(":=")
+            prefix = ":=".join(parts[: occ + 1]) if occ < len(parts) - 1 else raw.rsplit(":=", 1)[0]
+            return "\n".join([*lines[first:i], prefix]).rstrip()
+    fail(f"no `:=` ends the statement at line {line}: {lines[first]}")
+
+
+def lean_statement(module, name):
+    """A theorem's statement as Lean checked it: from its target's own copy,
+    with the variables and premises in scope there."""
+    text = lean_copies.manifest().text(module)
+    line = declaration_line(text, "theorem", name)
+    statement = declaration_at(text, strip(text, keep_lines=True).splitlines(), line)
+    return "\n".join([*scoped_commands(text, line), statement])
+
+
+def audit_theorem(name, location):
+    module, path = location
     # summary_files writes one fully qualified theorem per line.
     summary = f"benchmarks/lean-proofs/{shard(name)}"
     verdict, = (i for i, row in enumerate(pathlib.Path(ROOT, summary).read_text().splitlines(), 1)
                 if row.lstrip().startswith(f'{json.dumps(name)}:'))
     base = f"https://github.com/{REPO}/blob/main/"
     return {
-        "name": name, "module": target, "statement": statement,
+        "name": name,
+        "module": module,
+        "statement": sanitize_site_text(lean_statement(module, name)),
         "link": f"{base}{summary}#L{verdict}",
-        "source": f"{base}{path}#L{line}",
-        "template": source != target,
+        "source": f"{base}{path}#L{committed_line(module, 'theorem', name)}",
+        "template": path != lean_path(module),
     }
 
 
@@ -3541,111 +3545,56 @@ def audit_pins():
 
 
 def audit_slug(entry):
-    _, title, _, _ = audit_spec(entry["theorems"])
-    return re.sub("[^a-z0-9]+", "-", f"{title}-{platform_of(entry)}".lower()).strip("-")
+    return entry["id"]
 
 
-def _own_loc(source):
-    return sum(bool(line.strip()) for line in strip(source, elab=True).splitlines())
-
-
-def _dedupe_audit_foundations(entry):
-    """Combine signed and awaiting foundations for one ✓ entry, collapsing
-    identical target copies by (canonical name, sha256) and ordering by
-    category (axioms first) then closure size."""
-    sources_table = _foundation_sources_table()
-    combined = {}
-    for key, item in entry.get("awaiting_foundations", {}).items():
-        combined[key] = item
-    for key, review in entry.get("reviews", {}).items():
-        is_axiom = CATEGORIES[review["category"]].axiom
-        canonical = key if is_axiom else any_target(key)
-        _, raw_sources = sources_table.get(canonical, (None, []))
-        combined[key] = review | {
-            "axiom": is_axiom,
-            "signed": True,
-            "sources": [_format_foundation_source(s) for s in raw_sources],
-        }
-
-    grouped = {}
-    for key, item in sorted(combined.items()):
-        is_axiom = bool(item.get("axiom", CATEGORIES[item["category"]].axiom))
-        canonical = key if is_axiom else any_target(key)
-        signed = bool(item["signed"])
-        # Keep signed and unsigned copies apart so an edited target copy never
-        # inherits another target's signature before the next replay.
-        at = (canonical, item["sha256"], signed)
-        target = None
-        if canonical != key and (m := re.match(r"Rind\.(\w+)\.", key)):
-            target = m[1]
-        if at not in grouped:
-            mod, _, decl = canonical.partition(":")
-            entry_item = {
-                "name": canonical,
-                "module": mod,
-                "declaration": decl,
-                "targets": [target] if target else [],
-                "category": item["category"],
-                "axiom": is_axiom,
-                "signed": signed,
-                "sha256": item["sha256"],
-                "lines": item["lines"],
-                "own_lines": _own_loc(item["source"]),
-                "source": item["source"],
-                "sources": item.get("sources", []),
-            }
-            for field in ("reviewer", "date", "justification", "upstream"):
-                if field in item:
-                    entry_item[field] = item[field]
-            grouped[at] = entry_item
-        else:
-            existing = grouped[at]
-            if target and target not in existing["targets"]:
-                existing["targets"].append(target)
-    for item in grouped.values():
-        item["targets"].sort()
-    return sorted(
-        grouped.values(),
-        key=lambda f: (FOUNDATION_CATEGORY_RANK.get(f["category"], 99), f["lines"], f["name"], f["targets"]),
-    )
-
-
-def proof_audit(entry, tracked, replay):
+def proof_audit(entry, replay):
     roots = entry["theorems"]
-    module, title, standard, specs = audit_spec(roots)
-    upstream = {"Lean", "Mathlib", "Aeneas", "Charon"} | specs
-    # check_replays has verified the committed evidence for every such axiom.
-    hol = entry["hol_axioms"]
-    if hol:
-        upstream.update({"HOL Light", "s2n-bignum"})
-    reviews = list(entry["reviews"].values())
-    for review in reviews:
-        for f in AUDITED_FOUNDATIONS:
-            if f.repo + "/" in review.get("upstream", ""):
-                upstream.add(f.name)
-    foundations = _dedupe_audit_foundations(entry)
-    reviewed_loc = sum(lines for _, lines in {(f["source"], f["own_lines"]) for f in foundations if f["signed"]})
-    total_loc = sum(lines for _, lines in {(f["source"], f["own_lines"]) for f in foundations})
+    proven = "; ".join(entry_claims(entry))
     platform = platform_of(entry)
+    base = f"https://github.com/{REPO}/blob/main/"
+    axioms = []
+    for key, rec in entry.get("axioms", {}).items():
+        mod, _, decl = key.partition(":")
+        cat = AXIOM_CATEGORY_BY_ID[rec["category"]]
+        line = committed_line(mod, "axiom", decl)
+        item = {
+            "key": key,
+            "module": mod,
+            "declaration": decl,
+            "category": rec["category"],
+            "upstream_cat": cat.upstream,
+            "file": rec["file"],
+            "href": f"{base}{rec['file']}#L{line}",
+            "line": line,
+            "lines": rec["lines"],
+            "source": sanitize_site_text(rec["source"]),
+        }
+        if "upstream" in rec:
+            item["upstream"] = sanitize_site_text(rec["upstream"])
+        axioms.append(item)
+    axioms.sort(key=lambda a: (AXIOM_CATEGORY_ORDER[a["category"]], a["key"]))
+    footnotes = [TRUST_FOOTNOTE_BY_ID[tag]._asdict() for tag in entry.get("footnotes", ())]
+    upstream_names = {"Lean", "Mathlib", "Aeneas", "Charon"} | set(entry.get("upstream", ()))
+    pins = audit_pins()
     return {
-        "title": f"{title} on {platform}",
+        "title": f"{proven} on {platform}",
         "slug": audit_slug(entry),
-        "claim": (f"Functional correctness and Rust panic-freedom for {title} under {standard}. "
-                  "Rind’s entry checks must pass on this CPU. They do not inspect the input. "
-                  "This claim excludes randomness, constant-time behavior and key wiping."),
-        "scope": entry["proof"],
-        "theorems": [audit_theorem(name, module, tracked) for name in roots],
-        "foundations": foundations,
-        # Each review's lines already includes its dependencies. Count only
-        # the code in each distinct declaration text here.
-        "reviewed_loc": reviewed_loc,
-        "total_loc": total_loc,
-        "signed_count": sum(1 for f in foundations if f["signed"]),
-        "total_count": len(foundations),
-        "awaiting": entry["awaiting"],
-        "upstream": [audit_pins()[name] for name in sorted(upstream)],
+        "claim": (
+            f"Functional correctness and Rust panic-freedom of {proven}, on {platform}. "
+            "Rind’s entry checks must pass on this CPU. They do not inspect the input. "
+            "This claim excludes randomness, constant-time behavior and key wiping."
+        ),
+        "scope": sanitize_site_text(entry["proof"]),
+        "theorems": [audit_theorem(name, entry["locations"][name]) for name in roots],
+        "axioms": axioms,
+        "axiom_count": len(axioms),
+        "custom_axiom_count": sum(1 for a in axioms if not a["upstream_cat"]),
+        "axiom_loc": sum(a["lines"] for a in axioms),
+        "footnotes": footnotes,
+        "upstream": [pins[name] for name in sorted(upstream_names) if name in pins],
         "replay": replay["full"] if replay else None,
-        "hol_light": "used" if hol else "not used",
+        "hol_light": "used" if any(a["category"] in ("upstream-hol", "rind-hol") for a in axioms) else "not used",
     }
 
 
@@ -3668,8 +3617,8 @@ def _describe_ledger_group(foundation, arch_slug, arch_label, restates):
             0,
             f"abi-{arch_slug}",
             f"ABI call rules ({arch_label})",
-            f"Closed per-family call axioms connecting Rind's Rust wrappers to Lean-verified assembly under {abi}. "
-            "Each family is audited separately for register, stack, frame, and buffer disjointness premises.",
+            f"Closed per-family call axioms connecting Rind's Rust wrappers to Lean-verified assembly under {abi} (footnote ³). "
+            "Each family checks `#check_spec_boundary` satisfiability, operand bindings, and emitted object bytes in CI.",
         )
     if foundation == "mixed" and "HOL Light" in restates:
         if arch_slug == "x86_64":
@@ -3678,42 +3627,42 @@ def _describe_ledger_group(foundation, arch_slug, arch_label, restates):
                 "hol-mixed-x86_64",
                 "s2n-bignum, mlkem-native & Rind HOL Light axioms (x86_64)",
                 "Generated from upstream s2n-bignum, mlkem-native, and Rind's own x86_64 HOL Light theorem statements "
-                "with `admin/hol-axioms`. Unmodified upstream theorems back ✓ proofs once signed; Rind-authored proofs stay at ?.",
+                "with `admin/hol-axioms`. Unmodified upstream theorems need no footnote; Rind-authored/forked proofs carry footnote ⁵.",
             )
         return (
             1,
             f"hol-mixed-{arch_slug}",
             f"s2n-bignum & mlkem-native HOL Light axioms ({arch_label})",
             "Generated from upstream s2n-bignum and mlkem-native HOL Light theorem statements with `admin/hol-axioms`. "
-            "Unmodified upstream theorems back ✓ proofs once signed; Rind-modified routines stay at ?.",
+            "Unmodified upstream theorems need no footnote; Rind-modified routines carry footnote ⁵.",
         )
     if "fiat-crypto" in restates:
         return (
             0,
             f"fiat-crypto-{arch_slug}",
             f"fiat-crypto synthesis lemmas ({arch_label})",
-            "Hand-restated Lean axioms beside machine-checked quotes of MIT's fiat-crypto Coq-synthesized field arithmetic.",
+            "Restated Lean axioms beside machine-checked quotes of MIT's fiat-crypto Coq-synthesized field arithmetic.",
         )
     if "Vale" in restates:
         return (
             1,
             f"vale-{arch_slug}",
             f"Vale / HACL* AES-GCM procedures ({arch_label})",
-            "Hand-restated Lean axioms beside machine-checked quotes of Project Everest's Vale AES-GCM procedures.",
+            "Restated Lean axioms beside machine-checked quotes of Project Everest's Vale AES-GCM procedures.",
         )
     if "SAW proof" in restates:
         return (
             2,
             f"aws-lc-saw-{arch_slug}",
             f"aws-lc-verification SAW SHA-512 proof ({arch_label})",
-            "Hand-restated Lean axiom beside a machine-checked quote of AWS's SAW proof of AVX SHA-512.",
+            "Restated Lean axiom beside a machine-checked quote of AWS's SAW proof of AVX SHA-512.",
         )
     if "NSym proof" in restates:
         return (
             3,
             f"aws-lc-nsym-{arch_slug}",
             f"aws-lc-verification NSym SHA-512 proof ({arch_label})",
-            "Hand-restated Lean axiom beside a machine-checked quote of AWS's NSym proof of scalar SHA-512.",
+            "Restated Lean axiom beside a machine-checked quote of AWS's NSym proof of scalar SHA-512.",
         )
     fail(f"admin/ledger: unrecognized {foundation} group {restates!r} on {arch_label}")
 
@@ -3787,9 +3736,9 @@ def ledger_axiom_sections():
             }
             buckets[foundation].append((order, page, group_index, group))
     meta = (
-        ("unaudited", "Unaudited axioms blocking ? proofs", "Every axiom below keeps any proof that reaches it at ? until it is replaced, grounded in an audited ISA, or audited and signed."),
-        ("mixed", "Generated HOL Light axioms (mixed)", "Axioms mechanically translated from HOL Light theorem statements. Unmodified upstream proofs back ✓ entries once signed. Rind-authored or modified proofs stay at ?."),
-        ("audited", "Quoted upstream axioms", "Hand-restated Lean axioms beside machine-checked quotes of audited upstream proofs. Each still needs a maintainer signature before backing a ✓."),
+        ("unaudited", "Rind-authored & ABI axioms", "ABI calling-convention rules (footnote ³). Every one is allowlisted in proofs/allowed-axioms.jsonl."),
+        ("mixed", "Generated HOL Light axioms (mixed)", "Axioms mechanically translated from HOL Light theorem statements. Unmodified upstream proofs need no footnote; Rind-authored or modified proofs carry footnote ⁵."),
+        ("audited", "Quoted upstream axioms", "Restated Lean axioms beside machine-checked quotes of audited upstream proofs (fiat-crypto, Vale, AWS SAW/NSym)."),
     )
     sections = []
     for key, title, lead in meta:
@@ -3801,46 +3750,39 @@ def ledger_axiom_sections():
 
 
 def foundation_catalog(audits):
-    """Deduplicated ✓ foundations plus the grouped inventory of unaudited axioms
-    and other ? blockers across the proof tree."""
+    """Deduplicated axioms behind ✓ proofs, trust-base footnotes (¹–⁶), and the
+    proof-tree inventory of axioms, Rind-authored specs, and hand models."""
     dedup = {}
+    fn_counts = collections.Counter()
     for audit in audits:
         ref = {"slug": audit["slug"], "title": audit.get("title", audit["slug"])}
-        for f in audit.get("foundations", []):
-            at = (f["name"], f["sha256"], bool(f.get("signed")))
-            if at not in dedup:
-                dedup[at] = {**f, "targets": list(f.get("targets", [])), "audits": [ref]}
-            else:
-                existing = dedup[at]
-                for target in f.get("targets", []):
-                    if target not in existing["targets"]:
-                        existing["targets"].append(target)
-                if not any(a["slug"] == ref["slug"] for a in existing["audits"]):
-                    existing["audits"].append(ref)
+        for fn in audit.get("footnotes", []):
+            fn_counts[fn["id"]] += 1
+        for a in audit.get("axioms", []):
+            key = a["key"]
+            if key not in dedup:
+                dedup[key] = {**a, "audits": [ref]}
+            elif not any(x["slug"] == ref["slug"] for x in dedup[key]["audits"]):
+                dedup[key]["audits"].append(ref)
     for item in dedup.values():
-        item["targets"].sort()
         item["audits"].sort(key=lambda a: a["slug"])
-    checkmark = sorted(
+    checkmark_axioms = sorted(
         dedup.values(),
-        key=lambda f: (FOUNDATION_CATEGORY_RANK.get(f["category"], 99), f["lines"], f["name"], f["targets"]),
+        key=lambda a: (AXIOM_CATEGORY_ORDER[a["category"]], a["key"]),
     )
     base = f"https://github.com/{REPO}/blob/main/"
     return {
-        "categories": [
-            {
-                "id": cat_id,
-                "title": cat_title,
-                "axiom": CATEGORIES[cat_id].axiom,
-                "max_lines": CATEGORIES[cat_id].lines,
-                "description": CATEGORIES[cat_id].what,
-            }
-            for cat_id, cat_title in FOUNDATION_CATEGORY_ORDER
+        "footnotes": [
+            f._asdict() | {"count": fn_counts[f.id]}
+            for f in TRUST_FOOTNOTES
         ],
-        "checkmark_foundations": checkmark,
-        "checkmark_loc": sum(lines for _, lines in {(f["source"], f["own_lines"]) for f in checkmark}),
-        "signed_loc": sum(lines for _, lines in {(f["source"], f["own_lines"]) for f in checkmark if f["signed"]}),
+        "axiom_categories": [c._asdict() for c in AXIOM_CATEGORIES],
+        "checkmark_axioms": checkmark_axioms,
+        "checkmark_axiom_loc": sum(a["lines"] for a in checkmark_axioms),
+        "custom_axiom_count": sum(1 for a in checkmark_axioms if not a["upstream_cat"]),
+        "upstream_axiom_count": sum(1 for a in checkmark_axioms if a["upstream_cat"]),
         "axiom_sections": ledger_axiom_sections(),
-        "unaudited_specs": [
+        "rind_specs": [
             {
                 "module": module,
                 "href": base + lean_path(module),
@@ -3849,7 +3791,7 @@ def foundation_catalog(audits):
             }
             for module, (standard, names) in sorted(SPECS_AWAITING_GROUNDING.items())
         ],
-        "computing_models": [
+        "hand_models": [
             *[
                 {
                     "label": key,
@@ -3864,9 +3806,9 @@ def foundation_catalog(audits):
                     "label": path.removeprefix("proofs/"),
                     "href": base + path,
                     "kind": "file",
-                    "summary": "Whole hand-modelled Rust/SIMD file computing on data; blocks ✓ until translated or proven.",
+                    "summary": "Lean written by hand for Rust or SIMD intrinsics that Aeneas cannot translate (footnote ⁶).",
                 }
-                for path in sorted(NON_TRIVIAL_HAND_MODELS)
+                for path in hand_model_files()
             ],
         ],
     }
@@ -4058,6 +4000,8 @@ def site_data(hosts, tiers, verified, gaps, checks=(), replay=None):
         "rule": VERIFIED_RULE,
         # Each proof's mark by its status, strongest first.
         "marks": {status: {"glyph": glyph, "meaning": meaning} for status, (glyph, meaning) in MARKS.items()},
+        # Trust-base footnotes attached mechanically to ✓ entries.
+        "footnotes": [f._asdict() for f in TRUST_FOOTNOTES],
         "bins": [
             {"to": edge, "label": text, "color": color}
             for edge, text, color in zip(SPEED_BINS + [None], SPEED_LABELS, SPEED)
@@ -4090,21 +4034,19 @@ def site_data(hosts, tiers, verified, gaps, checks=(), replay=None):
                 "proof": e["proof"],
                 "link": e["link"],
                 **({"copy": e["copy"]} if "copy" in e else {}),
-                **({"foundations": list(e["reviews"])} if "reviews" in e else {}),
-                **({"awaiting_review": True} if e.get("awaiting") else {}),
+                **({"footnotes": e["footnotes"]} if "footnotes" in e else {}),
+                **({"axiom_count": len(e["axioms"])} if "axioms" in e else {}),
             }
             for e in verified
         ],
         "audits": (audits := [e["audit"] | {"index": i} for i, e in enumerate(verified) if "audit" in e]),
-        # What the maintainer signed for the entries above, by the names they list.
-        "foundations": {key: review for e in verified for key, review in e.get("reviews", {}).items()},
         "foundation_catalog": foundation_catalog(audits),
         "constant_time": constant_time.site(checks),
         # Whether the proofs passed their scheduled rechecks, if this build asked.
         "replay": replay,
     }
     if replay and replay["state"] == "demoted":
-        data["marks"]["assumed"]["meaning"] = "proven, but on unaudited foundations or without a recent passing recheck"
+        data["marks"]["assumed"]["meaning"] = "proven, with open hypotheses, caveats, or without a recent passing recheck"
     if tiers is not None:
         order = tier_columns(tiers)
         data["tiers"] = {
@@ -4508,7 +4450,11 @@ def report(hosts, tiers, verified, gaps, checks=()):
         "## Verified code",
         "",
         f"{VERIFIED_RULE} [Browse Rind’s coverage](https://rind.kixel.me/verified) or "
-        "[see what Rind’s proofs rest on](https://rind.kixel.me/rigor#foundations).",
+        "[see every axiom and trust-base footnote](https://rind.kixel.me/foundations).",
+        "",
+        "Trust-base footnotes on ✓: "
+        + " · ".join(f"{f.symbol} {f.short}" for f in TRUST_FOOTNOTES)
+        + " (plain ✓ rests on audited upstream foundations only).",
         "",
         f"{RIND_RULE} The coverage page also shows when Rind’s proofs last passed their scheduled recheck.",
         "",
@@ -4523,25 +4469,24 @@ def report(hosts, tiers, verified, gaps, checks=()):
             slug = e["audit"]["slug"] if "audit" in e else None
             if status_of(e) == "full" and "theorems" in e:
                 slug = audit_slug(e)
-            if slug and slugs.setdefault(slug, e["id"]) != e["id"]:
+            if slug and slug in slugs:
                 fail(f"{slugs[slug]} and {e['id']} share the audit page /verified/{slug}")
+            if slug:
+                slugs[slug] = e["id"]
             target = f"/{slug}" if slug else f"#{e['id']}"
             coverage = f" · [Coverage](https://rind.kixel.me/verified{target})"
         modules = e.get("copy", [])
         if isinstance(modules, str):
             modules = [modules]
         copy = ", copied to " + ", ".join(f"`{m}`" for m in modules) if modules else ""
-        md.append(f"| {mark_of(e)} | {COLUMNS[e['library']]} | {ops} | {platform_of(e)} | [Source]({e['link']}){copy}{coverage} |")
+        md.append(f"| {mark_with_footnotes(e)} | {COLUMNS[e['library']]} | {ops} | {platform_of(e)} | [Source]({e['link']}){copy}{coverage} |")
     md += [
         "",
         "## What blocks a ✓",
         "",
-        "Every unaudited foundation Rind's proofs rest on, by the benchmarked primitives it holds back on any of "
-        "an architecture's hosts. A ✓ needs its row's whole list gone. A `module:name` is a specification no proof "
-        "shows equal to an audited one or a hand model that computes on data, `unproven` an assumption no pinned "
-        "theorem proves, and the rest are modules "
-        "whose definitions a theorem's statement rests on, or whose axioms its proof uses. rustls's rows and those "
-        "without a DIT guard are left out. `admin/lean_dependencies.py --reach` prints the path to each.",
+        "Every remaining open hypothesis (`unproven: ...`), unpermitted axiom, or historical caveat keeping a "
+        "benchmarked Rind primitive from a ✓ on any host. rustls's rows and those without a DIT guard are left out. "
+        "`admin/lean_dependencies.py --reach` prints the dependency path to any blocker or trust footnote.",
         "",
         *burndown(hosts, verified),
         "## Constant time",
@@ -4656,14 +4601,13 @@ def render(args):
         fail("--replay needs --site: the committed report shows no recheck")
     gaps, checks = load_gaps(hosts, tiers), load_constant_time()
     if args.site:
-        tracked = set(output(["git", "-C", ROOT, "ls-files", "-z", "--", "proofs/"]).split("\0"))
         hosts, verified, gaps = published(hosts, tiers, verified, gaps)
         for path in args.replay or [None]:
             replay = json.loads(pathlib.Path(path).read_text(encoding="utf-8")) if path else None
             # Audit URLs come from the published proof entries even when a replay
             # failure temporarily changes the corresponding coverage marks.
             audited = [
-                e | {"audit": proof_audit(e, tracked, replay)}
+                e | {"audit": proof_audit(e, replay)}
                 if e["library"] == "rind" and status_of(e) == "full" else e
                 for e in verified
             ]

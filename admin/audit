@@ -385,7 +385,7 @@ COLUMNS = {
 }
 GLYPHS = "✓?◐"
 # A cell's generated mark, with the parts and OS it is limited to.
-MARK = re.compile(rf"^[{GLYPHS}](?: \([^)]*\))? · ")
+MARK = re.compile(rf"^[{GLYPHS}][¹²³⁴⁵⁶]*(?: \([^)]*\))? · ")
 
 
 class Marks:
@@ -403,7 +403,8 @@ class Marks:
         self.operations = self.report.verified_rows()
 
     def part(self, patterns, column, os_name):
-        """A part's status on every CPU of a column, or None if any lacks one."""
+        """A part's weakest status over every CPU of a column with the footnotes of
+        all its proofs, or None if any CPU lacks one."""
         arch, has, some = COLUMNS[column]
         operations = []
         for pattern in patterns:
@@ -414,7 +415,7 @@ class Marks:
         if not operations:
             return None
         order = list(self.report.MARKS)
-        worst = order[0]
+        worst, trust = order[0], set()
         for bits in itertools.product((0, 1), repeat=len(some)):
             cpuid = {f: int(f in has) for f in self.report.CPU_FEATURES[arch]} | dict(zip(sorted(some), bits))
             host = {"cpu": {"arch": arch}, "os": {"linux": "Linux", "macos": "macOS"}[os_name], "rind_cpu": {"cpuid": cpuid}}
@@ -423,7 +424,8 @@ class Marks:
                 if entry is None:
                     return None
                 worst = max(worst, self.report.status_of(entry), key=order.index)
-        return worst
+                trust.update(entry.get("footnotes", ()))
+        return worst, trust
 
     def cell(self, row, column):
         """The mark that starts a cell, or nothing."""
@@ -442,8 +444,10 @@ class Marks:
         else:
             limits = [", ".join(p + (f" on {only[p]} only" if only[p] else "") for p in proven)]
         order = list(self.report.MARKS)
-        worst = max((s for statuses in proven.values() for s in statuses if s), key=order.index)
-        return self.report.MARKS[worst][0] + (f" ({'; '.join(limits)})" if limits else "") + " · "
+        held = [s for statuses in proven.values() for s in statuses if s]
+        worst = max((status for status, _ in held), key=order.index)
+        mark = self.report.mark_with_footnotes({"status": worst, "footnotes": set().union(*(trust for _, trust in held))})
+        return mark + (f" ({'; '.join(limits)})" if limits else "") + " · "
 
 
 def render_marks(table, marks):
@@ -480,7 +484,8 @@ def render_algorithms(text, marks):
 
 
 def load_marks():
-    return Marks(load_verified_inventory(ROOT / "benchmarks/verified"))
+    report = load_bench_report()
+    return Marks(report.load_verified(), report)
 
 
 def replace(text, markers, table):

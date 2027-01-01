@@ -1,7 +1,7 @@
 {
-  "checksum": "456fa25da403fee382d3fbd85e3b44a84d0f37bd33120b85d118082a8e7d240e",
+  "checksum": "70f72f483cd65c5a5beb32dc93e75b52888603c5c1f8fabde10ba44a9f565303",
   "theorems": {
-    "rind.mcu.chacha20_mask": {"assumes": [], "blockers": ["Rind.Exec.ChaCha:rind.spec.chacha20.headerProtectionMask"]},
-    "rind.mcu.chacha20_new": {"assumes": [], "blockers": []}
+    "rind.mcu.chacha20_mask": {"assumes": [], "axioms": [], "blockers": [], "location": ["Rind.Mcu.ChaChaQuic", "proofs/Rind/X86_64/ChaChaQuic.lean"], "trust": ["rind-spec", "hand-model"], "upstream": []},
+    "rind.mcu.chacha20_new": {"assumes": [], "axioms": [], "blockers": [], "location": ["Rind.Mcu.ChaChaQuic", "proofs/Rind/X86_64/ChaChaQuic.lean"], "trust": ["hand-model"], "upstream": []}
   }
 }

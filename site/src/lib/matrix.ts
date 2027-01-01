@@ -17,7 +17,12 @@ export const matrix = {
 	hosts: report.hosts.map(({ name, cpu, date, libraries, times, proofs }) => ({
 		name, cpu: cpuName(cpu), date, libraries, times, proofs,
 	})),
-	proofs: report.verified.map((v, i) => ({ status: v.status, href: proofHref(i) })),
+	proofs: report.verified.map((v, i) => ({
+		status: v.status,
+		href: proofHref(i),
+		footnotes: v.status === "full" ? (v.footnotes ?? []) : [],
+	})),
+	footnotes: report.footnotes.map(({ id, symbol, short }) => ({ id, symbol, short })),
 	marks: report.marks,
 	stale: staleRun(report.replay)?.url,
 	full: report.replay?.full ? { sha: report.replay.full.commit.slice(0, 9), href: commitUrl(report.replay.full.commit) } : undefined,

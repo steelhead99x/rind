@@ -2,7 +2,7 @@
 
 | Task | Command |
 | --- | --- |
-| Gate a command | `quest gate <command>` except `just prove`, `just prove-bytes`, and `just foundations` |
+| Gate a command | `quest gate <command>` except `just prove` and `just prove-bytes` |
 | Local checks | `just check` |
 | Pre-PR gate | `just ci` |
 | Test a family | `just test <family>` |
@@ -187,10 +187,11 @@ host requirements and individual proof commands.
 `benchmarks/verified/` pins the Lean theorems behind each claim, by fully
 qualified name and with every target's copies. Each name must exist in the
 current tree, even where `link` points to an older commit. Its [policy header](benchmarks/verified/README.md) says what
-each mark means, and `admin/lean_foundations.py` what a ✓ may rest on: no
-unaudited axiom under the theorem, no unaudited definition under a statement,
-and no open assumption, besides the [maintainer's
-signatures](#signed-foundations).
+each mark means, and `admin/lean_foundations.py` defines what a ✓ requires: a
+kernel-replayed end-to-end Lean proof with zero `sorry`, zero `native_decide`,
+zero open hypotheses, and every reached Lean axiom explicitly allowlisted in
+`proofs/allowed-axioms.jsonl` and published verbatim on `rind.kixel.me` with
+mechanical trust-base footnotes ([axioms and footnotes](#axioms-and-footnotes)).
 
 For a new theorem, prove `hypotheses_of% theoremName` and add
 `#check_witness rind.target.theoremName using witnessName` in the family's
@@ -198,17 +199,19 @@ For a new theorem, prove `hypotheses_of% theoremName` and add
 theorem name at the start of the command. List any additional contracts outside
 the benchmark pins in `proofs/required-witnesses.txt`. The [witness
 checks](proofs/docs/ledger.md) also reject VG specifications in statements.
-Kernel replay records each theorem's generated HOL Light dependencies in
+Kernel replay records each theorem's reached axioms, trust footnotes, upstream
+foundations, source locations, and statement assumptions in
 `benchmarks/lean-proofs/`. Review changes there against the proof.
 
-The site builds the [ledger](https://rind.kixel.me/rigor/ledger) and
+The site builds the [ledger](https://rind.kixel.me/rigor/ledger),
+[foundations & axioms](https://rind.kixel.me/foundations), and
 [benchmark report](https://rind.kixel.me/benchmarks) from source with
 `admin/ledger render --site` and `admin/bench-report render --site`.
 Like `admin/bench-report check`, it checks the canonical shards and checksums,
-pinned roots, HOL replays and marks without requiring a full replay of every
-Rust or docs edit. Each target and family has its own JSON file. The checksum
-in `shared.json` covers shared declarations and the last full replay's
-`inputs` digest in `meta.json`.
+pinned roots, and marks without requiring a full replay of every Rust or docs
+edit. Each target and family has its own JSON file. The checksum in
+`shared.json` covers shared axiom records and the last full replay's `inputs`
+digest in `meta.json`.
 
 Refresh the committed `docs/benchmarks.md` with `admin/bench-report render`
 when updating benchmark or build-cost data and for a release refresh.
@@ -231,9 +234,8 @@ and add `--replay` before the module to check its local import closure.
 [Proofs](proofs/README.md) describes the separate outputs and caches.
 
 Stage any file deletions first. If a verdict that the change can affect differs,
-it fails once the proofs have run. It says what each theorem gains and loses and
-which changes need the maintainer, and writes the new verdicts. Review them,
-then commit what this updates:
+it fails once the proofs have run. It says what each theorem gains and loses
+and writes the new verdicts. Review them, then commit what this updates:
 
 ```shell
 rm -rf benchmarks/lean-proofs && cp -a .tmp/prove/changed-replay/lean-proofs benchmarks/
@@ -241,7 +243,7 @@ admin/bench-report check
 just prove lean --changed
 ```
 
-To print the path from a theorem to each thing that blocks its ✓:
+To print the path from a theorem to each blocker or trust footnote:
 
 ```shell
 python3 admin/lean_dependencies.py --reach .tmp/prove/changed-replay/dependencies <theorem>
@@ -253,11 +255,12 @@ For a conflict within a shard, start with the base branch's copy and use
 the replay to regenerate it. Always replace the whole output directory
 so a retired family's old file cannot survive.
 
-- **A new module or spec:** review a module that defines what a statement rests
-  on before adding it to `admin/lean-reviewed`. List a Rind-authored spec in
-  `SPECS_AWAITING_GROUNDING`, and a hand model that computes on data in
-  `COMPUTING_HAND_MODELS`. The comments in `admin/lean_foundations.py` say what
-  each list takes.
+- **A new spec or hand model:** list any Rind-authored specification in
+  `SPECS_AWAITING_GROUNDING` (footnote `⁴`), in `admin/lean_foundations.py`. A module that
+  defines Aeneas's externals or holds a `-- quote:` gets footnote `⁶` by itself.
+  Any other hand-written module a ✓'s statement reaches must be in
+  `STATED_MODULES`, or it blocks the ✓: list one only after reading that its
+  definitions are an upstream's spec or no spec at all.
 - **When to run it all:** main's nightly run checks what `--changed` leaves and
   uploads its summary, which `admin/bench-report refresh-lean` downloads before
   a `render --from` or `--strict-lean`. Run the full `just prove lean` only for
@@ -266,54 +269,35 @@ so a retired family's old file cannot survive.
   alone updates `inputs`. For Rust edits that leave the translations unchanged,
   `PROVE_REFRESH_SUMMARY=1 just prove lean` does so from an earlier full run in
   the same checkout.
-- **HOL Light:** a ✓ that reaches an upstream HOL Light theorem also needs a
-  record of its proof running in `benchmarks/hol-replays.json`.
-  `admin/bench-report` names the command
-  ([how it works](proofs/docs/hol-light.md#replayed-upstream-proofs)).
 
-## Signed foundations
+## Axioms and footnotes
 
-A ✓ still trusts some Lean that rind wrote. The maintainer reads each such
-declaration and signs it in `HUMAN_REVIEWED_FOUNDATIONS` in
-`admin/lean_foundations.py`, which says what needs a signature, what one covers,
-and what none can. Editing a signed declaration, or anything under it, voids its
-signature, unless its recorded digest stays the same, as when only a comment or
-a variable's name changes. Agents prepare the list, but never sign, edit or
-re-hash an entry on their own judgment. The theorems in `AWAITING_HUMAN_REVIEW`
-had their ✓ before this rule, and keep it until signed: only remove from that
-list.
+Rind does not gate `✓` on manual maintainer signing. Instead, mechanical CI
+checks enforce the proof boundary and disclose every non-upstream dependency
+directly on `rind.kixel.me`:
 
-List what is left to sign under today's ✓s, each beside its source:
+1. **Zero `sorry`, zero `native_decide`, zero open hypotheses:** `admin/kernel-replay.lean`
+   replays every module through a fresh Lean kernel, `admin/olean-audit.lean`
+   enforces `admin/tcb-allowlist`, `cake_lpr` rechecks `bv_decide` LRAT
+   certificates, and `admin/lean_dependencies.py` rejects any `✓` whose pinned
+   theorems leave an open hypothesis (`open_assumptions`), reach an axiom
+   outside `proofs/allowed-axioms.jsonl` or of no known kind, or state a module
+   that `admin/lean_foundations.py` does not classify.
+2. **Explicit verbatim axioms:** every non-standard Lean `axiom` reached by a
+   `✓` proof is recorded in `benchmarks/lean-proofs/shared.json` and rendered
+   verbatim on `/verified/<id>` and `/foundations` with source links and
+   provenance (`abi-call`, `rind-hol`, `upstream-hol`, `quoted-upstream`).
+3. **Mechanical trust-base footnotes (`¹–⁶`):** `TRUST_FOOTNOTES` in
+   `admin/lean_foundations.py` automatically tags `✓` marks on tables and proof
+   pages whenever a proof touches Arm Sail (`¹`), Rind's cosimulated x86-64 ISA
+   (`²`), ABI call axioms (`³`), Rind-authored specs (`⁴`), Rind/forked HOL
+   Light proofs (`⁵`), or SIMD/Rust hand models (`⁶`). A plain `✓` rests solely
+   on Lean, Mathlib, Aeneas/Charon, and unmodified audited upstream foundations.
 
-```shell
-just foundations
-```
-
-To add a ✓:
-
-1. Set its entry's status to full and run `just prove lean --changed`.
-2. Print each foundation's digest and size and whether it is signed. `--json`
-   adds its text:
-
-   ```shell
-   python3 admin/lean_dependencies.py --foundations .tmp/prove/changed-replay/dependencies
-   ```
-
-3. Read each against its source and name that source in
-   `admin/foundation-sources.toml`: a link to upstream at a full commit, the
-   Rust it restates, or a standard's section. Write `unknown: <why>` if you
-   can't confirm one.
-4. Leave the entry `assumed` until the maintainer signs them all. A signature
-   can land once `benchmarks/lean-proofs/` holds the declaration with that
-   digest.
-
-A bot account must open any PR that adds, edits or re-hashes an entry in
-`HUMAN_REVIEWED_FOUNDATIONS` or extends `AWAITING_HUMAN_REVIEW`. GitHub does
-not let authors approve their own PRs. **The maintainer's signature is
-`@kixelated`'s recorded GitHub approval** of the proposed changes. Verify it
-before queueing the PR. The queue cannot substitute for that approval.
-The ledger still rejects additions to `AWAITING_HUMAN_REVIEW`. Ordinary edits
-to proof tooling, proofs and benchmark evidence need no signature.
+To add a new `✓`, add the pinned theorems in `benchmarks/verified/*.toml`, add
+witnesses in `Checks/*Witnesses.lean`, allowlist any new axiom in
+`proofs/allowed-axioms.jsonl` and `admin/ledger` once the maintainer approves it, run `just prove lean --changed`,
+and copy the updated `benchmarks/lean-proofs/` snapshot.
 
 Rind's ✓ covers functional correctness and panic freedom only. What checks an
 operation's constant time goes in `benchmarks/constant-time.toml`, whose

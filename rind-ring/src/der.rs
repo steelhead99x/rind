@@ -1,5 +1,5 @@
 //! The little DER that ring's API needs rind-ring to read itself: a PKCS#8
-//! document's version, an ECDSA PKCS#8
+//! document's version, an RSA one's algorithm, an ECDSA PKCS#8
 //! document's public key, and an Ed25519 PKCS#8 document's structure, whose
 //! secret seed it slices out but never branches on.
 
@@ -20,6 +20,27 @@ pub(crate) fn pkcs8_v1_only(der: &[u8]) -> Result<(), KeyRejected> {
         Ok([1]) => Err(KeyRejected::version_not_supported()),
         // rind refuses anything else that is not version 1.
         _ => Ok(()),
+    }
+}
+
+/// Refuses an RSA PKCS#8 document unless it is version 1 and names
+/// `rsaEncryption`, as ring does, where rind also takes `id-RSAES-OAEP` and
+/// `id-ea-rsa`. ring names a wrong algorithm before a v2 document.
+pub(crate) fn rsa_pkcs8(der: &[u8]) -> Result<(), KeyRejected> {
+    /// 1.2.840.113549.1.1.1, then `NULL`.
+    const ALGORITHM: &[u8] = &[
+        0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00,
+    ];
+
+    let mut outer = untrusted::Reader::new(untrusted::Input::from(der));
+    let parts = read(&mut outer, Sequence).and_then(|body| {
+        let mut body = untrusted::Reader::new(body);
+        Ok((read(&mut body, Integer)?, read(&mut body, Sequence)?))
+    });
+    match parts.map(|(v, id)| (v.as_slice_less_safe(), id.as_slice_less_safe())) {
+        Ok(([0 | 1], id)) if id != ALGORITHM => Err(KeyRejected::wrong_algorithm()),
+        // rind refuses a document these parts cannot be read from.
+        _ => pkcs8_v1_only(der),
     }
 }
 

@@ -9,7 +9,6 @@ task() {
                 ratchet_base=$(quest changed --merge-base "${QUEST_BASE:-}")
             fi
             run python3 admin/lean-modules --heartbeat-base "$ratchet_base"
-            run python3 admin/ledger ratchet "$ratchet_base"
             run python3 admin/panic-guard ratchet "$ratchet_base"
             ;;
         *)

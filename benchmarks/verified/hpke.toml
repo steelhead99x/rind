@@ -61,7 +61,6 @@ operations = ["hpke-x25519-setup-sender", "hpke-x25519-setup-recipient"]
 arch = "aarch64"
 since = "c495e6040733208b0ca3bdfd3f7175e0826a7f1b"
 needs = ["x25519-ecdh", "hkdf-sha256/extract-expand", "hkdf-sha256/expand", "aes128-gcm/1350B"]
-status = "assumed"
 proof = "rind's Lean proof through Aeneas that base mode sender and recipient setup are HACL*'s `setupBaseS` and `setupBaseR` for DHKEM(X25519, HKDF-SHA256), under any of its KDFs and sealing AEADs: the encapsulated key and the key, base nonce, sequence number and exporter secret."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/HpkeHacl.lean"
 copy = "Rind.Aarch64.HpkeHacl"

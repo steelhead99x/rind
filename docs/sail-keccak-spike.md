@@ -1,5 +1,9 @@
 # Should aarch64 Keccak-f[1600] move from HOL Light to ArmPilot Sail?
 
+> The rules this compares under are December 2026's. Since [#3224](https://github.com/kixel-ai/rind/pull/3224) a proof
+> over `ArmPilot` keeps its `✓` with footnotes ¹ and ³ rather than falling to `?`, and upstream's CI, not
+> rind, replays the HOL Light proofs. The cost and maintenance findings still hold.
+
 **No-go for replacing HOL Light now: keep locally replayed `s2n-bignum`
 HOL Light axioms for `sha3-aarch64`, and revisit only after the three
 Sail conditions hold if retiring HOL Light from `aarch64` becomes
@@ -188,8 +192,8 @@ reject Sail-native Keccak: the `Quad` approach makes the proof fast and
 
 | Dimension | Locally replayed HOL Light (current) | Sail-native Lean over `ArmPilot` (spike) |
 | --- | --- | --- |
-| Live `✓` status (`benchmarks/lean-proofs/`) | **Live `✓` (0 blockers)** for `sha3_family_digest` and `sha3_family_context`; in `AWAITING_HUMAN_REVIEW` awaiting maintainer sign-off | **Demotes to `?` (12 blockers)** matching `rind.aarch64.sha1_hash` (`ArmPilot.*`, `Aapcs64`, `Machine`, `Abi`, `CallDesc`, `MemoryBytes`, `Release/Sha3`, `Abi/Sha3`, `Sha3Linked`) until all 3 Sail conditions hold |
-| Custom axioms reached by Rust spec | 2 `generated-hol-axiom`s (14 lines in [`S2nSha3.lean`](../proofs/Rind/Aarch64/Generated/S2nSha3.lean)), both locally replayed in [`benchmarks/hol-replays.json`](../benchmarks/hol-replays.json) | **Still needs a custom axiom**: Aeneas declares both `asm!` wrappers `opaque` ([`FunsExternal.lean`](../proofs/Rind/Aarch64/Hash/FunsExternal.lean)), so HOL axioms are traded for `minimal-abi-axiom` (`aapcs64_call.sha3`) over `CallDesc` |
+| Live `✓` status (`benchmarks/lean-proofs/`) | **Live `✓` (0 blockers)** for `sha3_family_digest` and `sha3_family_context` | **Demotes to `?` (12 blockers)** matching `rind.aarch64.sha1_hash` (`ArmPilot.*`, `Aapcs64`, `Machine`, `Abi`, `CallDesc`, `MemoryBytes`, `Release/Sha3`, `Abi/Sha3`, `Sha3Linked`) until all 3 Sail conditions hold |
+| Custom axioms reached by Rust spec | 2 generated HOL Light axioms (14 lines in [`S2nSha3.lean`](../proofs/Rind/Aarch64/Generated/S2nSha3.lean)), which upstream's CI proves (Rind stopped replaying them in [#3224](https://github.com/kixel-ai/rind/pull/3224)) | **Still needs a custom axiom**: Aeneas declares both `asm!` wrappers `opaque` ([`FunsExternal.lean`](../proofs/Rind/Aarch64/Hash/FunsExternal.lean)), so HOL axioms are traded for an ABI call axiom (`aapcs64_call.sha3`) over `CallDesc` |
 | Trusted ABI / ISA surface | `s2n-bignum` audited HOL Light ARM model + `admin/hol-axioms` statement bridge + `admin/prove-bytes` / `admin/apple-bytes` | Sail runtime + `ArmPilot` equivalence proofs (conditions 1–3) + 419 lines of shared trusted ABI/machine defs (`Machine.lean`, `Aapcs64.lean`, `Abi.lean`, `CallDesc.lean`, `MemoryBytes.lean`) + per-family `Abi/Sha3.lean`, `Generated/Sha3Linked.lean`, `Release/Sha3.lean` (plus Apple extraction for `_alt`) |
 | Constant-time proof | Already proved upstream (`SHA3_KECCAK_F1600_SUBROUTINE_SAFE` and `SHA3_KECCAK_F1600_ALT_SUBROUTINE_SAFE`) | Proved directly over `ArmPilot` (`constant_time_inline`, `constant_time_alt_inline`); no new CT coverage gained |
 | Proof footprint | 841 lines upstream (`sha3_keccak_f1600.ml` 528 + `sha3_keccak_f1600_alt.ml` 313, sharing 278-line `keccak_spec.ml`) + 14 generated Lean lines | 4,505 lines of Rind-owned Lean proof (~5× larger), plus `Release/Sha3.lean`, `Abi/Sha3.lean`, `Generated/Sha3Linked.lean`, and release-byte check glue |
@@ -205,10 +209,9 @@ and immediately costs `sha3-aarch64` its live `✓`.
 
 ## What would change the decision
 
-Keep locally replayed `s2n-bignum` HOL Light axioms
+Keep the `s2n-bignum` HOL Light axioms
 ([`proofs/docs/hol-light.md`](../proofs/docs/hol-light.md)) for
-`sha3-aarch64`, finish maintainer sign-off on `AWAITING_HUMAN_REVIEW` in
-[`admin/lean_foundations.py`](../admin/lean_foundations.py), and focus
+`sha3-aarch64`, and focus
 `ArmPilot` work on clearing the three Sail conditions for routines that
 actually depend on `ArmPilot` today.
 

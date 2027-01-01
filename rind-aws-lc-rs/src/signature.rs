@@ -6,6 +6,8 @@
 
 use alloc::boxed::Box;
 use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
 use core::any::Any;
 use core::fmt;
 use core::marker::PhantomData;
@@ -490,16 +492,21 @@ impl EcdsaVerificationAlgorithm {
         }
     }
 
-    /// AWS-LC reads the scalar as a big-endian integer. Normalize its
-    /// width only to classify a refused pair. Rind checks its range.
-    fn takes_scalar(&self, scalar: &[u8]) -> bool {
+    /// `scalar` in the curve's full width, which rind asks for, or `None`
+    /// unless it is in range. AWS-LC reads it as a big-endian integer of any
+    /// width.
+    fn full_width(&self, scalar: &[u8]) -> Option<Wiped<Vec<u8>>> {
         use rind::agreement::{self, PrivateKey};
 
-        fn valid<const N: usize>(algorithm: &'static agreement::Algorithm, scalar: &[u8]) -> bool {
-            // Split by public length. The low N bytes, left-padded with
+        fn pad(
+            algorithm: &'static agreement::Algorithm,
+            scalar: &[u8],
+            len: usize,
+        ) -> Option<Wiped<Vec<u8>>> {
+            // Split by public length. The low `len` bytes, left-padded with
             // zeros, represent the input iff every excess byte is zero.
-            let (excess, low) = scalar.split_at(scalar.len().saturating_sub(N));
-            let mut padded = [0; N];
+            let (excess, low) = scalar.split_at(scalar.len().saturating_sub(len));
+            let mut padded = Wiped::new(vec![0; len]);
             for (out, byte) in padded.iter_mut().rev().zip(low.iter().rev()) {
                 *out = *byte;
             }
@@ -507,13 +514,15 @@ impl EcdsaVerificationAlgorithm {
             // OR consumes the entire prefix, without locating its first
             // nonzero byte. Reveal only the combined refusal decision.
             let high = excess.iter().fold(0u8, |acc, byte| acc | byte);
-            rind::constant_time::verify(&[high, u8::from(invalid)], &[0, 0]).is_ok()
+            rind::constant_time::verify(&[high, u8::from(invalid)], &[0, 0])
+                .is_ok()
+                .then_some(padded)
         }
 
         match self.id {
-            CurveId::ECDSA_P256 => valid::<32>(&agreement::ECDH_P256, scalar),
-            CurveId::ECDSA_P384 => valid::<48>(&agreement::ECDH_P384, scalar),
-            CurveId::ECDSA_P521 => valid::<66>(&agreement::ECDH_P521, scalar),
+            CurveId::ECDSA_P256 => pad(&agreement::ECDH_P256, scalar, 32),
+            CurveId::ECDSA_P384 => pad(&agreement::ECDH_P384, scalar, 48),
+            CurveId::ECDSA_P521 => pad(&agreement::ECDH_P521, scalar, 66),
         }
     }
 
@@ -877,16 +886,28 @@ impl EcdsaKeyPair {
         private_key: &[u8],
         public_key: &[u8],
     ) -> Result<Self, KeyRejected> {
-        let key = rind::ecdsa::KeyPair::from_scalar_and_public_key(alg.1, private_key, public_key)
-            .map_err(|error| {
+        let load = |scalar: &[u8]| {
+            rind::ecdsa::KeyPair::from_scalar_and_public_key(alg.1, scalar, public_key)
+        };
+        let key = load(private_key).or_else(|error| {
+            let Some(scalar) = alg.0.full_width(private_key) else {
+                return Err(KeyRejected::invalid_encoding().because(error));
+            };
+            // rind has refused a scalar of the full width already.
+            let padded = if private_key.len() == scalar.len() {
+                Err(error)
+            } else {
+                load(&scalar)
+            };
+            padded.map_err(|error| {
                 match rind::ecdsa::PublicKey::new(alg.0.rind, public_key) {
-                    _ if !alg.0.takes_scalar(private_key) => KeyRejected::invalid_encoding(),
                     Err(_) if public_key != [0] => KeyRejected::invalid_encoding(),
                     // Sound keys that disagree, or the point at infinity.
                     _ => KeyRejected::inconsistent_components(),
                 }
                 .because(error)
-            })?;
+            })
+        })?;
         Ok(Self::new(alg, key))
     }
 

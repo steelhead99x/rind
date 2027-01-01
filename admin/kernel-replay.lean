@@ -30,26 +30,20 @@ most one declaring module across all groups. The same module may occur in
 more than one group's import closure.
 
 With `--dependencies=<dir>` the audit streams one declaration graph per
-group to <dir>/<n>.jsonl. Only consume it after successful replay. Rows
-give the owning module, declaration, kind, the constants its statement (its
-type) names, and those only its body does: a theorem's proof, a
-definition's value, an inductive's constructors and mutual siblings. Keep
-all rows for a name, since imported proofs can differ. With
+group to <dir>/<n>.jsonl, and writes source line ranges for every pinned root
+theorem and every local non-standard axiom to <dir>/<n>.locations. Only consume
+them after successful replay. Rows give the owning module, declaration, kind,
+the constants its statement (its type) names, and those only its body does: a
+theorem's proof, a definition's value, an inductive's constructors and mutual
+siblings. Keep all rows for a name, since imported proofs can differ. With
 `--roots=<file>`, one dotted theorem name per line, those theorems' rows end,
 in the first group that replays each, with what `statementOf` finds the
-statement assumes and concludes. With `--describe=<file>` too, naming
-declarations the same way, <dir>/<n>.declarations gives the content of what
-their statements and the axioms under their proofs rest on, for the digests
-the maintainer signs (`admin/lean_dependencies.py`).
+statement assumes and concludes.
 
 With `--export-only=<dir>` it skips replay and writes `<dir>/<n>.json` for the `n`th
 group, for `admin/external-kernels`: the group's leaves, which import every
 module it replays, the declarations of those modules an external kernel must
 check, and the fewest of them as roots whose export holds the rest.
-
-With `--describe-only=<file>` it checks nothing either, and writes the content
-of every declaration of the modules it is given, as `--describe` does, for
-`declare_templates` in `admin/lean_dependencies.py`.
 -/
 
 open Lean
@@ -735,47 +729,6 @@ partial def statementOf (find : Lookup) (taken : List Nat) (inside path : List N
     unless head.isConst || head.isBVar do under ctx false claimed head
   | _ => return
 
-/-- The nodes of the expressions read so far, each once, and where each is. -/
-structure Nodes where
-  seen : Std.HashMap Expr Nat := {}
-  ids : Std.HashMap String Nat := {}
-  nodes : Array Json := #[]
-
-/-- Adds an expression's nodes, each after those it names by index, and gives
-its own. Two expressions the kernel cannot tell apart by more than binder names
-or `mdata` give the same nodes, and shared subterms cost one node, since some
-terms are exponentially larger as trees. -/
-partial def addNodes (e : Expr) : StateM Nodes Nat := do
-  let e := skipMData e
-  if let some i := (← get).seen[e]? then return i
-  let node ← match e with
-    | .bvar i => pure #[toJson "b", toJson i]
-    | .sort l => pure #[toJson "s", toJson (toString l)]
-    | .const n us => pure #[toJson "c", toJson (nameJson n), toJson (us.map toString)]
-    | .app f a => pure #[toJson "a", toJson (← addNodes f), toJson (← addNodes a)]
-    | .lam _ d b _ => pure #[toJson "l", toJson (← addNodes d), toJson (← addNodes b)]
-    | .forallE _ d b _ => pure #[toJson "p", toJson (← addNodes d), toJson (← addNodes b)]
-    | .letE _ t v b _ => pure #[toJson "t", toJson (← addNodes t), toJson (← addNodes v), toJson (← addNodes b)]
-    | .lit (.natVal n) => pure #[toJson "n", toJson (toString n)]
-    | .lit (.strVal s) => pure #[toJson "str", toJson s]
-    | .proj n i e => pure #[toJson "j", toJson (nameJson n), toJson i, toJson (← addNodes e)]
-    | .mdata .. | .fvar _ | .mvar _ => pure #[toJson "?"]
-  let key := (Json.arr node).compress
-  modifyGet fun s =>
-    let i := s.ids[key]?.getD s.nodes.size
-    (i, { seen := s.seen.insert e i, ids := s.ids.insert key i,
-          nodes := if i < s.nodes.size then s.nodes else s.nodes.push (.arr node) })
-
-/-- What Lean generates beside an inductive type that nothing in it names: its
-eliminators, and a projection for each field, whose name only the constructor's
-binder keeps. -/
-def besideOf (known : Name → Bool) (find : Lookup) (i : InductiveVal) : List Name :=
-  let rec fields : Expr → List Name
-    | .forallE n _ b _ => (i.name ++ n) :: fields b
-    | _ => []
-  let projections := i.ctors.flatMap fun c => ((find c).map fun (ci, _) => fields ci.type).getD []
-  (["rec", "casesOn", "recOn", "noConfusion", "noConfusionType", "ctorIdx"].map (Name.str i.name ·) ++ projections).eraseDups.filter known
-
 /-- Where a declaration is written: its own first and last lines, or else those of
 what its name extends, such as the function whose `match` made `f.match_1`, with
 that name. -/
@@ -789,20 +742,6 @@ where
     | n@(.str p _) | n@(.num p _) => match lines[n]? with
       | some (first, last) => .arr #[toJson first, toJson last, toJson (nameJson n)]
       | none => within p
-
-/-- A declaration's kind and all the kernel reads of it but a theorem's proof. -/
-def contentOf (ci : ConstantInfo) : Array Json :=
-  let (kind, values, facts) : String × List Expr × List Json := match ci with
-    | .axiomInfo _ => ("axiom", [], [])
-    | .defnInfo d => ("definition", [d.value], [])
-    | .thmInfo _ => ("theorem", [], [])
-    | .opaqueInfo d => ("opaque", [d.value], [])
-    | .quotInfo _ => ("quotient", [], [])
-    | .inductInfo i => ("inductive", [], [toJson i.numParams, toJson (i.all.map nameJson), toJson (i.ctors.map nameJson)])
-    | .ctorInfo c => ("constructor", [], [toJson (nameJson c.induct), toJson c.cidx, toJson c.numParams])
-    | .recInfo r => ("recursor", [], [toJson (r.all.map nameJson), toJson r.k])
-  let (terms, s) := ((ci.type :: values).mapM addNodes).run {}
-  #[toJson kind, .arr #[toJson (ci.levelParams.map toString), toJson facts, .arr s.nodes, toJson terms]]
 
 /-- The constants the audit follows from a declaration, in the order its graph
 row lists them: those its type names, and those only its body does. -/
@@ -822,8 +761,8 @@ holds each member's safe declarations and what `usesOf` finds of them. -/
 unsafe def audit (mods : Std.HashMap Name Replayed)
     (safe : Std.HashMap Name (Task (Array (Name × ConstantInfo × Array Name × Array Name))))
     (members : Array Name)
-    (base : Environment) (allowed unused roots described : NameSet) (read : Std.HashSet (Name × Name))
-    (graph descriptions : Option IO.FS.Handle) : IO (NameSet × Std.HashSet (Name × Name)) := do
+    (base : Environment) (allowed unused roots : NameSet) (read : Std.HashSet (Name × Name))
+    (graph locations : Option IO.FS.Handle) : IO (NameSet × Std.HashSet (Name × Name)) := do
   let mut unused := unused
   let mut read := read
   let mut codes : Codes := {}
@@ -847,8 +786,8 @@ unsafe def audit (mods : Std.HashMap Name Replayed)
     | some ci => some (ci, true)
     | none => (imported[n]?.bind List.head?).map fun (_, ci) => (ci, false)
   let mut seen : Std.HashSet Name := {}
-  -- Each local declaration's module and uses, for `descriptions`.
-  let mut uses : Std.HashMap Name (Array (Name × ConstantInfo × Array Name × Array Name)) := {}
+  let mut lines : Std.HashMap Name (Std.HashMap Name (Nat × Nat)) := {}
+  let mut located : Std.HashSet (Name × Name) := {}
   while let some (owner, ci, types, bodies) := todo.back? do
     todo := todo.pop
     let n := ci.name
@@ -874,8 +813,15 @@ unsafe def audit (mods : Std.HashMap Name Replayed)
         row := row.push (Json.mkObj [("assumes", .arr s.assumes), ("concludes", .arr s.concludes),
           ("establishes", .arr s.establishes)])
       out.putStrLn (Json.arr row).compress
-      if descriptions.isSome && own.contains n then
-        uses := uses.insert n ((uses.getD n #[]).push (owner, ci, types, bodies))
+      if let some locOut := locations then
+        if mods.contains owner && ((kind == "theorem" && roots.contains n) || (kind == "axiom" && !isStandard n)) && !located.contains (owner, n) then
+          located := located.insert (owner, n)
+          unless lines.contains owner do
+            let entries : Array (Name × DeclarationRanges) := unsafeCast mods[owner]!.ranges
+            lines := lines.insert owner <| entries.foldl (init := {}) fun m (d, r) =>
+              m.insert d (r.range.pos.line, r.range.endPos.line)
+          let place := placeOf lines[owner]! n
+          locOut.putStrLn (Json.arr #[toJson (nameJson owner), toJson (nameJson n), place]).compress
     for d in types ++ bodies do
       unless seen.contains d do
         seen := seen.insert d
@@ -883,31 +829,6 @@ unsafe def audit (mods : Std.HashMap Name Replayed)
           for (owner, ci) in deps do todo := todo.push (owner, ci, usesOf ci)
         else unless localNames.contains d do
           throw <| IO.userError s!"kernel-replay: unknown dependency {d}"
-  if let some out := descriptions then
-    -- The walk `Graph.successors` in admin/lean_dependencies.py makes: whether
-    -- a statement rests on a declaration, or only a checked proof uses it.
-    let mut walk := described.toArray.map (·, true)
-    let mut walked : Std.HashSet (Name × Bool) := {}
-    let mut written : NameSet := {}
-    let mut lines : Std.HashMap Name (Std.HashMap Name (Nat × Nat)) := {}
-    while let some (n, stated) := walk.back? do
-      walk := walk.pop
-      if walked.contains (n, stated) then continue
-      walked := walked.insert (n, stated)
-      for (owner, ci, types, bodies) in uses.getD n #[] do
-        let axiomatic := if let .axiomInfo ax := ci then !isBvAxiom ax else false
-        for d in types do walk := walk.push (d, stated || axiomatic)
-        for d in bodies do walk := walk.push (d, stated && !(ci matches .thmInfo _))
-        unless (stated || axiomatic) && !written.contains n do continue
-        written := written.insert n
-        let beside := if let .inductInfo i := ci then besideOf uses.contains find i else []
-        for d in beside do walk := walk.push (d, true)
-        unless lines.contains owner do
-          let entries : Array (Name × DeclarationRanges) := unsafeCast mods[owner]!.ranges
-          lines := lines.insert owner <| entries.foldl (init := {}) fun m (d, r) =>
-            m.insert d (r.range.pos.line, r.range.endPos.line)
-        let place := placeOf lines[owner]! n
-        out.putStrLn (Json.arr (#[toJson (nameJson owner), toJson (nameJson n), place, toJson (beside.map nameJson)] ++ contentOf ci)).compress
   return (unused, read)
 
 /-- What `admin/external-kernels` exports of the modules `order` of a group
@@ -975,12 +896,6 @@ unsafe def main (args : List String) : IO UInt32 := do
   -- The Lake workspace, `proofs/`, whose own builds are this repository's.
   let root := (← IO.FS.realPath (← IO.currentDir)).toString
   let mode :: args := args | throw <| IO.userError "kernel-replay: missing mode"
-  if mode.startsWith "--describe-only=" then
-    let out ← IO.FS.Handle.mk (mode.drop 16).toString .write
-    for m in args do
-      for (n, ci) in (← readModule m.toName).constants do
-        out.putStrLn (Json.arr (#[toJson #[m], toJson (nameJson n), .null, .arr #[]] ++ contentOf ci)).compress
-    return 0
   let exportOnly := mode.startsWith "--export-only=" && !total
   let allowed ← if mode.startsWith "--allowed-axioms=" then
     readAllowed (mode.drop 17).toString
@@ -998,11 +913,6 @@ unsafe def main (args : List String) : IO UInt32 := do
         (some (arg.drop 8).toString, rest)
       else (none, args)
     | [] => (none, [])
-  let (describeFile, args) := match args with
-    | arg :: rest => if graphs.isSome && arg.startsWith "--describe=" then
-        (some (arg.drop 11).toString, rest)
-      else (none, args)
-    | [] => (none, [])
   let (required, args) ← match args with
     | arg :: rest => do
       if arg.startsWith "--required-witnesses=" then
@@ -1013,9 +923,6 @@ unsafe def main (args : List String) : IO UInt32 := do
   let mut roots : NameSet := {}
   if let some path := rootsFile then
     for line in ← IO.FS.lines path do roots := roots.insert line.toName
-  let mut described : NameSet := {}
-  if let some path := describeFile then
-    for line in ← IO.FS.lines path do described := described.insert line.toName
   let mut unused := if checkUnused then allowed else {}
   -- `@<file>` stands for the modules its lines name, since Windows caps a
   -- command line at 32,767 characters and the proofs' modules take more.
@@ -1027,7 +934,7 @@ unsafe def main (args : List String) : IO UInt32 := do
     else
       names := names.push arg.toName
   if names.isEmpty || names.any (·.isAnonymous) then
-    throw <| IO.userError "usage: kernel-replay [--workers=<N>] [--skip-replay=<file>] [--total] (--allowed-axioms=<file> [--check-unused] [--dependencies=<dir> [--roots=<file>] [--describe=<file>]] [--required-witnesses=<file>] | --export-only=<dir>) (<module> | @<file of modules>)..."
+    throw <| IO.userError "usage: kernel-replay [--workers=<N>] [--skip-replay=<file>] [--total] (--allowed-axioms=<file> [--check-unused] [--dependencies=<dir> [--roots=<file>]] [--required-witnesses=<file>] | --export-only=<dir>) (<module> | @<file of modules>)..."
   let mut mods : Std.HashMap Name Replayed := {}
   -- Check each module once, before a name collision can split its importers
   -- into separate replay groups. Even a cached module contributes declarations.
@@ -1099,14 +1006,13 @@ unsafe def main (args : List String) : IO UInt32 := do
         throw <| IO.userError s!"kernel-replay: {i.module}, from this build at {path}, is imported but not an argument"
     let env ← importModules imports {} (loadExts := false)
     let graph ← graphs.mapM fun dir => IO.FS.Handle.mk s!"{dir}/{n}.jsonl" .write
-    let descriptions ← if describeFile.isNone then pure none else
-      graphs.mapM fun dir => IO.FS.Handle.mk s!"{dir}/{n}.declarations" .write
+    let locations ← graphs.mapM fun dir => IO.FS.Handle.mk s!"{dir}/{n}.locations" .write
     for m in members do
       unless safe.contains m do
         let constants := mods[m]!.constants
         safe := safe.insert m <| Task.spawn fun _ => constants.filterMap fun (n, ci) =>
           if ci.isUnsafe || ci.isPartial then none else some (n, ci, usesOf ci)
-    (unused, read) ← audit mods safe members env allowed unused roots described read graph descriptions
+    (unused, read) ← audit mods safe members env allowed unused roots read graph locations
     -- A trusted inductive cannot depend on a declaration still awaiting replay
     -- in its chunk. Postorder visits imports first, so erasing a hit propagates
     -- to all its importers, including those in later groups.

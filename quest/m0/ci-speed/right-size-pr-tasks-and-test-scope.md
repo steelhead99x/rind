@@ -15,7 +15,7 @@ Evidence: editing one file under `rind/src/low/` still selects 12 PR tasks, `ben
 Start once [kixel-ai/rind#2886](https://github.com/kixel-ai/rind/pull/2886) settles, since it moves the files these tests read.
 
 Make `ledger-test` and `bench-test` fixture-only (matching `prove-test`):
-- Audit `admin/ledger-test`, `admin/proof-quotes-test`, `admin/lean-translations-test`, `admin/bench-report-test`, `admin/hol-replays-test`, and `admin/apple-bytes-test` for any assertions reading live `proofs/` or `rind/src/low/` files; move genuine live-repo invariants into `admin/ledger check` / `admin/bench-report check` (already run by `[tests.ledger]` and `[tests.bench]`) and convert the self-tests to synthetic fixtures (matching `[tests.prove-test]` at `quest.toml:388`).
+- Audit `admin/ledger-test`, `admin/proof-quotes-test`, `admin/lean-translations-test`, `admin/bench-report-test`, and `admin/apple-bytes-test` for any assertions reading live `proofs/` or `rind/src/low/` files; move genuine live-repo invariants into `admin/ledger check` / `admin/bench-report check` (already run by `[tests.ledger]` and `[tests.bench]`) and convert the self-tests to synthetic fixtures (matching `[tests.prove-test]` at `quest.toml:388`).
 - Once fixture-only, remove broad `rind/src/low/` and `proofs/` triggers from `[tests.ledger-test]` and `[tests.bench-test]` `paths` in `quest.toml` (and update `sh/test_affected.py`'s `test_self_tests`) so routine Rust and proof PRs skip script self-tests while staying 100% cache-sound under `strace` input tracing.
 - Verify with `sh/test_affected.py`, `just check` and `just ci`.
 

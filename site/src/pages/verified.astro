@@ -124,15 +124,19 @@ import * as v from "../lib/verified";
 				{
 					v.proofs.map((p) => (
 						<li id={v.proofId(p.index)}>
-							<span role="img" aria-label={v.marks[p.status].meaning} title={v.marks[p.status].meaning}>
-								{v.marks[p.status].glyph}
+							<span role="img" aria-label={`${v.marks[p.status].meaning}${v.proofFootnoteSummary(p.index)}`} title={`${v.marks[p.status].meaning}${v.proofFootnoteSummary(p.index)}`}>
+								{v.proofGlyph(p.index)}
 							</span>{" "}
 							{p.operations.map((o, j) => (
 								<>
 									{j > 0 && ", "}
 									<code>{o}</code>
 								</>
-							))}, on {p.platform}: <a href={v.auditFor(p.index) ? v.proofHref(p.index) : p.link}>{p.proof}</a>{p.note && `. Not a ✓: ${p.note}.`}
+							))}, on {p.platform}: <a href={v.auditFor(p.index) ? v.proofHref(p.index) : p.link}>{p.proof}</a>
+							{p.status === "full" && p.axiom_count !== undefined && (
+								<> ({p.axiom_count} {p.axiom_count === 1 ? "axiom" : "axioms"})</>
+							)}
+							{p.note && `. Not a ✓: ${p.note}.`}
 							{p.stale && <a class="recheck" href={p.stale.url}>stale</a>}
 							{p.replay && <a class="replay-sha" title="Last passing full replay" href={commitUrl(p.replay.commit)}>{p.replay.commit.slice(0, 9)}</a>}
 						</li>

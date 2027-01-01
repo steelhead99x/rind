@@ -330,6 +330,11 @@ fn ml_dsa_set<P: rind::ml_dsa::ParameterSet>() {
         assert_zeroed("ML-DSA signing", || {
             key.sign(rind::ml_dsa::Context::EMPTY, b"message").unwrap()
         });
+        assert_zeroed("ML-DSA signing in pieces", || {
+            let mut signer = key.signer(rind::ml_dsa::Context::EMPTY);
+            signer.update(b"message");
+            signer.sign().unwrap()
+        });
 
         // A fresh verifier streams the matrix. A second use can cache it,
         // so measure only the first verification on this key.
@@ -419,7 +424,9 @@ fn ecdh() {
 
 #[test]
 fn mlkem() {
-    use rind::kem::{Algorithm, DecapsulationKey, MlKem512, MlKem768, MlKem1024, XWing};
+    use rind::kem::{
+        Algorithm, Ciphertext, DecapsulationKey, MlKem512, MlKem768, MlKem1024, XWing,
+    };
     fn check<A: Algorithm>() {
         assert_zeroed("ML-KEM key generation", || {
             DecapsulationKey::<A>::generate().unwrap()
@@ -429,14 +436,35 @@ fn mlkem() {
             let (ciphertext, _) = key.public_key().encapsulate().unwrap();
             (key, ciphertext)
         });
-        assert_independent("ML-KEM decapsulation", keys, |(key, ciphertext)| {
-            key.decapsulate(ciphertext)
+        assert_independent(
+            "ML-KEM decapsulation",
+            keys.each_ref(),
+            |(key, ciphertext)| key.decapsulate(ciphertext),
+        );
+        // The first key's ciphertext, changed, is neither key's own, so each
+        // rejects it implicitly.
+        let mut tampered = keys[0].1.as_ref().to_vec();
+        tampered[0] ^= 1;
+        let tampered = Ciphertext::<A>::new(&tampered).unwrap();
+        assert_independent("ML-KEM implicit rejection", keys, |(key, _)| {
+            key.decapsulate(&tampered)
         });
     }
     check::<MlKem512>();
     check::<MlKem768>();
     check::<MlKem1024>();
     check::<XWing>();
+
+    // FIPS 203's expanded form, which only ML-KEM has.
+    macro_rules! expanded {
+        ($($set:ty),*) => {$(
+            let keys = [(); 2].map(|()| DecapsulationKey::<$set>::generate().unwrap().to_bytes());
+            assert_independent("ML-KEM expanded load", keys, |bytes| {
+                DecapsulationKey::<$set>::new(bytes.as_ref()).unwrap()
+            });
+        )*};
+    }
+    expanded!(MlKem512, MlKem768, MlKem1024);
 }
 
 #[test]
@@ -541,6 +569,16 @@ fn symmetric() {
                 let refused = key.open_in_place(&[7; 12], aad, &mut forged).is_err();
                 (message, tag, refused)
             });
+            assert_independent(name, keys, |bytes| {
+                let key = Key::<A>::new(&key::<A>(bytes));
+                let nonce = Nonce::assume_unique_for_key([7; 12]);
+                let mut sealer = Sealer::new(&key, nonce, aad).unwrap();
+                let mut message = [0x33u8; 80];
+                for part in message.chunks_mut(17) {
+                    sealer.update(part).unwrap();
+                }
+                (message, sealer.finish())
+            });
         }
     }
     aead::<Aes128Gcm>("AES-128-GCM", keys);
@@ -603,6 +641,11 @@ fn symmetric() {
                 AesCtr::<A, 32>::new(key.try_into().unwrap())
                     .apply_keystream(CtrNonce::assume_unique_for_key([0; 16]), &mut stream)
                     .unwrap();
+                let ctr = AesCtr::<A>::new(key.try_into().unwrap());
+                let mut ctr = ctr.stream(CtrNonce::assume_unique_for_key([0; 16]));
+                for part in stream.chunks_mut(17) {
+                    ctr.apply_keystream(part).unwrap();
+                }
             });
             (block, stream)
         });
@@ -629,6 +672,7 @@ fn symmetric() {
                 let kek = AesKek::<A, Kw>::new(key.try_into().unwrap());
                 kek.wrap_key(&[0x33; 32], &mut wrapped).unwrap();
                 let kek = AesKek::<A, Kwp>::new(key.try_into().unwrap());
+                kek.wrap_key(&[0x33; 32], &mut wrapped).unwrap();
                 kek.unwrap_key(&[0x44; 40], &mut unwrapped).is_err()
             });
             (wrapped, refused)

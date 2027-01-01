@@ -2,9 +2,11 @@
 
 ## Goal
 
-Shrink Rind's trusted proof foundations and human-reviewed axioms (specifications, Rust hand-models, ABI bindings, ISA semantics, and `HUMAN_REVIEWED_FOUNDATIONS` declarations) to the smallest auditable core: eliminate avoidable hand-rolled dispatch/stdlib models, discharge `verified-garbage` (VG) models and specs onto audited foundations ([Arm ASL via Sail once the three conditions hold](/proofs/docs/aarch64-sail.md), `AeneasVerif/kraken`, `microsoft/SymCrypt`, and `s2n-bignum`), collapse per-family FFI axioms to one per audited ISA, and classify `✓` vs `?` proof marks directly from compiled Lean dependency manifests.
+Shrink Rind's trusted proof foundations and human-reviewed axioms (specifications, Rust hand-models, ABI bindings, and ISA semantics) to the smallest auditable core: eliminate avoidable hand-rolled dispatch/stdlib models, discharge `verified-garbage` (VG) models and specs onto audited foundations ([Arm ASL via Sail once the three conditions hold](/proofs/docs/aarch64-sail.md), `AeneasVerif/kraken`, `microsoft/SymCrypt`, and `s2n-bignum`), collapse per-family FFI axioms to one per audited ISA, and classify `✓` vs `?` proof marks directly from compiled Lean dependency manifests.
 
 ## Plan
+
+Amended 2026-12-31 by [#3224](https://github.com/kixel-ai/rind/pull/3224) ([maintainer approval](https://github.com/kixel-ai/rind/pull/3224#issuecomment-8270099798)): ✅ a `✓` needs a kernel-replayed proof with no open hypothesis and every axiom allowlisted and published, and footnotes ¹–⁶ [disclose](/CONTRIBUTING.md#axioms-and-footnotes) the hand models, ungrounded specs, ISA models, ABI rules and Rind-owned HOL Light proofs it rests on. This supersedes each rule below and in other quests that holds such a proof at `?`, asks for a maintainer signature, or replays upstream HOL Light proofs here. Shrinking that trust remains the goal.
 
 Decided 2026-12-16 (maintainer, `/quest-plan`):
 - Rename `assumptions` to `foundations` across the site, docs, and tooling.
@@ -39,5 +41,5 @@ Decided 2026-12-24 (maintainer, [rind#2689](https://github.com/kixel-ai/rind/iss
 
 Children run in parallel so quarantine, kernel classification, ISA grounding, spec equivalence, FFI unification, and hand-model thinning do not serialize behind one another.
 The [HOL Light replay spike](/docs/hol-light-replay.md) recommends keeping generated statement bindings.
-The [axiom-consistency spike](/docs/axiom-consistency-spike.md) recommends keeping individual axioms, `#check_spec_boundary` satisfiability witnesses, and signed foundations.
-The [Sail-Keccak spike](/docs/sail-keccak-spike.md) recommends keeping locally replayed HOL Light Keccak axioms until the three Sail conditions hold and retiring HOL Light on aarch64 becomes worthwhile.
+The [axiom-consistency spike](/docs/axiom-consistency-spike.md) recommends keeping individual axioms and `#check_spec_boundary` satisfiability witnesses.
+The [Sail-Keccak spike](/docs/sail-keccak-spike.md) recommends keeping the HOL Light Keccak axioms until the three Sail conditions hold and retiring HOL Light on aarch64 becomes worthwhile.

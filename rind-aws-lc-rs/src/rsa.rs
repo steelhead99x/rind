@@ -233,7 +233,7 @@ fn spki(pkcs1: &[u8]) -> Result<PublicKeyX509Der<'static>, Unspecified> {
 /// The key in `input`, a PKCS#1 `RSAPublicKey` or a `SubjectPublicKeyInfo`,
 /// without the restrictions of one for PSS alone.
 fn load_unrestricted(input: &[u8]) -> Result<PublicEngine, KeyRejected> {
-    match pss::PssOnly::from_spki(input) {
+    match pss::PssOnly::from_spki(input, 1024) {
         Some(key) => key.map(pss::PssOnly::into_key),
         None => PublicEngine::from_der(input),
     }
@@ -624,7 +624,7 @@ impl fmt::Debug for RsaParameters {
 
 impl private::Verify for RsaParameters {
     fn parse(&self, public_key: &[u8]) -> Result<ParsedKey, KeyRejected> {
-        match pss::PssOnly::from_spki(public_key) {
+        match pss::PssOnly::from_spki(public_key, 1024) {
             Some(key) => key.map(ParsedKey::RsaPss),
             None => PublicEngine::from_der(public_key).map(ParsedKey::Rsa),
         }
@@ -1127,7 +1127,7 @@ impl PublicEncryptingKey {
     /// One for an `id-RSASSA-PSS` key (RFC 4055) loads, but encrypting with it
     /// and encoding it fail.
     pub fn from_der(value: &[u8]) -> Result<Self, KeyRejected> {
-        if let Some(key) = pss::PssOnly::from_spki(value) {
+        if let Some(key) = pss::PssOnly::from_spki(value, 2048) {
             let key = key?.into_key();
             return Self::from_pkcs1(key.pkcs1(), key.rind.modulus_bits(), true);
         }
@@ -1197,6 +1197,9 @@ impl OaepPublicEncryptingKey {
         ciphertext: &'ciphertext mut [u8],
         label: Option<&[u8]>,
     ) -> Result<&'ciphertext mut [u8], Unspecified> {
+        let output = ciphertext
+            .get_mut(..self.ciphertext_size())
+            .ok_or(Unspecified)?;
         let encrypted = self
             .public_key
             .key(algorithm)?
@@ -1205,9 +1208,6 @@ impl OaepPublicEncryptingKey {
                 ::rind::rsa::OaepLabel::new(label.unwrap_or_default()),
             )
             .map_err(unspecified)?;
-        let output = ciphertext
-            .get_mut(..encrypted.as_ref().len())
-            .ok_or(Unspecified)?;
         output.copy_from_slice(encrypted.as_ref());
         Ok(output)
     }
