@@ -243,6 +243,31 @@ mod tests {
     }
 
     #[test]
+    fn stream_drains_a_partial_last_block() {
+        let key = ChaCha20::new(&[7; 32]);
+        let nonce = || ChaChaNonce::assume_unique_for_key([9; 12], u32::MAX);
+        let mut whole = [0x5au8; 64];
+        key.apply_keystream(nonce(), &mut whole).unwrap();
+
+        let mut stream = key.stream(nonce());
+        let mut split = [0x5au8; 65];
+        stream.apply_keystream(&mut split[..5]).unwrap();
+        // One byte past the block is refused, and takes none of its keystream.
+        assert_eq!(
+            stream.apply_keystream(&mut split[5..]),
+            Err(Error::WrongLength)
+        );
+        assert_eq!(split[5..], [0x5a; 60]);
+        stream.apply_keystream(&mut split[5..64]).unwrap();
+        assert_eq!(split[..64], whole);
+        assert_eq!(
+            stream.apply_keystream(&mut split[64..]),
+            Err(Error::WrongLength)
+        );
+        assert_eq!(split[64], 0x5a);
+    }
+
+    #[test]
     fn counter_end() {
         let key = ChaCha20::new(&[7; 32]);
         let nonce = [9; 12];

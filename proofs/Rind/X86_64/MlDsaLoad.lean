@@ -987,7 +987,7 @@ def Loaded {X Sig : Type} {n m : Usize} (P : mid.mldsa.Params X (Std.Array U8 n)
     (res : core.result.Result (mid.mldsa.KeyPair X (Std.Array U8 n) (Std.Array U8 m) Sig ×
       mid.mldsa.PublicKey X (Std.Array U8 n) (Std.Array U8 m) Sig) error.Error) : Prop :=
   (sk.length = m.val →
-    (V → ∃ kp pub, res = .Ok (kp, pub) ∧ kp.seed = none ∧ bv kp.secret_key.val = bv sk.val ∧
+    (V → ∃ kp pub, res = .Ok (kp, pub) ∧ kp.seed = .None ∧ bv kp.secret_key.val = bv sk.val ∧
       bv pub.bytes.val = pkS ∧ bv pub.key.tr.val = ((bv sk.val).drop 64).take 64 ∧
       MlDsaVerify.Owned P pub.key.expanded pub.bytes.to_slice ∧
       ∃ s, kp.expanded = some s ∧ Q s) ∧

@@ -100,10 +100,18 @@ theorem gcm_key_seal (he : ∃ e, low.entry.Entry.new_secret = ok e) (hJ : GcmKe
       obtain ⟨tag, rfl, hlen, henc⟩ := hr
       rw [hv] at henc
       simp only [uncurry_apply_pair, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+      apply WP.spec_bind (rind.spec.index_mut_from_spec tag (tagBytes k.tag_len) hle)
+      rintro ⟨s, back⟩ ⟨hs, hback⟩
+      apply WP.spec_bind (core.slice.Slice.fill.spec core.clone.CloneU8 s 0#u8 (by simp [WP.spec_ok]))
+      rintro s1 ⟨hs1, -⟩
       refine (WP.spec_ok _).2 ?_
       dsimp only
       rw [ite_eq_right hl, ← henc]
-      exact ⟨_, rfl, rfl, hlen, rfl, bvs_take ..⟩
+      refine ⟨_, rfl, rfl, hlen, rfl, ?_⟩
+      have ht : tag.val.length = 16 := tag.property
+      dsimp only
+      rw [hback s1 (by rw [← hs, ← hs1]), List.take_left' (by rw [List.length_take, ht]; exact Nat.min_eq_left hle)]
+      exact bvs_take ..
   | Err e =>
     simp only [aead.gcm.Key.aes_gcm, core.mem.manually_drop.ManuallyDrop.Insts.CoreOpsDerefDeref.deref, bind_ok]
     apply WP.spec_bind (Array.index_mut_SliceIndexRangeToUsizeSlice (Std.Array.repeat 16#usize 0#u8) _

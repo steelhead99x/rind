@@ -22,6 +22,8 @@ use super::ghash_nohw::NohwTable;
 use super::ghash_ssse3_x86_64::Ssse3Table;
 use crate::low;
 
+// Keep all-zero valid when drop wipes the whole enum.
+#[repr(u8)]
 #[derive(Clone)]
 pub(crate) enum GhashTable {
     Clmul(ClmulTable),
@@ -84,7 +86,7 @@ impl Drop for GhashTable {
     }
 }
 
-// SAFETY: all-zero is the `Clmul` variant of all-zero powers.
+// SAFETY: all-zero is the `Clmul` variant, at tag zero, of all-zero powers.
 unsafe impl low::generic::zeroise::Zeroable for GhashTable {}
 
 /// Powers of a GHASH key for PCLMULQDQ, on a CPU without VAES. Only a

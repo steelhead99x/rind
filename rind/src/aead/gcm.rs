@@ -152,15 +152,17 @@ impl<A: AesGcmAlgorithm> Key<A> {
             bytes: [0; TAG_LEN],
             len: self.tag_len(),
         };
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "tag.len is a TagLength's byte count, at most 16 = tag.bytes.len()"
+        )]
         match iv.0.try_into() {
             Ok(nonce) => {
                 let nonce = Nonce::assume_unique_for_key(nonce);
                 tag.bytes = self.key.seal_in_place_separate_tag(nonce, aad, in_out)?.0;
+                // `Tag` holds none of the bytes it leaves out.
+                tag.bytes[tag.len..].fill(0);
             }
-            #[expect(
-                clippy::indexing_slicing,
-                reason = "tag.len is a TagLength's byte count, at most 16 = tag.bytes.len()"
-            )]
             Err(_) => {
                 gcm_sealer::seal_any(self.aes_gcm(), iv.0, aad, in_out, &mut tag.bytes[..tag.len])?
             }
@@ -281,5 +283,28 @@ impl AsRef<[u8]> for Tag {
     )]
     fn as_ref(&self) -> &[u8] {
         &self.bytes[..self.len]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A truncated tag keeps none of the bytes it leaves out, whichever path
+    /// its IV's length takes.
+    #[test]
+    fn truncated_tag_holds_only_its_bytes() {
+        let full = Key::<Aes128Gcm>::new(&[1; 16], TagLength::Full);
+        let short = Key::<Aes128Gcm>::new(&[1; 16], TagLength::Truncated32);
+        for iv in [&[2; 12][..], &[2; 16]] {
+            let seal = |key: &Key<_>| {
+                let iv = Iv::assume_unique_for_key(iv).unwrap();
+                key.seal_in_place_separate_tag(iv, &[], &mut [3; 20])
+                    .unwrap()
+            };
+            let tag = seal(&short);
+            assert_eq!(tag.as_ref(), &seal(&full).as_ref()[..4]);
+            assert_eq!(tag.bytes[4..], [0; 12]);
+        }
     }
 }

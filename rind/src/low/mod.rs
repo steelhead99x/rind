@@ -225,6 +225,7 @@ mod generic {
     pub(crate) mod vg;
     #[cfg(feature = "alloc")]
     pub(super) mod zeroable_box;
+    pub(super) mod zeroable_option;
     pub(super) mod zeroise;
 }
 
@@ -320,6 +321,7 @@ pub(crate) use generic::reuse_none::ReuseCache;
 pub(crate) use generic::wait_once::WaitOnce;
 #[cfg(feature = "alloc")]
 pub(crate) use generic::zeroable_box::ZeroableBox;
+pub(crate) use generic::zeroable_option::ZeroableOption;
 pub(crate) use generic::zeroise::{
     Zeroable, ZeroableBorrow, ZeroableRef, zeroable, zeroise, zeroise_value,
 };

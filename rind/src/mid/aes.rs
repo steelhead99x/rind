@@ -620,6 +620,31 @@ mod tests {
     }
 
     #[test]
+    fn ctr_stream_drains_a_partial_last_block() {
+        let ctr = AesCtr::<Aes128, 32>::new(&[0; 16]);
+        let nonce = || CtrNonce::assume_unique_for_key([0xff; 16]);
+        let mut whole = [0x5au8; 16];
+        ctr.apply_keystream(nonce(), &mut whole).unwrap();
+
+        let mut stream = ctr.stream(nonce());
+        let mut split = [0x5au8; 17];
+        stream.apply_keystream(&mut split[..5]).unwrap();
+        // One byte past the block is refused, and takes none of its keystream.
+        assert_eq!(
+            stream.apply_keystream(&mut split[5..]),
+            Err(Error::WrongLength)
+        );
+        assert_eq!(split[5..], [0x5a; 12]);
+        stream.apply_keystream(&mut split[5..16]).unwrap();
+        assert_eq!(split[..16], whole);
+        assert_eq!(
+            stream.apply_keystream(&mut split[16..]),
+            Err(Error::WrongLength)
+        );
+        assert_eq!(split[16], 0x5a);
+    }
+
+    #[test]
     fn ctr_stream_refuses_small_width_overflow() {
         let ctr = AesCtr::<Aes128, 1>::new(&[0; 16]);
         let mut stream = ctr.stream(CtrNonce::assume_unique_for_key([0; 16]));

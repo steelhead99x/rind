@@ -279,6 +279,9 @@ args = [
     # symmetric family's `AlgorithmId`s take, since neither translation
     # imports the other.
     "--start-from crate::high::agreement::AlgorithmId",
+    # Likewise: the symmetric and ML-DSA families both hold one.
+    "--include crate::low::generic::zeroable_option::ZeroableOption",
+    "--start-from crate::low::generic::zeroable_option::ZeroableOption",
     # The key schedule's `Kem` holds one, and agreement's keys do.
     "--start-from crate::high::agreement::Algorithm",
 ]
@@ -550,6 +553,7 @@ args = [
 [groups.mldsa]
 args = [
     "--include crate::mid::mldsa",
+    "--include crate::low::generic::zeroable_option::ZeroableOption",
     "--include crate::high::signature::ml_dsa",
     "--include crate::mid::util::ByteArray",
     "--include crate::mid::util::{impl crate::mid::util::ByteArray for _}",
@@ -787,6 +791,7 @@ args = [
     # QUIC's header keys name the AES markers, whose impls read this.
     "--include crate::cipher::_::KEY_LEN",
     "--include crate::low::generic::zeroise::ZeroableBorrow",
+    "--include crate::low::generic::zeroable_option::ZeroableOption",
     "--include crate::low::generic::zeroise::_::new",
     "--include crate::low::generic::zeroise::_::get",
     "--include crate::mid::rng",
@@ -857,6 +862,7 @@ args = [
     "--include crate::aead::Nonce",
     "--include crate::aead::_::from_sequence",
     "--include crate::aead::NonceCounter",
+    "--include crate::low::generic::zeroable_option::ZeroableOption",
     "--include crate::aead::_::next",
     "--start-from crate::aead::_::next",
     "--include crate::aead::_::as_ref",

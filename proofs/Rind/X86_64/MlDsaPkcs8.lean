@@ -62,13 +62,13 @@ theorem valid_of_loaded {p : Params} {b : Bounds} {Ahat : List (List Poly)} {sk 
     (P : ParameterSet X (Std.Array U8 n) (Std.Array U8 m) (Std.Array U8 s))
     (kp : mid.mldsa.KeyPair X (Std.Array U8 n) (Std.Array U8 m) (Std.Array U8 s))
     (pub : mid.mldsa.PublicKey X (Std.Array U8 n) (Std.Array U8 m) (Std.Array U8 s))
-    (h : kp.seed = none ∧ bv kp.secret_key.val = sk ∧ bv pub.bytes.val = pkOfSk p Ahat sk ∧
+    (h : kp.seed = .None ∧ bv kp.secret_key.val = sk ∧ bv pub.bytes.val = pkOfSk p Ahat sk ∧
       bv pub.key.tr.val = skTr sk ∧ Owned P.midmldsaOperationsInst.ParamsInst pub.key.expanded pub.bytes.to_slice ∧
       ∃ a, kp.expanded = some a ∧ Holds p b sk a) :
     Valid P ⟨kp, pub⟩ p b none (pkOfSk p Ahat sk) sk := by
   obtain ⟨hs, hsk, hpk, ht, ho, he⟩ := h
   have htr : skTr sk = pkTr (pkOfSk p Ahat sk) := hv.2.2.2
-  exact ⟨by simp [hs], hpk, ht.trans htr, htr, ho, ⟨hsk, he⟩, Ahat, hA⟩
+  exact ⟨by simp [heldSeed, hs], hpk, ht.trans htr, htr, ho, ⟨hsk, he⟩, Ahat, hA⟩
 
 private theorem slice_ne (x y : Slice U8) :
     core.cmp.impls.PartialEqShared.ne (Slice.Insts.CoreCmpPartialEqSlice core.cmp.PartialEqU8) x y ⦃ b =>

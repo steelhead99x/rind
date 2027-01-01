@@ -289,6 +289,15 @@ theorem xchacha20_poly1305_cipher_seal (k : mid.xchacha20poly1305.XChaCha20Poly1
   apply WP.spec_bind (sole_spec aad)
   rintro (_ | s) ⟨hnone, hsome⟩
   · simp only [he, bind_ok]
+    apply WP.spec_bind (check_lengths_spec aad inout.len)
+    rintro _ rfl
+    rw [Slice.len_val]
+    by_cases hR : TooLong aad inout.length
+    · simp only [hR, ite_true, core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from,
+        bind_tc_ok, WP.spec_ok, CipherSeals]
+      exact ⟨trivial, trivial⟩
+    simp only [ite_eq_right hR, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     apply WP.spec_bind (subkey_spec k nonce)
     rintro ⟨sk, sn⟩ hsk
     simp only [mid.chacha20poly1305.ChaCha20Poly1305.new, low.ct.secret_slice, Array.to_slice_mut,
@@ -319,6 +328,15 @@ theorem xchacha20_poly1305_cipher_open (k : mid.xchacha20poly1305.XChaCha20Poly1
   apply WP.spec_bind (sole_spec aad)
   rintro (_ | s) ⟨hnone, hsome⟩
   · simp only [he, bind_ok]
+    apply WP.spec_bind (check_lengths_spec aad inout.len)
+    rintro _ rfl
+    rw [Slice.len_val]
+    by_cases hR : TooLong aad inout.length
+    · simp only [hR, ite_true, core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from,
+        bind_tc_ok, WP.spec_ok, CipherOpens]
+      exact ⟨trivial, trivial⟩
+    simp only [ite_eq_right hR, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     apply WP.spec_bind (subkey_spec k nonce)
     rintro ⟨sk, sn⟩ hsk
     simp only [mid.chacha20poly1305.ChaCha20Poly1305.new, low.ct.secret_slice, Array.to_slice_mut,
@@ -363,25 +381,32 @@ private theorem random_fill {rr : core.result.Result Unit getrandom.error.Error}
       mid.rng.RandomSourceSystemRandom.fill.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once]
 
 /-- Sealing in place with a separate tag, when the system's random source fills
-the nonce with `nonce`: it fails if the source does, and refuses past the
-limits, leaving the message either way. Otherwise it returns `nonce` with
+the nonce with `nonce`: past the limits it refuses, and it fails if the source
+does, leaving the message either way. Otherwise it returns `nonce` with
 draft-irtf-cfrg-xchacha-03's ciphertext and tag. -/
 theorem randomized_nonce_key_seal_separate_tag (k : aead.RandomizedNonceKey) (aad : Slice (Slice U8))
     (in_out : Slice U8) (h : SealsAad aad in_out.length) (had : ∀ p ∈ aad.val, p.length < 2 ^ 63)
     (rr : core.result.Result Unit getrandom.error.Error) (nonce : Slice U8)
     (hfill : getrandom.fill (Std.Array.repeat 24#usize 0#u8).to_slice = ok (rr, nonce)) :
     aead.RandomizedNonceKey.seal_in_place_separate_tag k aad in_out ⦃ r =>
-      match (generalizing := false) rr with
-      | .Err _ => r = (.Err .RngFailed, in_out)
-      | .Ok _ =>
-        if TooLong aad in_out.length then r = (.Err .WrongLength, in_out)
-        else ∃ (n : aead.RandomNonce) (tag : aead.Tag), r.1 = .Ok (n, tag) ∧ n.val = nonce.val ∧
+      if TooLong aad in_out.length then r = (.Err .WrongLength, in_out)
+      else match (generalizing := false) rr with
+        | .Err _ => r = (.Err .RngFailed, in_out)
+        | .Ok _ => ∃ (n : aead.RandomNonce) (tag : aead.Tag), r.1 = .Ok (n, tag) ∧ n.val = nonce.val ∧
           r.2.length = in_out.length ∧ (bvs r.2.val, bvs tag.val) =
             chacha20poly1305.xchacha chacha20poly1305.seal
               (randomKey k) (bvs nonce.val) (bvs (joined aad)) (bvs in_out.val) ⦄ := by
   have hn : nonce.length = 24 := getrandom.fill_length hfill
   unfold aead.RandomizedNonceKey.seal_in_place_separate_tag
-  simp only [lift, Std.Array.to_slice_mut, bind_ok, uncurry_apply_pair]
+  apply WP.spec_bind (check_lengths_spec aad in_out.len)
+  rintro _ rfl
+  rw [Slice.len_val]
+  by_cases hR : TooLong aad in_out.length
+  · simp only [hR, ite_true, core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from,
+      bind_tc_ok, WP.spec_ok]
+  simp only [hR, ite_false, core.result.Result.Insts.CoreOpsTry.branch, lift, Std.Array.to_slice_mut, bind_ok,
+    uncurry_apply_pair]
   apply WP.spec_bind (random_fill hfill)
   rintro ⟨r, u, s2⟩ ⟨hr, hs2⟩
   dsimp only at hr hs2
@@ -397,17 +422,11 @@ theorem randomized_nonce_key_seal_separate_tag (k : aead.RandomizedNonceKey) (aa
   have hfrom : ((Std.Array.repeat 24#usize 0#u8).from_slice s2).val = s2.val :=
     Std.Array.from_slice_val _ _ hn
   simp only [CipherSeals] at hr
-  by_cases hR : TooLong aad in_out.length
-  · simp only [hR, ite_true] at hr ⊢
-    obtain ⟨rfl, rfl⟩ := hr
-    simp only [uncurry_apply_pair, bind_ok,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from,
-      bind_tc_ok, WP.spec_ok]
-  · simp only [hR, ite_false] at hr ⊢
-    obtain ⟨rfl, hcl, henc⟩ := hr
-    simp only [uncurry_apply_pair, bind_ok]
-    rw [hfrom] at henc
-    exact (WP.spec_ok _).2 ⟨_, _, rfl, hfrom, hcl, henc⟩
+  simp only [hR, ite_false] at hr
+  obtain ⟨rfl, hcl, henc⟩ := hr
+  simp only [uncurry_apply_pair, bind_ok]
+  rw [hfrom] at henc
+  exact (WP.spec_ok _).2 ⟨_, _, rfl, hfrom, hcl, henc⟩
 
 /-- Sealing through any buffer `InOut`, when the system's random source fills
 the nonce with `nonce`: past the limits it refuses, and it fails if the source

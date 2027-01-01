@@ -810,7 +810,7 @@ theorem sealing_step_spec (s : high.hpke.Sealing) :
 
 /-- `NonceCounter::new` starts from sequence number 0 under `iv`. -/
 theorem nonce_counter_new_spec (iv : Std.Array U8 12#usize) :
-    symmetric.aead.NonceCounter.new iv ⦃ c => c.iv = iv ∧ c.next = some 0#u64 ⦄ := by
+    symmetric.aead.NonceCounter.new iv ⦃ c => c.iv = iv ∧ c.next = .Some 0#u64 ⦄ := by
   simp [symmetric.aead.NonceCounter.new, WP.spec_ok]
 
 /-- `NonceCounter::next` gives its sequence number's nonce, as HPKE computes
@@ -818,34 +818,34 @@ it, and moves to the next number, or to none after 2^64 - 1. With none left it
 fails, and stays so. -/
 theorem nonce_counter_next_spec (c : symmetric.aead.NonceCounter) :
     aead.NonceCounter.impl.next c ⦃ r => match (generalizing := false) c.next with
-      | none => r = (.Err .MessageLimitReached, c)
-      | some seq => r.2.iv = c.iv ∧
+      | .None => r = (.Err .MessageLimitReached, c)
+      | .Some seq => r.2.iv = c.iv ∧
           (∃ n, r.1 = .Ok n ∧ bv n.val = computeNonce (bv c.iv.val) seq.bv) ∧
-          r.2.next.map (·.val) = if seq.val < 2 ^ 64 - 1 then some (seq.val + 1) else none ⦄ := by
+          match r.2.next with
+          | .None => seq.val = 2 ^ 64 - 1
+          | .Some next => next.val = seq.val + 1 ⦄ := by
   obtain ⟨iv, next⟩ := c
   unfold aead.NonceCounter.impl.next
   cases next with
-  | none =>
-    simp [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-      core.convert.FromSame.from, WP.spec_ok]
-  | some seq =>
+  | None => simp [WP.spec_ok]
+  | Some seq =>
     have h := U64.checked_add_bv_spec seq 1#u64
-    simp only [lift, bind_ok, core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch]
-    apply WP.spec_bind (nonce_spec iv seq)
-    intro n hn
-    refine (WP.spec_ok _).2 ⟨rfl, ⟨n, rfl, hn⟩, ?_⟩
-    dsimp only
+    simp only [lift, bind_ok]
     cases he : seq.checked_add 1#u64 with
     | none =>
       rw [he] at h
       simp [U64.max_eq] at h
-      rw [ite_eq_right (by omega)]
-      rfl
+      simp only [bind_ok]
+      apply WP.spec_bind (nonce_spec iv seq)
+      intro n hn
+      exact (WP.spec_ok _).2 ⟨rfl, ⟨n, rfl, hn⟩, by scalar_tac⟩
     | some next =>
       rw [he] at h
       simp [U64.max_eq] at h
-      rw [ite_eq_left (by omega), Option.map_some, h.2.1]
+      simp only [bind_ok]
+      apply WP.spec_bind (nonce_spec iv seq)
+      intro n hn
+      exact (WP.spec_ok _).2 ⟨rfl, ⟨n, rfl, hn⟩, h.2.1⟩
 
 /-- The draft's SHAKE256 LabeledDerive, for both ML-KEM's 64-byte d || z
 and X-Wing's 32-byte seed. -/

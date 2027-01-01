@@ -184,6 +184,8 @@ unsafe impl low::generic::zeroise::Zeroable for AesDecKey {}
 /// 5.3.5, which only a `HaveAesHardware` token builds: the encryption round
 /// keys reversed, all but the outer two through InvMixColumns, laid out as
 /// aws-lc's `aes_hw_set_decrypt_key` writes them.
+// Keep all-zero valid when drop wipes the enum that holds this one.
+#[repr(u8)]
 pub(crate) enum HwDecKey {
     Aes128(AesKey128),
     Aes192(AesKey192),
@@ -202,6 +204,8 @@ impl HwDecKey {
 }
 
 /// A key for AES-NI.
+// Keep all-zero valid when drop wipes the enum that holds this one.
+#[repr(u8)]
 #[derive(Clone)]
 pub(crate) enum HwKey {
     Aes128(AesKey128),

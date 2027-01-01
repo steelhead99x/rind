@@ -185,6 +185,20 @@ pub struct KeyPair<P: ParameterSet> {
     public: PublicKey<P>,
 }
 
+// A key pair's drop wipes each field whole, so it must hold no padding between
+// or after them, which no wipe would reach.
+const _: () = {
+    macro_rules! unpadded {
+        ($($p:ty),*) => {$(
+            assert!(
+                size_of::<KeyPair<$p>>()
+                    == size_of::<mldsa::KeyPair<$p>>() + size_of::<PublicKey<$p>>()
+            );
+        )*};
+    }
+    unpadded!(MlDsa44, MlDsa65, MlDsa87);
+};
+
 /// The FIPS 204 public key in a `SubjectPublicKeyInfo` naming `oid` with
 /// absent parameters (RFC 9881).
 fn decode_spki<'a>(der: &'a [u8], oid: &asn1::ObjectId) -> Result<&'a [u8], Error> {

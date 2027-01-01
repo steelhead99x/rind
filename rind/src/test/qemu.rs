@@ -55,6 +55,10 @@ pub(crate) fn ct_qemu_aes() {
             let (mut wrapped, mut unwrapped) = ([0; 32], [0; 24]);
             kek.wrap_key(&s[..20], &mut wrapped).unwrap();
             black_box(kek.unwrap_key(&wrapped, &mut unwrapped).is_ok());
+            // A key of one block or less is encrypted on its own, not wrapped.
+            let (mut wrapped, mut unwrapped) = ([0; 16], [0; 8]);
+            kek.wrap_key(&s[..5], &mut wrapped).unwrap();
+            black_box(kek.unwrap_key(&wrapped, &mut unwrapped).is_ok());
         });
     }
 

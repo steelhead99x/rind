@@ -7,6 +7,7 @@ use crate::low::zero_bytes;
 
 /// Writes zeroes over the whole of the `v` slice.
 pub(crate) fn zeroise<T: Zeroable>(v: &mut [T]) {
+    check_zeroable::<T>();
     // SAFETY: `v` is `size_of_val(v)` writable bytes, and `T: Zeroable`
     // makes all-zero bytes a valid `T`.
     unsafe { zero_bytes(v.as_mut_ptr().cast(), size_of_val(v)) };
@@ -14,14 +15,19 @@ pub(crate) fn zeroise<T: Zeroable>(v: &mut [T]) {
 
 /// Writes zeroes over the whole of the `v` value.
 pub(crate) fn zeroise_value<T: Zeroable>(v: &mut T) {
-    // Checks `T`'s `Zeroable` claim against its layout: the compiler refuses
-    // a constant that is not a valid value of its type.
+    check_zeroable::<T>();
+    // SAFETY: as above, for the `size_of::<T>()` bytes of `v`.
+    unsafe { zero_bytes((v as *mut T).cast(), size_of::<T>()) };
+}
+
+/// Checks `T`'s `Zeroable` claim against its layout as `T` is compiled: the
+/// compiler refuses a constant that is not a valid value of its type.
+#[inline(always)]
+const fn check_zeroable<T: Zeroable>() {
     const {
         // SAFETY: `T: Zeroable` makes all-zero bytes a valid `T`.
         ManuallyDrop::new(unsafe { MaybeUninit::<T>::zeroed().assume_init() })
     };
-    // SAFETY: as above, for the `size_of::<T>()` bytes of `v`.
-    unsafe { zero_bytes((v as *mut T).cast(), size_of::<T>()) };
 }
 
 /// Marker trait for types whose all-bits-zero value is valid, which a wipe

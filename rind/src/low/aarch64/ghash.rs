@@ -8,6 +8,8 @@ use super::ghash_neon_armv8::NeonTable;
 use super::ghash_pmull;
 use crate::low;
 
+// Keep all-zero valid when a key's drop wipes the value that holds this one.
+#[repr(u8)]
 #[derive(Clone)]
 pub(crate) enum GhashTable {
     Pmull(PmullTable),
