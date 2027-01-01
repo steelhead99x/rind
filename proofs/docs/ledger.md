@@ -131,7 +131,8 @@ Standalone assembly pins use `#check_spec_boundary` in
 each architecture's `Boundary/<Family>.lean`, which also names a constant-time
 theorem for every described call a rule covers. The check follows
 structure fields, types and definitions visible in Lean's environment and
-rejects dependencies on `VerifiedGarbage.Spec` modules. Theorem bodies can
+rejects dependencies on `VerifiedGarbage.Spec` modules, in the rule and in
+the constant-time theorems it names, with no exception. Theorem bodies can
 use VG for checked equivalences. The replay allowlist also covers calling rules whose types reference VG.
 
 A calling rule, `Linked c → Sound c`, proves `False` if it covers a call with no

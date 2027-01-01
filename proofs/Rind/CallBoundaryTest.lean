@@ -2,6 +2,7 @@ module
 public import Rind.CallBoundary
 public import Aeneas.Std.Scalar.Notations
 public import VerifiedGarbage.TCB.X86_64.Isa
+public import VerifiedGarbage.Spec.Sha512
 @[expose] public section
 
 /-! `#check_spec_boundary` refuses a calling rule unless a theorem shows every
@@ -63,6 +64,13 @@ theorem good {α} {c : Call α} (h : Good c) : rind.abi.Possible c := by
   cases h <;> exact ⟨⟨start, trivial, trivial⟩, fun _ _ _ _ => ⟨_, rfl⟩⟩
 
 #check_spec_boundary GoodRule using good
+
+/-- A constant-time theorem may not lean on VG's specification either, even on a table of constants. -/
+theorem specTable : VG.Spec.Sha512.Ks = VG.Spec.Sha512.Ks := rfl
+
+/-- error: rind.boundary.test.specTable depends on VG specification VG.Spec.Sha512.Ks -/
+#guard_msgs in
+#check_spec_boundary GoodRule using good timed [specTable]
 
 /--
 error: rind.boundary.test.GoodRule needs a theorem that every call it covers is `rind.abi.Possible`, named after `using`

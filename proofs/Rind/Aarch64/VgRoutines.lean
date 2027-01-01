@@ -188,8 +188,9 @@ theorem rsa : release.vg.vg_rsa_public_precompute.ConstantTime
       exact congrArg (List.map BitVec.toNat) same.2
 
 theorem sha512 : release.vg.vg_sha512_compress_sha512.ConstantTime
-    (Described sha512_compress_code 0 sha512CompressInputs.pre) (Public [0, 1, 2, 3]) :=
-  released Linked.vg_sha512_compress_sha512_sail rfl sha512_released sha512_ready rfl fun rel rel' _ same =>
+    (Described sha512CompressProgram 0 sha512CompressInputs.pre) (Public [0, 1, 2, 3]) :=
+  -- `sha512_compress_code` reads its round constants from VG's specification.
+  (show sha512CompressProgram = sha512_compress_code from rfl) ▸ released Linked.vg_sha512_compress_sha512_sail rfl sha512_released sha512_ready rfl fun rel rel' _ same =>
     ⟨gpr same rel rel', gpr same rel rel', gpr same rel rel', gpr same rel rel',
       rel.sp.symm.trans (same.1.2.trans rel'.sp)⟩
 

@@ -25,9 +25,6 @@ def checkSpecBoundary (root : Name) (visited : NameSet) : CoreM NameSet := do
     if seen.contains name then continue
     seen := seen.insert name
     let some decl := env.find? name | throwError "unknown dependency {name} of {root}"
-    -- The round constants are data used to build machine-code bytes. Keep
-    -- checking every other dependency of the generated program.
-    if name == `VG.Spec.Sha512.Ks then continue
     if let some idx := env.getModuleIdxFor? name then
       if (`VerifiedGarbage.Spec).isPrefixOf env.header.moduleNames[idx.toNat]! then
         throwError "{root} depends on VG specification {name}"

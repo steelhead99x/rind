@@ -108,10 +108,12 @@ def checkExemptions (exempt : List Exemption) (rulePrefix : Name) : MetaM Unit :
 
 /-- Refuse a calling rule unless `witness` shows every call it covers possible,
 or `exempt` lists it. What the witness must prove is the rule itself with
-`Possible` in place of `Sound`. -/
+`Possible` in place of `Sound`. Neither the rule nor a `timed` theorem may
+state anything over VG's specifications. -/
 def requirePossible (exempt : List Exemption) (root : Name) (witness : Option Name)
     (timed : List Name := []) : MetaM Unit := do
   let seen ← checkSpecBoundary root {}
+  let _ ← timed.foldlM (fun seen thm => checkSpecBoundary thm seen) seen
   let info ← getConstInfo root
   let rule := statement info
   forallTelescope rule fun args result => do
