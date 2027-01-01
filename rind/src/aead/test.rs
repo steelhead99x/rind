@@ -9,7 +9,7 @@ fn nonce_counter_runs_out() {
     let iv = [0x5a; 12];
     let mut nonces = NonceCounter {
         iv,
-        next: Some(u64::MAX - 1),
+        next: ZeroableOption::Some(u64::MAX - 1),
     };
     for seq in [u64::MAX - 1, u64::MAX] {
         let nonce = nonces.next().unwrap();
@@ -18,6 +18,15 @@ fn nonce_counter_runs_out() {
     for _ in 0..2 {
         assert_eq!(nonces.next().err(), Some(Error::MessageLimitReached));
     }
+}
+
+/// A wiped counter has no nonce left, rather than starting again from 0.
+#[test]
+fn wiped_nonce_counter_gives_no_nonce() {
+    let mut nonces = NonceCounter::new(&[0x5a; 12]);
+    zeroise_value(&mut nonces);
+    assert_eq!(nonces.iv, [0; 12]);
+    assert_eq!(nonces.next().err(), Some(Error::MessageLimitReached));
 }
 
 // Walking the parts takes stack for the logarithm of their number, where a walk

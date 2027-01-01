@@ -376,7 +376,7 @@ private theorem valid {X : Type} {n m s : Usize} (S : high.signature.ml_dsa.Para
   obtain ⟨sk', rfl⟩ := bytes_exists (n := m) sk (hsk.trans hm.symm)
   obtain ⟨tr, ht⟩ := hash64 (bv pk'.val)
   obtain ⟨c, _, hc⟩ := Owned.new
-  exact ⟨⟨⟨some ξ, sk', some ex⟩, ⟨pk', ⟨tr, c⟩⟩⟩,
+  exact ⟨⟨⟨.Some ξ, sk', some ex⟩, ⟨pk', ⟨tr, c⟩⟩⟩,
     MlDsaStream.valid_of_expanded hg ⟨rfl, rfl, rfl, ht, hc _ _, ex, rfl, hex⟩⟩
 
 end key

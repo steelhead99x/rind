@@ -63,6 +63,8 @@ impl AesKey {
 }
 
 /// A key for the AES instructions.
+// Keep all-zero valid when drop wipes the enum that holds this one.
+#[repr(u8)]
 #[derive(Clone)]
 pub(crate) enum HwKey {
     Aes128(AesKey128),
@@ -148,6 +150,8 @@ pub(crate) struct AlignedRoundKeys<const N: usize>(pub(super) [RoundKey; N]);
 /// Round keys for `aesd` in the equivalent inverse cipher, FIPS 197 section
 /// 5.3.5, which only a `HaveCryptoExt` token builds: the encryption round
 /// keys reversed, all but the outer two through InvMixColumns.
+// Keep all-zero valid when drop wipes the enum that holds this one.
+#[repr(u8)]
 pub(crate) enum HwDecKey {
     Aes128(AlignedRoundKeys<11>),
     Aes192(AlignedRoundKeys<13>),

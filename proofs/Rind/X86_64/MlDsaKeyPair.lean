@@ -82,7 +82,7 @@ theorem from_seed_spec (hent : ∃ e, low.entry.Entry.new_secret = ok e)
       expanded.length = E.val → mid.mldsa.keygen P.ParamsInst seed pk sk expanded ⦃ r =>
         bv r.1.val = pkS ∧ bv r.2.1.val = skS ∧ r.1.length = pk.length ∧ r.2.1.length = sk.length ∧
           Q r.2.2 ⦄) :
-    mid.mldsa.KeyPair.from_seed P seed ⦃ r => r.1.seed = some seed ∧ bv r.1.secret_key.val = skS ∧
+    mid.mldsa.KeyPair.from_seed P seed ⦃ r => r.1.seed = .Some seed ∧ bv r.1.secret_key.val = skS ∧
       bv r.2.bytes.val = pkS ∧ bv r.2.key.tr.val = (skS.drop 64).take 64 ∧
       MlDsaVerify.Owned P.ParamsInst r.2.key.expanded r.2.bytes.to_slice ∧
       ∃ s, r.1.expanded = some s ∧ Q s ⦄ := by
@@ -147,7 +147,7 @@ theorem pair_from_seed_87 (h : RunsSha3) (hmcdt : ∃ g, low.mcdt.Mcdt.enter = o
     (hent : ∃ e, low.entry.Entry.new_secret = ok e)
     (seed : Std.Array U8 32#usize) (b : Bounds) (pkS skS : List Byte)
     (hgen : keyGenInternal mlDsa87 b (bv seed.val) = some (pkS, skS)) :
-    mid.mldsa.KeyPair.from_seed ops87 seed ⦃ r => r.1.seed = some seed ∧ bv r.1.secret_key.val = skS ∧
+    mid.mldsa.KeyPair.from_seed ops87 seed ⦃ r => r.1.seed = .Some seed ∧ bv r.1.secret_key.val = skS ∧
       bv r.2.bytes.val = pkS ∧ bv r.2.key.tr.val = pkTr pkS ∧
       MlDsaVerify.Owned params87 r.2.key.expanded r.2.bytes.to_slice ∧
       ∃ s, r.1.expanded = some s ∧ Holds mlDsa87 b skS s ⦄ := by
@@ -161,7 +161,7 @@ theorem pair_from_seed_65 (h : RunsSha3) (hmcdt : ∃ g, low.mcdt.Mcdt.enter = o
     (hent : ∃ e, low.entry.Entry.new_secret = ok e)
     (seed : Std.Array U8 32#usize) (b : Bounds) (pkS skS : List Byte)
     (hgen : keyGenInternal mlDsa65 b (bv seed.val) = some (pkS, skS)) :
-    mid.mldsa.KeyPair.from_seed ops65 seed ⦃ r => r.1.seed = some seed ∧ bv r.1.secret_key.val = skS ∧
+    mid.mldsa.KeyPair.from_seed ops65 seed ⦃ r => r.1.seed = .Some seed ∧ bv r.1.secret_key.val = skS ∧
       bv r.2.bytes.val = pkS ∧ bv r.2.key.tr.val = pkTr pkS ∧
       MlDsaVerify.Owned params65 r.2.key.expanded r.2.bytes.to_slice ∧
       ∃ s, r.1.expanded = some s ∧ Holds mlDsa65 b skS s ⦄ := by
@@ -175,7 +175,7 @@ theorem pair_from_seed_44 (h : RunsSha3) (hmcdt : ∃ g, low.mcdt.Mcdt.enter = o
     (hent : ∃ e, low.entry.Entry.new_secret = ok e)
     (seed : Std.Array U8 32#usize) (b : Bounds) (pkS skS : List Byte)
     (hgen : keyGenInternal mlDsa44 b (bv seed.val) = some (pkS, skS)) :
-    mid.mldsa.KeyPair.from_seed ops44 seed ⦃ r => r.1.seed = some seed ∧ bv r.1.secret_key.val = skS ∧
+    mid.mldsa.KeyPair.from_seed ops44 seed ⦃ r => r.1.seed = .Some seed ∧ bv r.1.secret_key.val = skS ∧
       bv r.2.bytes.val = pkS ∧ bv r.2.key.tr.val = pkTr pkS ∧
       MlDsaVerify.Owned params44 r.2.key.expanded r.2.bytes.to_slice ∧
       ∃ s, r.1.expanded = some s ∧ Holds mlDsa44 b skS s ⦄ := by
@@ -183,6 +183,12 @@ theorem pair_from_seed_44 (h : RunsSha3) (hmcdt : ∃ g, low.mcdt.Mcdt.enter = o
   rw [← stored_tr _ _ _ _ _ hgen]
   exact from_seed_spec hent ops44 impl44.pk gen44 (by decide) E hE seed pkS skS _
     fun pk sk ex hpl hsl hel => keygen_44 h hmcdt seed pk sk ex hpl hsl (by rw [hel, hEv]; rfl) b pkS skS hgen
+
+/-- The seed a key pair keeps, if it has one. -/
+def heldSeed {X PK SK Sig : Type} (kp : mid.mldsa.KeyPair X PK SK Sig) : Option (Std.Array U8 32#usize) :=
+  match kp.seed with
+  | .None => none
+  | .Some seed => some seed
 
 /-- What a key pair expanded from seed `ξ` holds: `ξ`, the private key `sk`,
 the public key `pk` with `tr = H(pk, 64)`, as `MlDsaApi`'s verification
@@ -192,7 +198,7 @@ def Expanded {X Sig : Type} {n m : Usize}
     (P : high.signature.ml_dsa.ParameterSet X (Std.Array U8 n) (Std.Array U8 m) Sig)
     (kp : high.signature.ml_dsa.KeyPair X (Std.Array U8 n) (Std.Array U8 m) Sig) (ξ pkS skS : List Byte)
     (Q : Slice Coeffs → Prop) : Prop :=
-  kp.pair.seed.map (fun s => bv s.val) = some ξ ∧ bv kp.pair.secret_key.val = skS ∧
+  (heldSeed kp.pair).map (fun s => bv s.val) = some ξ ∧ bv kp.pair.secret_key.val = skS ∧
     bv (mid.mldsa.PublicKey.bytes kp.public).val = pkS ∧
     bv (mid.mldsa.PublicKey.key kp.public).tr.val = pkTr (bv (mid.mldsa.PublicKey.bytes kp.public).val) ∧
     MlDsaVerify.Owned P.midmldsaOperationsInst.ParamsInst (mid.mldsa.PublicKey.key kp.public).expanded
@@ -205,7 +211,7 @@ theorem from_parts_expanded {X Sig : Type} {n m : Usize}
     (seed : Std.Array U8 32#usize) (pkS skS : List Byte) (Q : Slice Coeffs → Prop)
     (p : mid.mldsa.KeyPair X (Std.Array U8 n) (Std.Array U8 m) Sig ×
       mid.mldsa.PublicKey X (Std.Array U8 n) (Std.Array U8 m) Sig)
-    (hp : p.1.seed = some seed ∧ bv p.1.secret_key.val = skS ∧ bv p.2.bytes.val = pkS ∧
+    (hp : p.1.seed = .Some seed ∧ bv p.1.secret_key.val = skS ∧ bv p.2.bytes.val = pkS ∧
       bv p.2.key.tr.val = pkTr pkS ∧
       MlDsaVerify.Owned P.midmldsaOperationsInst.ParamsInst p.2.key.expanded p.2.bytes.to_slice ∧
       ∃ s, p.1.expanded = some s ∧ Q s) :
@@ -215,7 +221,7 @@ theorem from_parts_expanded {X Sig : Type} {n m : Usize}
   simp only at hs hsk hpk htr hco hq
   simp only [high.signature.ml_dsa.KeyPair.from_parts, uncurry_apply_pair, WP.spec_ok, Expanded]
   refine ⟨?_, hsk, hpk, ?_, hco, hq⟩
-  · rw [hs]; rfl
+  · rw [heldSeed, hs]; rfl
   · rw [hpk]; exact htr
 
 /-- `KeyPair::from_pkcs8_seed` passes a 32-byte seed to the infallible
@@ -224,7 +230,7 @@ theorem api_from_seed_spec {X Sig : Type} {n m : Usize}
     (P : high.signature.ml_dsa.ParameterSet X (Std.Array U8 n) (Std.Array U8 m) Sig)
     (seed : Slice U8) (pkS skS : List Byte) (Q : Slice Coeffs → Prop)
     (hmid : ∀ a : Std.Array U8 32#usize, a.val = seed.val →
-      mid.mldsa.KeyPair.from_seed P.midmldsaOperationsInst a ⦃ r => r.1.seed = some a ∧
+      mid.mldsa.KeyPair.from_seed P.midmldsaOperationsInst a ⦃ r => r.1.seed = .Some a ∧
         bv r.1.secret_key.val = skS ∧ bv r.2.bytes.val = pkS ∧ bv r.2.key.tr.val = pkTr pkS ∧
         MlDsaVerify.Owned P.midmldsaOperationsInst.ParamsInst r.2.key.expanded r.2.bytes.to_slice ∧
         ∃ s, r.1.expanded = some s ∧ Q s ⦄) :
@@ -259,7 +265,7 @@ theorem api_generate_spec (hent : ∃ e, low.entry.Entry.new_secret = ok e) {X S
     (hfill : getrandom.fill (Std.Array.repeat 32#usize 0#u8).to_slice = ok (r, out))
     (pkS skS : List Byte) (Q : Slice Coeffs → Prop)
     (hmid : ∀ a : Std.Array U8 32#usize, a.val = out.val →
-      mid.mldsa.KeyPair.from_seed P.midmldsaOperationsInst a ⦃ r => r.1.seed = some a ∧
+      mid.mldsa.KeyPair.from_seed P.midmldsaOperationsInst a ⦃ r => r.1.seed = .Some a ∧
         bv r.1.secret_key.val = skS ∧ bv r.2.bytes.val = pkS ∧ bv r.2.key.tr.val = pkTr pkS ∧
         MlDsaVerify.Owned P.midmldsaOperationsInst.ParamsInst r.2.key.expanded r.2.bytes.to_slice ∧
         ∃ s, r.1.expanded = some s ∧ Q s ⦄) :
@@ -354,7 +360,7 @@ theorem api_from_seed_returns {X Sig : Type} {n m : Usize}
     (seed : Slice U8) (p : Params) (Q : Bounds → List Byte → Slice Coeffs → Prop)
     (hmid : ∀ b pkS skS, keyGenInternal p b (bv seed.val) = some (pkS, skS) →
       ∀ a : Std.Array U8 32#usize, a.val = seed.val →
-      mid.mldsa.KeyPair.from_seed P.midmldsaOperationsInst a ⦃ r => r.1.seed = some a ∧
+      mid.mldsa.KeyPair.from_seed P.midmldsaOperationsInst a ⦃ r => r.1.seed = .Some a ∧
         bv r.1.secret_key.val = skS ∧ bv r.2.bytes.val = pkS ∧ bv r.2.key.tr.val = pkTr pkS ∧
         MlDsaVerify.Owned P.midmldsaOperationsInst.ParamsInst r.2.key.expanded r.2.bytes.to_slice ∧
         ∃ s, r.1.expanded = some s ∧ Q b skS s ⦄)
@@ -395,7 +401,7 @@ theorem api_generate_returns (hent : ∃ e, low.entry.Entry.new_secret = ok e) {
     (p : Params) (Q : Bounds → List Byte → Slice Coeffs → Prop)
     (hmid : ∀ b pkS skS, keyGenInternal p b (bv out.val) = some (pkS, skS) →
       ∀ a : Std.Array U8 32#usize, a.val = out.val →
-      mid.mldsa.KeyPair.from_seed P.midmldsaOperationsInst a ⦃ r => r.1.seed = some a ∧
+      mid.mldsa.KeyPair.from_seed P.midmldsaOperationsInst a ⦃ r => r.1.seed = .Some a ∧
         bv r.1.secret_key.val = skS ∧ bv r.2.bytes.val = pkS ∧ bv r.2.key.tr.val = pkTr pkS ∧
         MlDsaVerify.Owned P.midmldsaOperationsInst.ParamsInst r.2.key.expanded r.2.bytes.to_slice ∧
         ∃ s, r.1.expanded = some s ∧ Q b skS s ⦄)

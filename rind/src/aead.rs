@@ -7,7 +7,7 @@ use core::panic::{RefUnwindSafe, UnwindSafe};
 use sealed::{Cipher, Internal, SealState};
 
 use crate::Error;
-use crate::low::{Entry, ZeroableBorrow, zeroable, zeroise_value};
+use crate::low::{Entry, ZeroableBorrow, ZeroableOption, zeroable, zeroise_value};
 use crate::mid::aes_gcm::AesGcm;
 use crate::mid::rng::{RandomSource, SystemRandom};
 use crate::mid::xchacha20poly1305::XChaCha20Poly1305;
@@ -628,7 +628,7 @@ impl fmt::Debug for Nonce {
 pub struct NonceCounter {
     iv: [u8; NONCE_LEN],
     /// The next nonce's sequence number, or `None` once all are used.
-    next: Option<u64>,
+    next: ZeroableOption<u64>,
 }
 
 impl NonceCounter {
@@ -641,7 +641,7 @@ impl NonceCounter {
     pub fn new(iv: &[u8; 12]) -> Self {
         Self {
             iv: *iv,
-            next: Some(0),
+            next: ZeroableOption::Some(0),
         }
     }
 
@@ -653,8 +653,13 @@ impl NonceCounter {
         reason = "an iterator would end in `None`, which a caller may take for a message without a nonce"
     )]
     pub fn next(&mut self) -> Result<Nonce, Error> {
-        let seq = self.next.ok_or(Error::MessageLimitReached)?;
-        self.next = seq.checked_add(1);
+        let ZeroableOption::Some(seq) = self.next else {
+            return Err(Error::MessageLimitReached);
+        };
+        self.next = match seq.checked_add(1) {
+            Some(next) => ZeroableOption::Some(next),
+            None => ZeroableOption::None,
+        };
         Ok(Nonce::from_sequence(&self.iv, seq))
     }
 }
@@ -665,7 +670,7 @@ impl Drop for NonceCounter {
     }
 }
 
-// SAFETY: bytes and an `Option<u64>`, which is `None` at tag zero.
+// SAFETY: bytes and a `ZeroableOption`.
 zeroable!(unsafe impl Zeroable for NonceCounter);
 
 impl fmt::Debug for NonceCounter {
@@ -741,14 +746,15 @@ impl RandomizedNonceKey {
     /// Encrypts `in_out` in place under a fresh random nonce, and returns the
     /// nonce, which the opener needs, and the tag.
     ///
-    /// Fails with [`Error::RngFailed`] if the system random source does, or
-    /// with [`Error::WrongLength`], leaving `in_out` unchanged, if it is longer
-    /// than 2^38 - 64 bytes.
+    /// Fails, leaving `in_out` unchanged, with [`Error::WrongLength`] if it is
+    /// longer than 2^38 - 64 bytes or `aad`'s total length overflows, and
+    /// otherwise with [`Error::RngFailed`] if the system random source does.
     pub fn seal_in_place_separate_tag(
         &self,
         aad: &[&[u8]],
         in_out: &mut [u8],
     ) -> Result<(RandomNonce, Tag), Error> {
+        chacha20poly1305::ChaCha20Poly1305::check_lengths(aad, in_out.len())?;
         let mut nonce = [0u8; 24];
         SystemRandom.fill(&mut nonce)?;
         let mut tag = [0u8; TAG_LEN];

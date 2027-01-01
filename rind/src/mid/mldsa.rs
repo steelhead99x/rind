@@ -25,7 +25,7 @@ use core::mem::ManuallyDrop;
 
 use crate::Error;
 use crate::error::KeyFormatError;
-use crate::low::{self, Entry, MldsaPoly as Poly};
+use crate::low::{self, Entry, MldsaPoly as Poly, ZeroableOption};
 use crate::mid::rng::{RandomSource, SystemRandom};
 use crate::mid::sha3::{
     SHAKE_128_R_BYTES, SHAKE_256_R_BYTES, Shake128Sponge, Shake128x8, Shake256, Shake256Sponge,
@@ -270,7 +270,7 @@ const fn signature_len<P: Params>() -> usize {
 ///
 /// It wipes its whole value on drop, its expansion included.
 pub(crate) struct KeyPair<P: Params> {
-    seed: Option<[u8; SEED_LEN]>,
+    seed: ZeroableOption<[u8; SEED_LEN]>,
     secret_key: P::SecretKey,
     /// `A`, then `s1`, `s2`, and `t0`, all in the NTT domain. The drop
     /// frees it before wiping the whole value, and `ManuallyDrop` keeps
@@ -386,7 +386,7 @@ impl<P: Operations> KeyPair<P> {
         let _entry = Entry::new_secret();
         let seed = low::ct::into_secret(*seed);
         let mut key = Self {
-            seed: Some(seed),
+            seed: ZeroableOption::Some(seed),
             secret_key: P::SecretKey::zeroed(),
             expanded: ManuallyDrop::new(Polys::new(secret_expansion_len::<P>())),
         };
@@ -412,7 +412,7 @@ impl<P: Operations> KeyPair<P> {
             return Err(KeyFormatError::WrongLength.into());
         }
         let mut key = Self {
-            seed: None,
+            seed: ZeroableOption::None,
             secret_key: P::SecretKey::zeroed(),
             expanded: ManuallyDrop::new(Polys::new(secret_expansion_len::<P>())),
         };
@@ -487,7 +487,10 @@ impl<P: Params> KeyPair<P> {
     /// The seed this key pair was generated from, unless it was loaded from
     /// its expanded form.
     pub(crate) fn seed(&self) -> Option<&[u8; SEED_LEN]> {
-        self.seed.as_ref()
+        match &self.seed {
+            ZeroableOption::Some(seed) => Some(seed),
+            ZeroableOption::None => None,
+        }
     }
 
     /// FIPS 204's expanded private key encoding.

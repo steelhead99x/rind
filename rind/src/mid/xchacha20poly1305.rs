@@ -102,6 +102,7 @@ impl XChaCha20Poly1305 {
             Some(aad) => self.encrypt(nonce, aad, cipher_inout, tag_out),
             None => {
                 let _entry = Entry::new_secret();
+                chacha20poly1305::check_lengths(aad, cipher_inout.len())?;
                 let (key, nonce) = self.subkey(nonce);
                 let key = ChaCha20Poly1305::new(key);
                 chacha20poly1305::seal_parts(&key, &nonce, aad, cipher_inout, tag_out)
@@ -124,6 +125,7 @@ impl XChaCha20Poly1305 {
             Some(aad) => self.decrypt(nonce, aad, cipher_inout, tag),
             None => {
                 let _entry = Entry::new_secret();
+                chacha20poly1305::check_lengths(aad, cipher_inout.len())?;
                 let (key, nonce) = self.subkey(nonce);
                 let key = ChaCha20Poly1305::new(key);
                 chacha20poly1305::open_parts(&key, &nonce, aad, cipher_inout, tag)

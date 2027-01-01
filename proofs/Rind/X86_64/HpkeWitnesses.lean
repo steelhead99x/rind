@@ -72,7 +72,7 @@ theorem nonce_counter_new_spec : hypotheses_of% kdf.nonce_counter_new_spec :=
   ⟨Array.repeat 12#usize 0#u8, trivial⟩
 
 theorem nonce_counter_next_spec : hypotheses_of% kdf.nonce_counter_next_spec :=
-  ⟨⟨Array.repeat 12#usize 0#u8, some 0#u64⟩, trivial⟩
+  ⟨⟨Array.repeat 12#usize 0#u8, .Some 0#u64⟩, trivial⟩
 
 theorem labeled_derive_seed_spec (h : RunsSha3) : hypotheses_of% kdf.labeled_derive_seed_spec :=
   ⟨h, mlKem, emptyBytes, (Array.repeat 64#usize 0#u8).to_slice, by decide, trivial⟩

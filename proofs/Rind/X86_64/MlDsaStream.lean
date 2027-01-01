@@ -25,7 +25,7 @@ public key's hash, whereas one-shot signing reads it from the private key. -/
 structure Valid (P : ParameterSet X (Std.Array U8 n) (Std.Array U8 m) (Std.Array U8 s))
     (kp : KeyPair X (Std.Array U8 n) (Std.Array U8 m) (Std.Array U8 s))
     (p : Params) (b : Bounds) (seed : Option (List Byte)) (pk sk : List Byte) : Prop where
-  seed_eq : kp.pair.seed.map (fun a => bv a.val) = seed
+  seed_eq : (heldSeed kp.pair).map (fun a => bv a.val) = seed
   bytes : bv (mid.mldsa.PublicKey.bytes kp.public).val = pk
   tr : bv (mid.mldsa.PublicKey.key kp.public).tr.val = pkTr pk
   stored : skTr sk = pkTr pk

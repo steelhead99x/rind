@@ -65,6 +65,7 @@ full = [
     "rind/src/low/generic/reuse_none.rs",
     "rind/src/low/generic/wait_once.rs",
     "rind/src/low/generic/zeroable_box.rs",
+    "rind/src/low/generic/zeroable_option.rs",
     "rind/src/low/generic/zeroise.rs",
     # Tests over every family's routines, and what they share.
     "rind/src/low/abi.rs",
