@@ -6541,6 +6541,78 @@ premises = true
 statement = "∀ (k : rind.{t}.symmetric.aead.RandomizedNonceKey) (nonce : rind.{t}.symmetric.aead.RandomNonce) (aad : Slice (Slice U8)) (in_out : Slice U8), rind.{t}.OpensAad aad (in_out.length - 16) → (∀ p ∈ ↑aad, p.length < 2 ^ 63) → rind.PanicFree (k.open_in_place nonce aad in_out)"
 
 [[theorem]]
+name = "rind.{t}.P256.encode_public_key_spec"
+module = "Rind.{t}.P256Agreement"
+targets = ["x86_64"]
+rust = "rind::high::agreement::{impl core::convert::AsRef<[u8]> for rind::high::agreement::PublicKey}::as_ref"
+translation = "{t}.curves"
+function = "rind.{t}.curves.high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref"
+kind = "spec"
+fixed = ["rind.{t}.curves.high.curve.P256.Insts.RindHighAgreementAgreePrivateKey.encode_public k algorithm"]
+premises = true
+statement = "rind.{t}.Runs → rind.{t}.RunsP256 → ∀ (k : rind.{t}.nist.mid.p256.PrivateKey) (algorithm : rind.{t}.high.agreement.Algorithm), 0 < rind.spec.wordsNat ↑k.scalar → rind.spec.wordsNat ↑k.scalar < rind.spec.n256 → ∀ (pk : rind.{t}.curves.high.agreement.PublicKey), rind.{t}.curves.high.curve.P256.Insts.RindHighAgreementAgreePrivateKey.encode_public k algorithm = Result.ok pk → rind.PanicFree (rind.{t}.curves.high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref pk)"
+
+[[theorem]]
+name = "rind.{t}.P256.encode_public_key_spec"
+module = "Rind.{t}.P256Agreement"
+targets = ["aarch64"]
+rust = "rind::high::agreement::{impl core::convert::AsRef<[u8]> for rind::high::agreement::PublicKey}::as_ref"
+translation = "{t}.curves"
+function = "rind.{t}.curves.high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref"
+kind = "spec"
+fixed = ["rind.{t}.curves.high.curve.P256.Insts.RindHighAgreementAgreePrivateKey.encode_public k algorithm"]
+premises = true
+statement = "rind.{t}.Runs → ∀ (k : rind.{t}.nist.mid.p256.PrivateKey) (algorithm : rind.{t}.high.agreement.Algorithm), 0 < rind.spec.wordsNat ↑k.scalar → rind.spec.wordsNat ↑k.scalar < rind.spec.n256 → ∀ (pk : rind.{t}.curves.high.agreement.PublicKey), rind.{t}.curves.high.curve.P256.Insts.RindHighAgreementAgreePrivateKey.encode_public k algorithm = Result.ok pk → rind.PanicFree (rind.{t}.curves.high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref pk)"
+
+[[theorem]]
+name = "rind.{t}.P384.encode_public_key_spec"
+module = "Rind.{t}.P384Agreement"
+targets = ["aarch64", "x86_64"]
+rust = "rind::high::agreement::{impl core::convert::AsRef<[u8]> for rind::high::agreement::PublicKey}::as_ref"
+translation = "{t}.curves"
+function = "rind.{t}.curves.high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref"
+kind = "spec"
+fixed = ["rind.{t}.curves.high.curve.P384.Insts.RindHighAgreementAgreePrivateKey.encode_public k algorithm"]
+premises = true
+statement = "rind.{t}.Runs → rind.{t}.RunsP384 → ∀ (k : rind.{t}.nist.mid.p384.PrivateKey) (algorithm : rind.{t}.high.agreement.Algorithm), 0 < rind.spec.wordsNat ↑k.scalar → rind.spec.wordsNat ↑k.scalar < rind.spec.n384 → ∀ (pk : rind.{t}.curves.high.agreement.PublicKey), rind.{t}.curves.high.curve.P384.Insts.RindHighAgreementAgreePrivateKey.encode_public k algorithm = Result.ok pk → rind.PanicFree (rind.{t}.curves.high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref pk)"
+
+[[theorem]]
+name = "rind.{t}.P521.encode_public_key_spec"
+module = "Rind.{t}.P521Agreement"
+targets = ["aarch64", "x86_64"]
+rust = "rind::high::agreement::{impl core::convert::AsRef<[u8]> for rind::high::agreement::PublicKey}::as_ref"
+translation = "{t}.curves"
+function = "rind.{t}.curves.high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref"
+kind = "spec"
+fixed = ["rind.{t}.curves.high.curve.P521.Insts.RindHighAgreementAgreePrivateKey.encode_public k algorithm"]
+premises = true
+statement = "rind.{t}.Runs → ∀ (k : rind.{t}.nist.mid.p521.PrivateKey) (algorithm : rind.{t}.high.agreement.Algorithm), 0 < rind.spec.wordsNat ↑k.scalar → rind.spec.wordsNat ↑k.scalar < rind.spec.n521 → ∀ (pk : rind.{t}.curves.high.agreement.PublicKey), rind.{t}.curves.high.curve.P521.Insts.RindHighAgreementAgreePrivateKey.encode_public k algorithm = Result.ok pk → rind.PanicFree (rind.{t}.curves.high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref pk)"
+
+[[theorem]]
+name = "rind.{t}.encode_public_s2n"
+module = "Rind.{t}.X25519S2n"
+targets = ["x86_64"]
+rust = "rind::high::agreement::{impl core::convert::AsRef<[u8]> for rind::high::agreement::PublicKey}::as_ref"
+translation = "{t}.curves"
+function = "rind.{t}.curves.high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref"
+kind = "spec"
+fixed = ["rind.{t}.curves.high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey.encode_public k algorithm"]
+premises = true
+statement = "rind.{t}.Runs → rind.{t}.NoCurveIfma → ∀ (k : rind.{t}.curve25519.mid.x25519.PrivateKey) (algorithm : rind.{t}.high.agreement.Algorithm) (pk : rind.{t}.curves.high.agreement.PublicKey), rind.{t}.curves.high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey.encode_public k algorithm = Result.ok pk → rind.PanicFree (rind.{t}.curves.high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref pk)"
+
+[[theorem]]
+name = "rind.{t}.encode_public_spec"
+module = "Rind.{t}.X25519Agreement"
+targets = ["aarch64"]
+rust = "rind::high::agreement::{impl core::convert::AsRef<[u8]> for rind::high::agreement::PublicKey}::as_ref"
+translation = "{t}.curves"
+function = "rind.{t}.curves.high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref"
+kind = "spec"
+fixed = ["rind.{t}.curves.high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey.encode_public k algorithm"]
+premises = true
+statement = "∀ {o : Option rind.{t}.low.aarch64.curve25519_ifma.Curve25519Ifma}, rind.{t}.Runs → rind.{t}.CurveIfma o → ∀ (k : rind.{t}.curve25519.mid.x25519.PrivateKey) (algorithm : rind.{t}.high.agreement.Algorithm) (pk : rind.{t}.curves.high.agreement.PublicKey), rind.{t}.curves.high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey.encode_public k algorithm = Result.ok pk → rind.PanicFree (rind.{t}.curves.high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref pk)"
+
+[[theorem]]
 name = "rind.{t}.setup.from_encoding"
 module = "Rind.{t}.HpkeSetup"
 targets = ["aarch64", "x86_64"]
@@ -6548,6 +6620,7 @@ rust = "rind::high::agreement::{impl core::convert::AsRef<[u8]> for rind::high::
 translation = "{t}.curves"
 function = "rind.{t}.curves.high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref"
 kind = "spec"
+fixed = ["rind.{t}.curves.high.agreement.PublicKey.from_encoding a b"]
 premises = true
 statement = "∀ (a : rind.{t}.high.agreement.Algorithm) (b : Slice U8), b.length ≤ 133 → ∀ (pk : rind.{t}.curves.high.agreement.PublicKey), rind.{t}.curves.high.agreement.PublicKey.from_encoding a b = Result.ok pk → rind.PanicFree (rind.{t}.curves.high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref pk)"
 
@@ -6559,6 +6632,7 @@ rust = "rind::high::agreement::{impl core::convert::AsRef<[u8]> for rind::high::
 translation = "{t}.curves"
 function = "rind.{t}.high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref"
 kind = "spec"
+fixed = ["rind.{t}.high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey.encode_public k algorithm"]
 premises = true
 statement = "rind.{t}.Runs → ∀ (k : rind.{t}.mid.x25519.PrivateKey) (algorithm : rind.{t}.high.agreement.Algorithm) (pk : rind.{t}.high.agreement.PublicKey), rind.{t}.high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey.encode_public k algorithm = Result.ok pk → rind.PanicFree (rind.{t}.high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref pk)"
 
