@@ -50,6 +50,16 @@ def Key.use (k : Key) (m : Usize) : Result Usize := g k.n m
 theorem method_panic_free (k : Key) (n : Usize) : PanicFree (do let m ← f n; k.use m) := by
   intro e; simp [f, g, Key.use]
 
+/-- It runs what it binds, in a block of its own or not, and its last step. -/
+theorem block_panic_free (n : Usize) : PanicFree (do let m ← (do let a ← f n; g a n); g m m) := by
+  intro e; simp [f, g]
+
+/-- It does not run a function that it only returns. -/
+theorem returned_panic_free (n : Usize) : PanicFree (do let m ← f n; ok (m, g)) := by intro e; simp [f]
+
+/-- Nor can this tell what it runs where that is a variable. -/
+theorem variable_call_panic_free (n : Usize) : PanicFree (do let h ← ok f; h n) := by intro e; simp [f]
+
 theorem f_spec (n : Usize) : WP.spec (f n) fun r => r = n := by simp [f, WP.spec_ok]
 theorem f_dspec (n : Usize) : WP.dspec (f n) fun r => r = n := by simp [f]
 

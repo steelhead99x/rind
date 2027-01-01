@@ -19,7 +19,8 @@ those functions, and every public entry point, free of panics
 - `[[theorem]]`: that `function` never fails, as `statement` says: for every
   input, under only the premises it lists. `{t}` stands for each of `targets`,
   since most targets' proofs are copies of one another. `fixed` lists the
-  arguments that it does not take for every value, such as an algorithm.
+  arguments that it does not take for every value, such as an algorithm. `calls`
+  lists the functions that a `do` block runs, whose `function` is only its bind.
 - `[[caller]]`: a translated function that calls one whose theorem has premises
   and has no theorem itself, so nothing proves that it meets them.
 - `[[change]]`: why a pull request changed or dropped what `theorems` said on
@@ -314,6 +315,7 @@ class Theorem:
     fixed: tuple[str, ...]
     premises: bool
     statement: str
+    calls: tuple[str, ...] = ()
 
     @property
     def target(self) -> str:
@@ -402,12 +404,12 @@ def render(manifest: Manifest) -> str:
         family = ".".join(["{t}", *theorem.translation.split(".")[1:]])
         shared = replace(theorem, translation=family, **{
             key: generic(getattr(theorem, key), t) for key in ("function", "name", "module", "statement")
-        }, fixed=tuple(generic(value, t) for value in theorem.fixed))
+        }, fixed=tuple(generic(value, t) for value in theorem.fixed), calls=tuple(generic(name, t) for name in theorem.calls))
         groups[astuple(shared)].append(t)
     for values, targets in sorted(groups.items()):
         t = Theorem(*values)
         table("theorem", [("name", t.name), ("module", t.module), ("targets", sorted(targets)), ("rust", t.rust),
-                          ("translation", t.translation), ("function", t.function), ("kind", t.kind), ("fixed", list(t.fixed)),
+                          ("translation", t.translation), ("function", t.function), ("calls", list(t.calls)), ("kind", t.kind), ("fixed", list(t.fixed)),
                           ("premises", t.premises), ("statement", t.statement)])
     groups = collections.defaultdict(list)
     for call in manifest.callers:
@@ -431,7 +433,7 @@ def read(text: str, label: str = MANIFEST, edited: bool = False) -> Manifest:
                  for e in data.get("site", [])]
         theorems = [Theorem(e.get("rust", ""), e["translation"].replace("{t}", t), specific(e["function"], t), specific(e["name"], t),
                             specific(e["module"], t), e["kind"], tuple(specific(value, t) for value in e.get("fixed", ())),
-                            e.get("premises", False), specific(e["statement"], t))
+                            e.get("premises", False), specific(e["statement"], t), tuple(specific(name, t) for name in e.get("calls", ())))
                     for e in data.get("theorem", []) for t in e["targets"]]
         callers = [Caller(e["translation"].replace("{t}", t), specific(e["function"], t), specific(e["caller"], t))
                    for e in data.get("caller", []) for t in e["targets"]]
@@ -571,7 +573,7 @@ def refresh(manifest: Manifest, sites: list[tuple[Site, int]], scope: set[str], 
         found_sites.append(entry(site, kept | holders(site, line, by_file)))
 
     if unread := sorted(row["unread"] for row in rows if "unread" in row and ".witness." not in row["unread"]):
-        raise GuardError("no claim of panic freedom in the statement of " + ", ".join(unread))
+        raise GuardError("no claim of panic freedom, or a `do` block that runs what admin/panic-guard.lean cannot tell, in the statement of " + ", ".join(unread))
     needed = {function for found in found_sites for function in found.translated()}
     claims = collections.defaultdict(list)
     for row in rows:
@@ -580,7 +582,7 @@ def refresh(manifest: Manifest, sites: list[tuple[Site, int]], scope: set[str], 
         origin = by_name.get(row["function"])
         # A hand model of Rust that Aeneas cannot translate has no origin.
         theorem = Theorem(origin.rust if origin else "", origin.translation if origin else row["module"].split(".")[1].lower(), row["function"],
-                          row["theorem"], row["module"], row["kind"], tuple(row["fixed"]), row["premises"], normal(row["statement"]))
+                          row["theorem"], row["module"], row["kind"], tuple(row["fixed"]), row["premises"], normal(row["statement"]), tuple(row["calls"]))
         if theorem not in claims[row["function"]]:
             claims[row["function"]].append(theorem)
 
@@ -665,7 +667,12 @@ FIXTURE = {
     "Dotted.named_panic_free": [("g", "PanicFree", "∀ (n : Usize), PanicFree (g n 4#usize)", "4#usize")],
     "partial_panic_free": [("f", "PanicFree", "∀ (n : Usize), PanicFree (f (even n))", "rind.x86_64.even n")],
     "twice_panic_free": [("g", "PanicFree", "∀ (n : Usize), PanicFree (g n n)", "n")],
-    "method_panic_free": [("Aeneas.Std.bind", "PanicFree", "∀ (k : Key) (n : Usize), PanicFree do let m ← f n Key.use k m", "rind.x86_64.f n")],
+    "method_panic_free": [("Aeneas.Std.bind", "PanicFree", "∀ (k : Key) (n : Usize), PanicFree do let m ← f n Key.use k m",
+                           "rind.x86_64.f n", ("f", "Key.use"))],
+    "block_panic_free": [("Aeneas.Std.bind", "PanicFree", "∀ (n : Usize), PanicFree do let m ← do let a ← f n g a n g m m",
+                          "do let a ← rind.x86_64.f n rind.x86_64.g a n", ("f", "g"))],
+    "returned_panic_free": [("Aeneas.Std.bind", "PanicFree", "∀ (n : Usize), PanicFree do let m ← f n Result.ok (m, g)", "rind.x86_64.f n", ("f",))],
+    "variable_call_panic_free": [],
     "f_spec": [("f", "spec", ANY)],
     "f_dspec": [("f", "spec", ANY)],
     "nested_panic_free": [("f", "PanicFree", ANY), ("f", "spec", ANY),
@@ -690,7 +697,8 @@ def fixture(report, lean, directory: Path, root: Path):
             found[short(row["unread"])] = []
         elif "theorem" in row:
             found.setdefault(short(row["theorem"]), []).append(
-                (short(row["function"]), row["kind"], short(normal(row["statement"])), *row["fixed"], *["circular"] * row["circular"]))
+                (short(row["function"]), row["kind"], short(normal(row["statement"])), *map(normal, row["fixed"]), *["circular"] * row["circular"],
+                 *[tuple(map(short, row["calls"]))] * bool(row["calls"])))
     if found != FIXTURE:
         wrong = [f"{name}: {found.get(name)}, not {FIXTURE.get(name)}" for name in sorted({*found, *FIXTURE}) if found.get(name) != FIXTURE.get(name)]
         raise GuardError("admin/panic-guard.lean misreads its fixture\n" + "\n".join(wrong))
@@ -879,19 +887,20 @@ class Rust:
             return False
         path = theorem.rust or theorem.function
         if path == BLOCK:
-            # It is there while all that it calls is. Names of types, which are
-            # not calls, say nothing.
-            return all(self.calls(name, base) for name in about(theorem, conclusion(theorem)) if not last(name)[:1].isupper())
+            # It is there while all that it calls is.
+            return all(self.runs(name, base) for name in theorem.calls)
         if not theorem.rust and not re.search(r"\.(?:high|mid|low)\.", path):
             # A hand model.
             return not path.startswith("rind.") or bool(re.search(rf"\bdef\s+(?:\S+\.)?{re.escape(last(path))}\b", self.proofs))
         owner, name = item_of(theorem)
         return (not owner or owner in self.words) and any(defines(found, owner, name) for found in self.files.values())
 
-    def calls(self, name: str, base: Manifest) -> bool:
+    def runs(self, name: str, base: Manifest) -> bool:
         """Whether a function that a `do` block calls may still be there: where
         it was, or in any module of its layer but those where `base` has another
         of its type and name, such as another algorithm's `PublicKey.verify`."""
+        if not re.search(r"\.(?:high|mid|low)\.", name):
+            return True
         item, here = split(name, "."), self.module(name) or ()
         others = {self.module(theorem.rust or theorem.function) for theorem in base.theorems if theorem.function != BLOCK and item_of(theorem) == item}
         return any(defines(found, *item) for module, found in self.files.items() if module == here or module[:1] == here[:1] and module not in others)
@@ -924,10 +933,10 @@ class Rust:
                 named and new.function.startswith("rind.") and item_of(new) == item_of(old) and not self.stays(old))
             # Under its own name, it may start to fix some, as it may add a premise.
             return same and (new.fixed in (old.fixed, ()) or named and not old.fixed)
-        # A `do` block's function says nothing of what it calls. What it claims
-        # does, by names that may have left the Rust. A premise may go.
-        was, now = ({split(name, ".") for name in about(theorem, conclusion(theorem))} for theorem in (old, new))
-        return (new.name, new.function) == (old.name, old.function) and {call for call in was if call[1] in self.words} <= now
+        # A `do` block's function says nothing of what it calls, which may have
+        # left the Rust.
+        was, now = ({split(name, ".") for name in theorem.calls} for theorem in (old, new))
+        return bool(was) and (new.name, new.function) == (old.name, old.function) and {call for call in was if call[1] in self.words} <= now
 
 
 def defines(found: set[tuple[frozenset[str], str]], owner: str, name: str) -> bool:
@@ -939,11 +948,6 @@ def defines(found: set[tuple[frozenset[str], str]], owner: str, name: str) -> bo
 def about(theorem: Theorem, text: str) -> list[str]:
     """The translated Rust that part of a theorem's statement names."""
     return re.findall(rf"rind\.{theorem.target}\.[\w.]*\b(?:high|mid|low)\.[\w.]+", text)
-
-
-def conclusion(theorem: Theorem) -> str:
-    """What a theorem says is free of panics, without its premises."""
-    return theorem.statement.rpartition(".PanicFree")[2]
 
 
 def item_of(theorem: Theorem) -> tuple[str, str]:

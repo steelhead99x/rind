@@ -157,6 +157,9 @@ class File(unittest.TestCase):
         self.assertNotIn("open =", text)
         self.assertEqual(g["read"](text), manifest)
         self.assertEqual(g["render"](g["read"](text)), text)
+        block = Manifest([], [theorem(rust="", function="Aeneas.Std.bind", calls=("rind.x86_64.fam.mid.a.b", "rind.x86_64.fam.mid.a.a"))], [])
+        self.assertIn('calls = ["rind.{t}.fam.mid.a.b", "rind.{t}.fam.mid.a.a"]', g["render"](block))
+        self.assertEqual(g["read"](g["render"](block)), block)
 
     def test_open_names_each_translation_without_a_theorem(self):
         self.assertIn('open = ["aarch64.fam"]', g["render"](Manifest([held(SITE, "aarch64.fam", "x86_64.fam")], [theorem()], [])))
@@ -384,31 +387,32 @@ class Ratchet(unittest.TestCase):
 
     def test_a_do_block_stands_for_no_other(self):
         """Such as the RSA PSS verifiers', whose claims are all about `Aeneas.Std.bind`."""
-        pss, moved = (theorem(rust="", function="Aeneas.Std.bind", name=f"rind.x86_64.{name}", statement=name) for name in ("pss", "moved"))
+        pss, moved = (theorem(rust="", function="Aeneas.Std.bind", name=f"rind.x86_64.{name}", statement=name, calls=("rind.x86_64.fam.mid.a.a",))
+                      for name in ("pss", "moved"))
         portable = replace(moved, translation="portable.fam", name="rind.portable.moved")
         reasons = [Change((pss.shared,), "why")]
         for after, needs in ((moved, True), (portable, True), (replace(pss, statement="says more"), False)):
             found = self.weaker(Manifest([], [after], [], reasons), Manifest([], [pss], []))
             self.assertEqual("still there" in found, needs, after)
         # Nor for one of its own name that calls something else that is there.
-        def calls(*names, premise=""):
-            return replace(pss, statement=f"{premise} → rind.PanicFree " + " ".join(f"rind.x86_64.fam.high.{name}" for name in names))
+        def calls(*names, text=""):
+            return replace(pss, statement=f"{text} {' '.join(names)}", calls=tuple(f"rind.x86_64.fam.high.{name}" for name in names))
 
-        cpu = "rind.x86_64.fam.low.Cpu.a"
+        a = "rind.x86_64.fam.high.a"
         for before, after, needs in ((("a", "old"), calls("b"), True), (("a", "old"), calls("a", "b"), False), (("a", "old"), calls("new", "a"), False),
-                                     # A premise may go, and is no call.
-                                     (("old",), calls("old", "b"), False), (("a",), calls("b", premise=cpu), True),
+                                     (("old",), calls("old", "b"), False),
+                                     # One that it only names, such as in what it returns, is no call.
+                                     (("a", "b"), calls("b", text=f"Result.ok (algorithm, {a})"), True), (("a",), calls(text=a), True),
                                      # Nor does another type's method of the same name count.
                                      (("rsa.Key.a", "b"), calls("b"), True), (("rsa.Key.a", "b"), calls("rsa.Other.a", "b"), True),
                                      (("rsa.Key.a", "b"), calls("ec.Key.a", "b"), False)):
-            found = self.weaker(Manifest([], [after], [], reasons), Manifest([], [calls(*before, premise=cpu)], []))
+            found = self.weaker(Manifest([], [after], [], reasons), Manifest([], [calls(*before, text="old")], []))
             self.assertEqual("still there" in found, needs, after)
 
     def test_a_do_block_goes_with_what_it_calls(self):
-        calls = "rind.x86_64.fam.mid.a.PublicKey.verify pk rind.x86_64.fam.mid.a.Algorithm.pss"
-        # A premise's function and a type are no calls.
-        block = theorem(rust="", function="Aeneas.Std.bind", name="rind.x86_64.pss",
-                        statement=f"rind.x86_64.fam.mid.a.Cpu.check → rind.PanicFree do {calls} rind.x86_64.fam.mid.a.Salt")
+        # What the statement only names is no call.
+        block = theorem(rust="", function="Aeneas.Std.bind", name="rind.x86_64.pss", statement="rind.x86_64.fam.mid.a.Cpu.check",
+                        calls=("rind.x86_64.fam.mid.a.Algorithm.pss", "rind.x86_64.fam.mid.a.PublicKey.verify"))
         other = theorem(rust="rind::mid::b::{rind::mid::b::PublicKey}::verify", function="rind.x86_64.fam.mid.b.PublicKey.verify", name="rind.x86_64.b")
         key, algorithm = "impl PublicKey { fn verify() {} }", "impl Algorithm { fn pss() {} }"
         for here, there, known, needs in ((key + algorithm, "", [], True), (key, "", [], False), (algorithm, "", [], False), ("", "", [], False),
@@ -519,7 +523,7 @@ MADE = [g["Definition"](FUNS, "x86_64.fam", f"rind.x86_64.fam.mid.a.{name}", f"r
 
 def row(made=None, **fields):
     made = made or theorem()
-    return {"theorem": made.name, "module": made.module, "function": made.function, "kind": made.kind, "statement": made.statement,
+    return {"theorem": made.name, "module": made.module, "function": made.function, "calls": list(made.calls), "kind": made.kind, "statement": made.statement,
             "fixed": list(made.fixed), "premises": made.premises, "circular": False} | fields
 
 
@@ -544,6 +548,12 @@ class Proofs(unittest.TestCase):
     def test_the_reasons_stay(self):
         base = Manifest([held()], [theorem()], [], [Change(("a",), "why")])
         self.assertEqual(self.refresh([row()], base), base)
+
+    def test_a_do_block_is_pinned_with_what_it_calls(self):
+        block = theorem(rust="", translation="x86_64", function="Aeneas.Std.bind", name="rind.x86_64.pss", calls=("rind.x86_64.fam.mid.a.b",))
+        self.assertIn(block, self.refresh([row(), row(block)]).theorems)
+        with self.assertRaisesRegex(g["GuardError"], "`do` block .* rind.x86_64.pss"):
+            self.refresh([row(), {"unread": block.name, "module": block.module}])
 
     def test_every_entry_point_is_pinned(self):
         other = theorem(function="rind.x86_64.fam.mid.a.b", rust="rind::mid::a::b", name="rind.x86_64.b_panic_free")

@@ -11,7 +11,7 @@ usage: panic-guard <functions> <module | @file>...
 imports the modules together and in full, private declarations and the bodies of
 definitions included, and prints one JSON object per line:
 
-- `{"theorem", "module", "function", "kind", "statement", "fixed", "premises", "circular"}`
+- `{"theorem", "module", "function", "calls", "kind", "statement", "fixed", "premises", "circular"}`
   for each theorem and each translated function it says never fails. `kind` is
   `PanicFree` where the statement says so by that name, whatever the function,
   and `spec` where it follows from a correctness theorem about one of
@@ -20,7 +20,8 @@ definitions included, and prints one JSON object per line:
   of the call: a postcondition is no part of it, but a premise added anywhere is,
   one inside a definition such as `VerifyPanicFree` included. `fixed` lists the
   value arguments that the theorem does not leave open, such as `4#usize` for a
-  generic length, or `gcmApi a` for a cipher. A theorem that the call diverges, whose postcondition is `False`, says
+  generic length, or `gcmApi a` for a cipher. `calls` lists the functions that a
+  `do` block runs, whose own `function` is only `Aeneas.Std.bind`. A theorem that the call diverges, whose postcondition is `False`, says
   no such thing. `premises` says whether it assumes anything, and `circular` whether an
   assumption is about the function itself, so that the theorem is no evidence;
 - `{"caller", "function"}` for each use of one of `<functions>` by another
@@ -28,7 +29,8 @@ definitions included, and prints one JSON object per line:
 - `{"claimed"}`, once a module, the functions that its theorems, but for the
   circular ones, say never fail;
 - `{"unread", "module"}` for a theorem whose name ends in `panic_free` in whose
-  statement this finds no claim, which `admin/panic-guard` refuses.
+  statement this finds no claim, or for one about a `do` block that runs what
+  this cannot tell, both of which `admin/panic-guard` refuses.
 
 `--groups` prints the modules as arrays that can each be imported together, one
 per line. A process imports only one of them: Lean maps a compiled module at a
@@ -42,8 +44,12 @@ among its arguments: `Rind.PanicFree` and Aeneas's weakest preconditions. -/
 def noFailure : List (Name × Nat × String) :=
   [(`rind.PanicFree, 1, "PanicFree"), (`Aeneas.Std.WP.spec, 1, "spec"), (`Aeneas.Std.WP.dspec, 1, "spec")]
 
+/-- What a `do` block is an application of. -/
+def isBind (n : Name) : Bool := n == `Aeneas.Std.bind || n == ``Bind.bind
+
 structure Claim where
   function : Name
+  calls : Option (Array Name)
   kind : String
   statement : Expr
   fixed : Array String
@@ -80,6 +86,24 @@ def fixedArgs (call : Expr) : MetaM (Array String) := do
     if arg.isFVar && !seen.contains arg then seen := seen.push arg else found := found.push (toString (← ppExpr arg))
   return found
 
+/-- The functions that `call` runs, in order, or none where this cannot tell. A
+`do` block runs each step that it binds and its last one, but not a function that
+it only names, such as in a pair that it returns. -/
+partial def runs (call : Expr) : MetaM (Option (Array Name)) := do
+  let call := call.consumeMData.headBeta
+  if let .letE _ _ value body _ := call then return ← runs (body.instantiate1 value)
+  let some name := call.getAppFn.constName? | return none
+  let args := call.getAppArgs
+  if isBind name && args.size ≥ 2 then
+    let next := args[args.size - 1]!
+    let some before ← runs args[args.size - 2]! | return none
+    let .forallE binder type _ _ ← whnf (← inferType next) | return none
+    return ← withLocalDeclD binder type fun x => do
+      let some after ← runs (mkApp next x) | return none
+      return some (before ++ after.filter (!before.contains ·))
+  if name == `Aeneas.Std.Result.ok || name == ``Pure.pure then return some #[]
+  return if (`rind).isPrefixOf name then some #[name] else none
+
 /-- Every no-failure claim that `type` makes for all `vars`. It walks only what
 a proof of `type` proves outright: a premise is a binder, never a claim, and
 neither is a side of an `Or`, or anything under a negation. Definitions unfold
@@ -105,7 +129,8 @@ partial def claims (vars : Array Expr) (type : Expr) (fuel : Nat := 24) : MetaM 
       let statement ← mkForallFVars vars (← mkAppM `rind.PanicFree #[call])
       let premises ← (← vars.mapM inferType).filterM isProp
       let circular ← premises.anyM fun p => do (mentions function (← instantiateMVars p)).run' {}
-      found := found.push { function, kind, statement, fixed := ← fixedArgs call, premises := !premises.isEmpty, circular }
+      let calls ← if isBind function then runs call else pure (some #[])
+      found := found.push { function, calls, kind, statement, fixed := ← fixedArgs call, premises := !premises.isEmpty, circular }
     -- What a postcondition claims of the value returned, such as a key's methods.
     if let some post := post then
       if post.isLambda then
@@ -153,13 +178,15 @@ def report (env : Environment) (functions : NameSet) (module : Name) (names : Ar
         rows := rows.push (Json.mkObj [("unread", toJson thm.toString), ("module", toJson module.toString)])
       for c in found do
         unless c.kind == "PanicFree" || functions.contains c.function do continue
-        -- The statement is all that says what a `do` block calls, so no method
-        -- may hide its name there, as in `pk.verify`.
+        let some calls := c.calls |
+          rows := rows.push (Json.mkObj [("unread", toJson thm.toString), ("module", toJson module.toString)])
+          continue
+        -- No method of a `do` block hides its name, as in `pk.verify`.
         let named := if (`rind).isPrefixOf c.function then id else (·.set `pp.fieldNotation.generalized false)
         let statement ← withOptions named (ppExpr c.statement)
         rows := rows.push <| Json.mkObj [
           ("theorem", toJson thm.toString), ("module", toJson module.toString),
-          ("function", toJson c.function.toString), ("kind", toJson c.kind),
+          ("function", toJson c.function.toString), ("calls", toJson (calls.map (·.toString))), ("kind", toJson c.kind),
           ("statement", toJson (toString statement)),
           ("fixed", toJson c.fixed),
           ("premises", toJson c.premises), ("circular", toJson c.circular)]
