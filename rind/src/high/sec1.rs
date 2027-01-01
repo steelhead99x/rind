@@ -197,30 +197,42 @@ fn write(
     curve: Option<asn1::ObjectId>,
     out: &mut [u8],
 ) -> Result<usize, asn1::Error> {
-    let curve_len = match &curve {
-        None => 0,
-        Some(oid) => asn1::encoded_length_for(asn1::encoded_length_for(oid.as_ref().len())),
-    };
     let bits_len = der::bit_string_len(public_key.len());
     // The version's three bytes, then the rest.
     let len = 3usize
         .saturating_add(asn1::encoded_length_for(private_key.len()))
-        .saturating_add(curve_len)
+        .saturating_add(curve_len(&curve))
         .saturating_add(asn1::encoded_length_for(bits_len));
     let pos = der::write_seq(out, 0, len)?;
     let pos = der::write_tlv(out, pos, Tag::INTEGER, &[1])?;
-    let mut pos = der::write_octet_string(out, pos, private_key)?;
-    if let Some(oid) = &curve {
-        pos = asn1::begin(
-            out,
-            pos,
-            CURVE,
-            asn1::encoded_length_for(oid.as_ref().len()),
-        )?;
-        pos = der::write_tlv(out, pos, Tag::OBJECT_ID, oid.as_ref())?;
-    }
+    let pos = der::write_octet_string(out, pos, private_key)?;
+    let pos = write_curve(out, pos, &curve)?;
     let pos = asn1::begin(out, pos, PUBLIC_KEY, bits_len)?;
     der::write_bit_string(out, pos, Tag::BIT_STRING, public_key)
+}
+
+/// The length [`write_curve`] writes.
+fn curve_len(curve: &Option<asn1::ObjectId>) -> usize {
+    match curve {
+        None => 0,
+        Some(oid) => asn1::encoded_length_for(asn1::encoded_length_for(oid.as_ref().len())),
+    }
+}
+
+/// Writes the field [`read_curve`] reads, if there is a curve.
+fn write_curve(
+    out: &mut [u8],
+    pos: usize,
+    curve: &Option<asn1::ObjectId>,
+) -> Result<usize, asn1::Error> {
+    match curve {
+        None => Ok(pos),
+        Some(oid) => {
+            let oid = oid.as_ref();
+            let pos = asn1::begin(out, pos, CURVE, asn1::encoded_length_for(oid.len()))?;
+            der::write_tlv(out, pos, Tag::OBJECT_ID, oid)
+        }
+    }
 }
 
 /// Encodes a key as [`encode`] does, in PKCS#8 v1 on `curve`.

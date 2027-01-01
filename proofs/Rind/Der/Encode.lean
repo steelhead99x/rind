@@ -5,13 +5,19 @@ import all Aeneas.Std.Scalar.SaturatingOps
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
-# Encoding SPKI and RFC 8410's PKCS#8
+# Encoding SPKI, RFC 8410's PKCS#8, and RSA and NIST curve private keys
 
 `spki::encode` and `pkcs8::encode_curve` write exactly the DER encoding
 (`encSpki`, `encOak`) of the container they are given when the output holds
 it, and refuse with `WrongLength` when it does not, never panicking
 (`spki_encode_spec`, `encode_curve_spec`). What each writes, `spki::decode`
 and `pkcs8::decode_curve` read back (`decodeSpki_iff`, `decodeCurve_encCurve`).
+
+`rsa::write_private` and `sec1::write` do the same of an `RSAPrivateKey` and an
+`ECPrivateKey` (`encRsaPriv`, `encEcPk`), refusing with an error
+(`rsa_write_private_spec`, `sec1_write_spec`), and `rsa::private_components`
+and `sec1::decode` read them back (`privateComponents_encRsaPriv`,
+`decodeSec1_encEcPk`).
 
 Each `write_*` appends its bytes at a position, or refuses if they do not fit
 (`Writes`), and `writes_then` composes them. Lengths stay below 65536, which
@@ -649,6 +655,145 @@ theorem encode_curve_spec (key : Slice U8) (pub : Option (Slice U8)) (oid : high
     · obtain ⟨e, rfl⟩ := hw
       simp
 
+/-- An empty big-endian integer is 0, an `RSAPrivateKey`'s version. -/
+theorem derTlv_uint_nil : derTlv 2#u8 (derUInt (beNat [])) = encEnum 0 := by
+  simp [encEnum, derUInt, beNat, beMin, leNat]
+
+/-- `rsa::write_private` writes the `RSAPrivateKey` of the integers it is
+given, which may have leading zeros. -/
+theorem rsa_write_private_spec (c : high.rsa.Components) (out : Slice U8)
+    (hc : ∀ v ∈ [c.n, c.e, c.d, c.p, c.q, c.dp, c.dq, c.qi], v.length + 1 < 65536)
+    (hl : (encRsaPriv (componentsV c)).length < 65536) :
+    high.rsa.write_private c out
+      ⦃ r o => Writes out 0#usize (encRsaPriv (componentsV c)) r o ⦄ := by
+  obtain ⟨n, e, d, p, q, dp, dq, qi⟩ := c
+  simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at hc
+  obtain ⟨hn, he, hd, hp, hq, hdp, hdq, hqi⟩ := hc
+  have h0 := contents_lt _ _ hl
+  have hv : (Array.to_slice (Std.Array.empty U8)).val = [] := rfl
+  have hv' : (Array.to_slice (Std.Array.empty U8)).length + 1 < 65536 := by
+    simp [Slice.length, hv]
+  simp only [componentsV, ← derTlv_uint_nil, ← hv, List.length_append] at h0
+  unfold high.rsa.write_private
+  simp only [lift, bind_ok]
+  step with uint_len_spec _ hv' as ⟨i0, h0'⟩
+  step with uint_len_spec n hn as ⟨i1, h1⟩
+  step with uint_len_spec e he as ⟨i2, h2⟩
+  step with uint_len_spec d hd as ⟨i3, h3⟩
+  step with uint_len_spec p hp as ⟨i4, h4⟩
+  step with uint_len_spec q hq as ⟨i5, h5⟩
+  step with uint_len_spec dp hdp as ⟨i6, h6⟩
+  step with uint_len_spec dq hdq as ⟨i7, h7⟩
+  step with uint_len_spec qi hqi as ⟨i8, h8⟩
+  rw [← h0', ← h1, ← h2, ← h3, ← h4, ← h5, ← h6, ← h7, ← h8] at h0
+  have s1 := sat_add i0 i1 (by scalar_tac)
+  have s2 := sat_add _ i2 (by rw [s1]; scalar_tac)
+  have s3 := sat_add _ i3 (by rw [s2, s1]; scalar_tac)
+  have s4 := sat_add _ i4 (by rw [s3, s2, s1]; scalar_tac)
+  have s5 := sat_add _ i5 (by rw [s4, s3, s2, s1]; scalar_tac)
+  have s6 := sat_add _ i6 (by rw [s5, s4, s3, s2, s1]; scalar_tac)
+  have s7 := sat_add _ i7 (by rw [s6, s5, s4, s3, s2, s1]; scalar_tac)
+  have s8 := sat_add _ i8 (by rw [s7, s6, s5, s4, s3, s2, s1]; scalar_tac)
+  rw [s7, s6, s5, s4, s3, s2, s1] at s8
+  have h := write_seq_spec out 0#usize _ (by rw [s8]; exact h0)
+  rw [s8, h0', h1, h2, h3, h4, h5, h6, h7, h8] at h
+  simp only [componentsV, encRsaPriv, ← derTlv_uint_nil, ← hv]
+  rw [derTlv, ← List.cons_append]
+  simp only [List.length_append, List.append_assoc] at h ⊢
+  simp only [← Nat.add_assoc] at h ⊢
+  exact writes_then h fun next o _ => writes_then (write_uint_spec o next _ hv') fun next o _ =>
+    writes_then (write_uint_spec o next n hn) fun next o _ =>
+    writes_then (write_uint_spec o next e he) fun next o _ =>
+    writes_then (write_uint_spec o next d hd) fun next o _ =>
+    writes_then (write_uint_spec o next p hp) fun next o _ =>
+    writes_then (write_uint_spec o next q hq) fun next o _ =>
+    writes_then (write_uint_spec o next dp hdp) fun next o _ =>
+    writes_then (write_uint_spec o next dq hdq) fun next o _ => write_uint_spec o next qi hqi
+
+/-- An `ECPrivateKey`'s curve field, if there is one. -/
+def encCurveField (curve : Option high.asn1.ObjectId) : List U8 :=
+  encOpt (fun o => derTlv 0xa0#u8 (encOid o)) curve
+
+theorem curve_len_spec (curve : Option high.asn1.ObjectId) (hc : ∀ o, curve = some o → OidOk o) :
+    high.sec1.curve_len curve ⦃ n => n.val = (encCurveField curve).length ⦄ := by
+  unfold high.sec1.curve_len
+  rcases curve with _ | o
+  · simp [encCurveField, encOpt]
+  have ho := hc o rfl
+  have ho16 : (oidBytes o).length ≤ 16 := by rw [oidBytes_length ho]; exact ho
+  step with oid_as_ref_spec o ho as ⟨s, hs⟩
+  step with encoded_length_spec s.len 6#u8 (oidBytes o) (by simp [hs]) (by simp [hs]; omega) as ⟨n, hn⟩
+  have hoid : (encOid o).length = n.val := hn.symm
+  exact encoded_length_spec n 0xa0#u8 (encOid o) hoid
+    (by rw [hn, derTlv_length]; split_ifs <;> omega)
+
+theorem write_curve_spec (out : Slice U8) (pos : Usize) (curve : Option high.asn1.ObjectId)
+    (hc : ∀ o, curve = some o → OidOk o) (hp : pos.val ≤ out.length) :
+    high.sec1.write_curve out pos curve ⦃ r o => Writes out pos (encCurveField curve) r o ⦄ := by
+  unfold high.sec1.write_curve
+  rcases curve with _ | o
+  · simp only [WP.spec_ok, WP.uncurry'_pair]
+    exact writes_nil pos out hp
+  have ho := hc o rfl
+  have ho16 : (oidBytes o).length ≤ 16 := by rw [oidBytes_length ho]; exact ho
+  step with oid_as_ref_spec o ho as ⟨s, hs⟩
+  step with encoded_length_spec s.len 6#u8 (oidBytes o) (by simp [hs]) (by simp [hs]; omega) as ⟨n, hn⟩
+  have h := begin_spec out pos 0xa0#u8 n (by rw [hn, derTlv_length]; split_ifs <;> omega)
+  have h' := fun o next => write_tlv_spec o next 6#u8 s (by rw [hs]; omega)
+  rw [hn] at h
+  simp only [hs] at h'
+  simp only [sec1_curve_eq, high.asn1.Tag.OBJECT_ID]
+  exact writes_then h fun next o _ => h' o next
+
+/-- `sec1::write` writes the `ECPrivateKey` of a private and a public key,
+naming the curve if it is given one. -/
+theorem sec1_write_spec (sk pk : Slice U8) (curve : Option high.asn1.ObjectId) (out : Slice U8)
+    (hc : ∀ o, curve = some o → OidOk o)
+    (hl : (encEcPk ⟨sk.val, curve, some pk.val⟩).length < 65536) :
+    high.sec1.write sk pk curve out
+      ⦃ r o => Writes out 0#usize (encEcPk ⟨sk.val, curve, some pk.val⟩) r o ⦄ := by
+  have h0 := contents_lt _ _ hl
+  change (encEnum 1 ++ derTlv 4#u8 sk.val ++ encCurveField curve ++
+    derTlv 0xa1#u8 (encBits 3#u8 pk.val)).length < 65536 at h0
+  have hv : (encEnum 1).length = 3 := rfl
+  simp only [List.length_append, hv] at h0
+  have h1 : sk.val.length < 65536 := contents_lt 4#u8 _ (by omega)
+  have h2 : (encBits 3#u8 pk.val).length < 65536 := contents_lt 0xa1#u8 _ (by omega)
+  have h3 : pk.val.length + 1 < 65536 := by simpa using contents_lt 3#u8 (0#u8 :: pk.val) h2
+  unfold high.sec1.write
+  simp only [lift, bind_ok]
+  step with bit_string_len_spec pk.len 3#u8 pk.val (by simp) (by simpa using h3) as ⟨b, hb⟩
+  step with encoded_length_spec sk.len 4#u8 sk.val (by simp) (by simpa using h1) as ⟨i, hi⟩
+  step with curve_len_spec curve hc as ⟨j, hj⟩
+  step with encoded_length_spec b 0xa1#u8 (encBits 3#u8 pk.val) hb.symm (by omega) as ⟨k, hk⟩
+  rw [← hi, ← hj, ← hk] at h0
+  have s1 := sat_add 3#usize i (by scalar_tac)
+  have s2 := sat_add _ j (by rw [s1]; scalar_tac)
+  have s3 := sat_add _ k (by rw [s2, s1]; scalar_tac)
+  rw [s2, s1] at s3
+  have h := write_seq_spec out 0#usize _ (by rw [s3]; exact h0)
+  rw [s3, hi, hj, hk] at h
+  have he : encEcPk ⟨sk.val, curve, some pk.val⟩ = (48#u8 :: derLen (3 + (derTlv 4#u8 sk.val).length +
+      (encCurveField curve).length + (derTlv 0xa1#u8 (encBits 3#u8 pk.val)).length)) ++
+      (encEnum 1 ++ (derTlv 4#u8 sk.val ++ (encCurveField curve ++
+        ((0xa1#u8 :: derLen (encBits 3#u8 pk.val).length) ++ encBits 3#u8 pk.val)))) := by
+    simp only [encEcPk, encOpt, encCurveField, ← hv, ← List.length_append]
+    simp [derTlv]
+  rw [he]
+  refine writes_then h fun next o _ => ?_
+  refine writes_then (A := encEnum 1) ?_ fun next o _ => ?_
+  · have hb : (Array.to_slice (Array.make 1#usize [1#u8])).val = [byte 1] := by decide
+    have := write_tlv_spec o next 2#u8 (Array.to_slice (Array.make 1#usize [1#u8])) (by simp [hb])
+    rw [hb] at this
+    simp only [high.asn1.Tag.INTEGER]
+    exact this
+  refine writes_then (write_octet_string_spec o next sk h1) fun next o hfit => ?_
+  refine writes_then (write_curve_spec o next curve hc hfit) fun next o _ => ?_
+  have hx := begin_spec o next 0xa1#u8 b (by rw [hb]; exact h2)
+  rw [hb] at hx
+  simp only [sec1_public_key_eq, high.asn1.Tag.BIT_STRING]
+  exact writes_then hx fun next o _ => write_bit_string_spec o next 3#u8 pk h3
+
 /-! ## Round trips
 
 The readers accept exactly what the encoders write, so an accepted key
@@ -772,5 +917,86 @@ theorem decodeCurve_encCurve {c sk : List U8} {pk : Option (List U8)} (hc : c.le
     (hl : (encCurve (mkOid c) sk pk).length < 65536) :
     decodeCurve (mkOid c) (encCurve (mkOid c) sk pk) = some (sk, pk) :=
   (decodeCurve_iff hc hl).mpr ⟨_, none, by split <;> omega, by cases pk <;> simp, rfl⟩
+
+/-- What `encEcPk` writes for `curve`, or for none, `decodeSec1` reads back. -/
+theorem decodeSec1_encEcPk {c sk : List U8} {named pk : Option (List U8)} (hc : c.length ≤ 16)
+    (hn : named = none ∨ named = some c)
+    (hl : (encEcPk ⟨sk, named.map mkOid, pk⟩).length < 65536) :
+    decodeSec1 (mkOid c) (encEcPk ⟨sk, named.map mkOid, pk⟩) = some (sk, pk) := by
+  have h0 := contents_lt _ _ hl
+  simp only [List.length_append] at h0
+  have hen : ∀ t, readEnum [1] (encEnum 1 ++ t) = some (1, t) := by
+    intro t
+    rw [readEnum, encEnum, readInt, readTlv_derTlv 2#u8 _ t (by simp)]
+    simp [minimalInt]
+  have hsk := fun t => readTlv_derTlv 4#u8 sk t (contents_lt 4#u8 _ (by omega))
+  have hpub : readCtx 0xa1#u8 (readExplicit 0xa1#u8 (readBits 3#u8))
+      (encOpt (fun c => derTlv 0xa1#u8 (encBits 3#u8 c)) pk) = some (pk, []) := by
+    rcases pk with _ | k
+    · rfl
+    · simp only [encOpt] at h0
+      have h1 : (encBits 3#u8 k).length < 65536 := contents_lt 0xa1#u8 _ (by omega)
+      have h2 : k.length + 1 < 65536 := by simpa using contents_lt 3#u8 (0#u8 :: k) h1
+      have h3 := readTlv_derTlv 0xa1#u8 (encBits 3#u8 k) [] h1
+      have h4 := readBits_encBits 3#u8 k [] h2
+      rw [List.append_nil] at h3 h4
+      have h5 : readExplicit 0xa1#u8 (readBits 3#u8) (derTlv 0xa1#u8 (encBits 3#u8 k)) =
+          some (k, []) := by simp [readExplicit, h3, h4]
+      obtain ⟨u, hu⟩ : ∃ u, derTlv 0xa1#u8 (encBits 3#u8 k) = 0xa1#u8 :: u := ⟨_, rfl⟩
+      rw [hu] at h5
+      simp [encOpt, hu, readCtx, h5]
+  have hcurve : readCtx 0xa0#u8 (readExplicit 0xa0#u8 readOid)
+      (encOpt (fun o => derTlv 0xa0#u8 (encOid o)) (named.map mkOid) ++
+        encOpt (fun c => derTlv 0xa1#u8 (encBits 3#u8 c)) pk) =
+      some (named.map mkOid, encOpt (fun c => derTlv 0xa1#u8 (encBits 3#u8 c)) pk) := by
+    rcases hn with rfl | rfl
+    · rcases pk with _ | k
+      · rfl
+      · obtain ⟨u, hu⟩ : ∃ u, derTlv 0xa1#u8 (encBits 3#u8 k) = 0xa1#u8 :: u := ⟨_, rfl⟩
+        simp [encOpt, hu, readCtx]
+    · have hlen := encOid_length hc
+      have h1 := fun t => readTlv_derTlv 0xa0#u8 (encOid (mkOid c)) t (by omega)
+      have h2 := readOid_encOid [] hc
+      rw [List.append_nil] at h2
+      have h3 : ∀ t, readExplicit 0xa0#u8 readOid (derTlv 0xa0#u8 (encOid (mkOid c)) ++ t) =
+          some (mkOid c, t) := by intro t; simp [readExplicit, h1, h2]
+      obtain ⟨u, hu⟩ : ∃ u, derTlv 0xa0#u8 (encOid (mkOid c)) = 0xa0#u8 :: u := ⟨_, rfl⟩
+      simp only [hu, List.cons_append] at h3
+      simp [encOpt, hu, readCtx, h3]
+  have h8 := readTlv_derTlv 48#u8 _ [] (contents_lt _ _ hl)
+  simp only [List.append_assoc, List.append_nil] at h8
+  have hr : readEcPk (encEcPk ⟨sk, named.map mkOid, pk⟩) = some ⟨sk, named.map mkOid, pk⟩ := by
+    simp [readEcPk, whole, readEcPkT, encEcPk, List.append_assoc, h8, hen, hsk, hcurve, hpub]
+  rw [decodeSec1, hr]
+  rcases hn with rfl | rfl <;> simp
+
+/-- What `encRsaPriv` writes, `privateComponents` reads back, each integer
+in its minimal nonnegative form. -/
+theorem privateComponents_encRsaPriv {k : RsaPrivV} (hl : (encRsaPriv k).length < 65536) :
+    privateComponents (encRsaPriv k) = some ⟨derUInt (beNat k.n), derUInt (beNat k.e),
+      derUInt (beNat k.d), derUInt (beNat k.p), derUInt (beNat k.q), derUInt (beNat k.dp),
+      derUInt (beNat k.dq), derUInt (beNat k.qi)⟩ := by
+  have h0 := contents_lt _ _ hl
+  simp only [List.length_append] at h0
+  have hen : ∀ t, readEnum [0, 1] (encEnum 0 ++ t) = some (0, t) := by
+    intro t
+    rw [readEnum, encEnum, readInt, readTlv_derTlv 2#u8 _ t (by simp)]
+    simp [minimalInt]
+  have hint : ∀ x t, (derTlv 2#u8 (derUInt x)).length < 65536 →
+      readInt (derTlv 2#u8 (derUInt x) ++ t) = some (derUInt x, t) := by
+    intro x t hx
+    simp [readInt, readTlv_derTlv 2#u8 (derUInt x) t (contents_lt _ _ hx), minimalInt_derUInt]
+  have h1 := fun t => hint (beNat k.n) t (by omega)
+  have h2 := fun t => hint (beNat k.e) t (by omega)
+  have h3 := fun t => hint (beNat k.d) t (by omega)
+  have h4 := fun t => hint (beNat k.p) t (by omega)
+  have h5 := fun t => hint (beNat k.q) t (by omega)
+  have h6 := fun t => hint (beNat k.dp) t (by omega)
+  have h7 := fun t => hint (beNat k.dq) t (by omega)
+  have h8 := hint (beNat k.qi) [] (by omega)
+  have h9 := readTlv_derTlv 48#u8 _ [] (contents_lt _ _ hl)
+  simp only [List.append_assoc, List.append_nil] at h8 h9
+  simp [privateComponents, readRsaPriv, whole, readRsaPrivT, encRsaPriv, List.append_assoc, h9, hen,
+    h1, h2, h3, h4, h5, h6, h7, h8, isNeg_derUInt]
 
 end rind.der

@@ -529,15 +529,25 @@ fn read_private(der: &[u8]) -> Result<(bool, Components<'_>), asn1::Error> {
 
 /// Writes a two-prime `RSAPrivateKey`.
 fn write_private(c: &Components<'_>, out: &mut [u8]) -> Result<usize, asn1::Error> {
-    let ints = [c.n, c.e, c.d, c.p, c.q, c.dp, c.dq, c.qi];
-    let version = der::uint_len(&[]);
-    let len = ints
-        .iter()
-        .fold(version, |len, x| len.saturating_add(der::uint_len(x)));
+    let len = der::uint_len(&[])
+        .saturating_add(der::uint_len(c.n))
+        .saturating_add(der::uint_len(c.e))
+        .saturating_add(der::uint_len(c.d))
+        .saturating_add(der::uint_len(c.p))
+        .saturating_add(der::uint_len(c.q))
+        .saturating_add(der::uint_len(c.dp))
+        .saturating_add(der::uint_len(c.dq))
+        .saturating_add(der::uint_len(c.qi));
     let pos = der::write_seq(out, 0, len)?;
     let pos = der::write_uint(out, pos, &[])?;
-    ints.iter()
-        .try_fold(pos, |pos, x| der::write_uint(out, pos, x))
+    let pos = der::write_uint(out, pos, c.n)?;
+    let pos = der::write_uint(out, pos, c.e)?;
+    let pos = der::write_uint(out, pos, c.d)?;
+    let pos = der::write_uint(out, pos, c.p)?;
+    let pos = der::write_uint(out, pos, c.q)?;
+    let pos = der::write_uint(out, pos, c.dp)?;
+    let pos = der::write_uint(out, pos, c.dq)?;
+    der::write_uint(out, pos, c.qi)
 }
 
 /// The big-endian components of PKCS#1 `RSAPrivateKey` DER, refused unless

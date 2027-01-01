@@ -1033,7 +1033,10 @@ args = [
 # slices of its input, a `bool`, and errors, which mean the same in every
 # namespace, so one proof under `proofs/Rind/Der/` covers them all. Aeneas's
 # usize is of either width. SPKI's and RFC 8410's PKCS#8's encoders are
-# translated too, as is `asn1::der::write_uint_pair`, an RSA public key's.
+# translated too, as are the writers of an RSA public key
+# (`asn1::der::write_uint_pair`), an RSA private key (`rsa::write_private`),
+# and SEC 1's private key (`sec1::write`, short of `encode`'s call to
+# `low::ct::public_slice`).
 # `low::ct`, which reads a private key's INTEGERs, is opaque, and
 # `FunsExternal.lean` models what they call.
 [[translation]]
@@ -1043,6 +1046,7 @@ args = [
     "--start-from crate::high::ecdsa::der_to_fixed",
     "--start-from crate::high::sec1::decode",
     "--start-from crate::high::sec1::decode_pkcs8",
+    "--start-from crate::high::sec1::write",
     "--start-from crate::high::pkcs8::decode_curve",
     "--start-from crate::high::pkcs8::encode_curve",
     "--start-from crate::high::asn1::oid::id_ed25519",
@@ -1055,6 +1059,7 @@ args = [
     "--start-from crate::high::rsa::pkcs1_components",
     "--start-from crate::high::rsa::private_components",
     "--start-from crate::high::rsa::pkcs8_private_components",
+    "--start-from crate::high::rsa::write_private",
     "--start-from crate::high::signature::ml_dsa::decode_pkcs8",
     "--start-from crate::high::signature::ml_dsa::decode_spki",
     "--start-from crate::high::asn1::oid::id_ml_dsa_44",
