@@ -162,6 +162,10 @@ pub struct Digest {
 
 impl Digest {
     /// Copies `value`, which rind made `algorithm`'s output length.
+    #[expect(
+        clippy::expect_used,
+        reason = "every output_len is at most MAX_OUTPUT_LEN"
+    )]
     pub(crate) fn new(algorithm: &'static Algorithm, value: &[u8]) -> Self {
         let mut digest = Self {
             value: [0; MAX_OUTPUT_LEN],
@@ -182,6 +186,10 @@ impl Digest {
 }
 
 impl AsRef<[u8]> for Digest {
+    #[expect(
+        clippy::expect_used,
+        reason = "every output_len is at most MAX_OUTPUT_LEN"
+    )]
     fn as_ref(&self) -> &[u8] {
         self.value
             .get(..self.algorithm.output_len())

@@ -247,6 +247,10 @@ mod aead_key {
             32
         }
 
+        #[expect(
+            clippy::expect_used,
+            reason = "HKDF fills the key_len bytes this type asks for"
+        )]
         fn from_bytes(self, _: Internal, bytes: &[u8]) -> Self::Output {
             let bytes = bytes.try_into().expect("HKDF output is `key_len` bytes");
             aead::RandomizedNonceKey::new(bytes)

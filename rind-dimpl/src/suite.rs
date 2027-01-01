@@ -41,6 +41,10 @@ impl Algorithm {
     }
 
     /// DTLS 1.3 record number protection (RFC 9147 section 4.2.3).
+    #[expect(
+        clippy::expect_used,
+        reason = "sn_key is the suite's key length, and one block never wraps the counter"
+    )]
     fn mask(self, sn_key: &[u8], sample: &[u8; 16]) -> [u8; 16] {
         // dimpl derives `sn_key` at the suite's key length.
         match self {

@@ -509,6 +509,7 @@ fn mont_pow(x: &[Limb; LIMBS], e: &[u64; 9]) -> [Limb; LIMBS] {
     clippy::indexing_slicing,
     reason = "t is LIMBS + 2 limbs, x is LIMBS limbs, and j < LIMBS"
 )]
+#[expect(clippy::expect_used, reason = "t[..LIMBS] is LIMBS limbs")]
 fn mont_mul(x: &[Limb; LIMBS], y: &[Limb; LIMBS]) -> [Limb; LIMBS] {
     let n: [Limb; LIMBS] = split(&N);
     let mut t = [0; LIMBS + 2];
@@ -609,6 +610,10 @@ fn select_words(flag: u8, if_zero: &[Limb; LIMBS], if_nonzero: &[Limb; LIMBS]) -
     core::array::from_fn(|i| (if_nonzero[i] & mask) | (if_zero[i] & !mask))
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "s2n-bignum's contract gives x the modulus's length, asserted to be n_521's 9 words"
+)]
 fn scalar(x: &[u64]) -> [u64; 9] {
     x.try_into().expect(
         "s2n-bignum's contract gives x the modulus's length, asserted to be n_521's 9 words",

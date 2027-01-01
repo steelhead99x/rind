@@ -47,6 +47,7 @@ impl Secret {
     }
 
     /// Derives a nonempty secret of `len` bytes using `label || seed1 || seed2`.
+    #[expect(clippy::expect_used, reason = "each chunk is at most one tag long")]
     pub fn derive_with_seed_concatination(
         self,
         label: &[u8],

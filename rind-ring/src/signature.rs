@@ -59,6 +59,7 @@ impl Signature {
 }
 
 impl AsRef<[u8]> for Signature {
+    #[expect(clippy::expect_used, reason = "`new` held the length to the buffer's")]
     fn as_ref(&self) -> &[u8] {
         self.value
             .get(..self.len)
@@ -148,6 +149,10 @@ mod public_key {
 
     impl PublicKey {
         /// Copies `key`, which rind encoded for a curve rind-ring offers.
+        #[expect(
+            clippy::expect_used,
+            reason = "P-384's point, the longest, fills the buffer"
+        )]
         pub(crate) fn new(key: &[u8]) -> Self {
             let mut bytes = [0; MAX_LEN];
             bytes
@@ -167,6 +172,7 @@ mod public_key {
     }
 
     impl AsRef<[u8]> for PublicKey {
+        #[expect(clippy::expect_used, reason = "`new` held the length to the buffer's")]
         fn as_ref(&self) -> &[u8] {
             self.bytes
                 .get(..self.len)
@@ -551,6 +557,7 @@ impl Ed25519KeyPair {
     }
 
     /// Signs `msg`.
+    #[expect(clippy::expect_used, reason = "an Ed25519 signature is 64 bytes")]
     pub fn sign(&self, msg: &[u8]) -> Signature {
         Signature::new(self.key.sign(msg).as_ref()).expect("an Ed25519 signature is 64 bytes")
     }

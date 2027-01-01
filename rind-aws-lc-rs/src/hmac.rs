@@ -40,6 +40,10 @@ impl Algorithm {
         self.0.output_len
     }
 
+    #[expect(
+        clippy::unreachable,
+        reason = "only this module's constants make an Algorithm"
+    )]
     fn rind(&self) -> &'static rind::hmac::Algorithm {
         use digest::AlgorithmId::*;
         match self.0.id {
@@ -82,6 +86,10 @@ pub struct Key {
 
 impl Key {
     /// Generates a key as long as the hash's output from `rng`.
+    #[expect(
+        clippy::expect_used,
+        reason = "every tag_len is at most MAX_OUTPUT_LEN"
+    )]
     pub fn generate(
         algorithm: Algorithm,
         rng: &dyn rand::SecureRandom,
@@ -117,6 +125,10 @@ impl fmt::Debug for Key {
 }
 
 impl From<hkdf::Okm<'_, Algorithm>> for Key {
+    #[expect(
+        clippy::expect_used,
+        reason = "every tag_len is at most MAX_OUTPUT_LEN"
+    )]
     fn from(okm: hkdf::Okm<'_, Algorithm>) -> Self {
         let algorithm = *okm.len();
         let mut key = [0u8; digest::MAX_OUTPUT_LEN];
@@ -195,6 +207,7 @@ pub struct Tag {
 }
 
 impl Tag {
+    #[expect(clippy::expect_used, reason = "rind's tags are at most MAX_OUTPUT_LEN")]
     fn new(tag: &[u8]) -> Self {
         let mut value = [0; digest::MAX_OUTPUT_LEN];
         value
@@ -209,6 +222,7 @@ impl Tag {
 }
 
 impl AsRef<[u8]> for Tag {
+    #[expect(clippy::expect_used, reason = "`new` keeps len at most MAX_OUTPUT_LEN")]
     fn as_ref(&self) -> &[u8] {
         self.value
             .get(..self.len)

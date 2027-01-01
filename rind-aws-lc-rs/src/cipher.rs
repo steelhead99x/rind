@@ -200,6 +200,10 @@ impl UnboundCipherKey {
         self.algorithm
     }
 
+    #[expect(
+        clippy::expect_used,
+        reason = "every key_len is at most AES_256_KEY_LEN"
+    )]
     fn bytes(&self) -> &[u8] {
         self.key
             .get(..self.algorithm.key_len)
@@ -216,6 +220,10 @@ impl fmt::Debug for UnboundCipherKey {
 }
 
 impl From<hkdf::Okm<'_, &'static Algorithm>> for UnboundCipherKey {
+    #[expect(
+        clippy::expect_used,
+        reason = "every key_len is at most AES_256_KEY_LEN"
+    )]
     fn from(okm: hkdf::Okm<'_, &'static Algorithm>) -> Self {
         let algorithm = *okm.len();
         let mut key = Key::new([0; AES_256_KEY_LEN]);
@@ -361,6 +369,10 @@ impl CtrDecrypting {
     }
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "the key holds the bytes its own algorithm's key_len says"
+)]
 fn cbc_encrypting(key: &UnboundCipherKey) -> CbcEncrypting {
     match key.algorithm.id {
         AlgorithmId::Aes128 => CbcEncrypting::Aes128(rind::cipher::AesCbcEncryptingKey::new(
@@ -374,6 +386,10 @@ fn cbc_encrypting(key: &UnboundCipherKey) -> CbcEncrypting {
         )),
     }
 }
+#[expect(
+    clippy::expect_used,
+    reason = "the key holds the bytes its own algorithm's key_len says"
+)]
 fn ctr_encrypting(key: &UnboundCipherKey) -> CtrEncrypting {
     match key.algorithm.id {
         AlgorithmId::Aes128 => CtrEncrypting::Aes128(rind::cipher::AesCtr::new(
@@ -387,6 +403,10 @@ fn ctr_encrypting(key: &UnboundCipherKey) -> CtrEncrypting {
         )),
     }
 }
+#[expect(
+    clippy::expect_used,
+    reason = "the key holds the bytes its own algorithm's key_len says"
+)]
 fn cbc_decrypting(key: &UnboundCipherKey) -> CbcDecrypting {
     match key.algorithm.id {
         AlgorithmId::Aes128 => CbcDecrypting::Aes128(rind::cipher::AesCbcDecryptingKey::new(
@@ -400,6 +420,10 @@ fn cbc_decrypting(key: &UnboundCipherKey) -> CbcDecrypting {
         )),
     }
 }
+#[expect(
+    clippy::expect_used,
+    reason = "the key holds the bytes its own algorithm's key_len says"
+)]
 fn ctr_decrypting(key: &UnboundCipherKey) -> CtrDecrypting {
     match key.algorithm.id {
         AlgorithmId::Aes128 => CtrDecrypting::Aes128(rind::cipher::AesCtr::new(

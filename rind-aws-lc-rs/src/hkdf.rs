@@ -19,6 +19,10 @@ impl Algorithm {
         self.0
     }
 
+    #[expect(
+        clippy::unreachable,
+        reason = "only this module's constants make an Algorithm"
+    )]
     fn rind(&self) -> &'static rind::hkdf::Algorithm {
         use digest::AlgorithmId::*;
         match self.0.digest_algorithm().id {
@@ -91,6 +95,10 @@ impl fmt::Debug for Salt {
 }
 
 impl From<Okm<'_, Algorithm>> for Salt {
+    #[expect(
+        clippy::expect_used,
+        reason = "every output_len is at most MAX_OUTPUT_LEN"
+    )]
     fn from(okm: Okm<'_, Algorithm>) -> Self {
         let algorithm = *okm.len();
         let mut buffer = [0u8; digest::MAX_OUTPUT_LEN];
@@ -178,6 +186,10 @@ impl fmt::Debug for Prk {
 }
 
 impl From<Okm<'_, Algorithm>> for Prk {
+    #[expect(
+        clippy::expect_used,
+        reason = "every output_len is at most MAX_OUTPUT_LEN"
+    )]
     fn from(okm: Okm<'_, Algorithm>) -> Self {
         let algorithm = *okm.len();
         let mut buffer = [0u8; digest::MAX_OUTPUT_LEN];
@@ -221,6 +233,10 @@ impl<L: KeyType> Okm<'_, L> {
     }
 
     /// Fills `out`, which the caller made exactly the length `L` says.
+    #[expect(
+        clippy::expect_used,
+        reason = "`expand` held the length to 255 hash outputs"
+    )]
     pub(crate) fn fill_exact(self, out: &mut [u8]) {
         self.fill(out)
             .expect("`expand` held the length to 255 hash outputs");

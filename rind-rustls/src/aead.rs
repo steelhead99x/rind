@@ -278,6 +278,10 @@ impl<A: Suite> Tls12AeadAlgorithm for TlsAesGcm<A> {
         Box::new(GcmTls12MessageEncrypter(key, iv))
     }
 
+    #[expect(
+        clippy::expect_used,
+        reason = "rustls passes the key block shape's 4-byte fixed_iv_len"
+    )]
     fn decrypter(&self, key: AeadKey, iv: &[u8]) -> Box<dyn MessageDecrypter> {
         Box::new(GcmTls12MessageDecrypter(
             aead::Key::<A>::new(A::key_bytes(&key)),

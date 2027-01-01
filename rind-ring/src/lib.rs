@@ -11,11 +11,21 @@
 #![warn(
     clippy::allow_attributes,
     clippy::allow_attributes_without_reason,
+    clippy::expect_used,
     clippy::indexing_slicing,
     clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
     clippy::unwrap_used
 )]
-#![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
+#![cfg_attr(
+    not(test),
+    warn(
+        clippy::arithmetic_side_effects,
+        clippy::string_slice,
+        clippy::unreachable
+    )
+)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 // Unit tests keep std's prelude; `sh/dispatch.sh`'s nostd module builds the
 // library on a target without std.

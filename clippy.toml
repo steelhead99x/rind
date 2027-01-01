@@ -1,5 +1,6 @@
 # Tests may panic: library crates forbid accidental panics (AGENTS.md), and
 # these keep `#[cfg(test)]` code exempt from those lints.
+allow-expect-in-tests = true
 allow-indexing-slicing-in-tests = true
 allow-panic-in-tests = true
 allow-unwrap-in-tests = true

@@ -9,6 +9,10 @@ use crate::{digest, error, hmac};
 pub struct Algorithm(hmac::Algorithm);
 
 impl Algorithm {
+    #[expect(
+        clippy::unreachable,
+        reason = "only this module's constants make an Algorithm"
+    )]
     fn rind(&self) -> &'static rind::pbkdf2::Algorithm {
         use digest::AlgorithmId::*;
         match self.0.digest_algorithm().id {
@@ -41,6 +45,10 @@ pub const PBKDF2_HMAC_SHA512: Algorithm = Algorithm(hmac::HMAC_SHA512);
 ///
 /// Panics if `out` is longer than PBKDF2 allows, (2^32 - 1) hash outputs, as
 /// aws-lc-rs does.
+#[expect(
+    clippy::expect_used,
+    reason = "aws-lc-rs panics past (2^32 - 1) hash outputs, as documented"
+)]
 pub fn derive(
     algorithm: Algorithm,
     iterations: NonZeroU32,

@@ -72,6 +72,10 @@ pub struct Key {
 
 impl Key {
     /// Generates a key as long as the hash's output from `rng`.
+    #[expect(
+        clippy::expect_used,
+        reason = "every output_len is at most MAX_OUTPUT_LEN"
+    )]
     pub fn generate(
         algorithm: Algorithm,
         rng: &dyn rand::SecureRandom,
@@ -107,6 +111,10 @@ impl fmt::Debug for Key {
 }
 
 impl From<hkdf::Okm<'_, Algorithm>> for Key {
+    #[expect(
+        clippy::expect_used,
+        reason = "every output_len is at most MAX_OUTPUT_LEN"
+    )]
     fn from(okm: hkdf::Okm<'_, Algorithm>) -> Self {
         let algorithm = *okm.len();
         let mut key = [0u8; digest::MAX_OUTPUT_LEN];

@@ -118,6 +118,7 @@ impl Poly1305 {
     }
 }
 
+#[expect(clippy::expect_used, reason = "callers pass 8-byte ranges")]
 pub(super) fn read64(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes.try_into().expect("callers pass 8-byte ranges"))
 }

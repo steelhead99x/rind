@@ -132,6 +132,7 @@ const Q_HALF: i16 = (Q + 1) / 2;
     clippy::arithmetic_side_effects,
     reason = "D is 4, 5, 10 or 11, so 1 << D is at least 1"
 )]
+#[expect(clippy::unreachable, reason = "D is 4, 5, 10 or 11")]
 fn compress_one<const D: usize>(x: i16) -> u16 {
     let public = low::ct::into_public(x);
     debug_assert!(0 <= public && public < Q);

@@ -20,6 +20,7 @@ impl<T> ZeroableBox<T> {
         Self(ManuallyDrop::new(Some(Box::new(value))))
     }
 
+    #[expect(clippy::unreachable, reason = "freed only on drop")]
     pub(crate) fn get(&self) -> &T {
         // A `match` rather than `as_deref`, which Aeneas cannot translate.
         match &*self.0 {

@@ -247,6 +247,10 @@ impl Ciphertext {
     }
 
     /// ML-KEM-768's ciphertext, `ct_M`.
+    #[expect(
+        clippy::expect_used,
+        reason = "a ciphertext's first 1088 bytes are ML-KEM-768's"
+    )]
     fn mlkem(&self) -> mlkem::Ciphertext<MlKem768> {
         mlkem::Ciphertext::from_slice(&self.bytes[..MLKEM_CIPHERTEXT_LEN])
             .expect("a ciphertext's first 1088 bytes are ML-KEM-768's")

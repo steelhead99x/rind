@@ -170,6 +170,10 @@ impl<C: Curve> SigningKey<C> {
     }
 
     /// This private key's public key, as an X9.62 uncompressed point.
+    #[expect(
+        clippy::expect_used,
+        reason = "an EncodedPoint is sized for the largest curve"
+    )]
     pub(crate) fn public_key_uncompressed(&self) -> EncodedPoint {
         self.public_key.get_or_build_now(|| {
             let mut point = EncodedPoint::default();

@@ -53,6 +53,10 @@ pub(crate) static P384: Template = Template {
 
 impl Document {
     /// Fills `template` with a key rind encoded for its algorithm.
+    #[expect(
+        clippy::expect_used,
+        reason = "P-384's document, the longest, fills the buffer"
+    )]
     pub(crate) fn new(template: &Template, private_key: &[u8], public_key: &[u8]) -> Self {
         let mut document = Self {
             bytes: [0; MAX_LEN],
@@ -73,6 +77,7 @@ impl Document {
 }
 
 impl AsRef<[u8]> for Document {
+    #[expect(clippy::expect_used, reason = "`new` held the length to the buffer's")]
     fn as_ref(&self) -> &[u8] {
         self.bytes
             .get(..self.len)

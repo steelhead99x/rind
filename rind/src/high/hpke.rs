@@ -494,6 +494,7 @@ fn parse<A: PostQuantum>(bytes: &[u8]) -> Result<Encap, Error> {
 }
 
 /// Serializes a post-quantum KEM's private key: its seed.
+#[expect(clippy::expect_used, reason = "an HPKE key keeps its seed")]
 fn serialize<A: kem::Algorithm>(key: &kem::DecapsulationKey<A>) -> PrivateKeyBytes {
     // HPKE always generates or loads a key from its seed.
     let seed = key.to_seed().expect("an HPKE key keeps its seed");
@@ -1304,6 +1305,7 @@ struct SharedSecret {
 impl SharedSecret {
     /// A DHKEM's `ExtractAndExpand` (RFC 9180 section 4.1), whose
     /// `kem_context` is `enc || pk_rm`.
+    #[expect(clippy::expect_used, reason = "Nsecret is one hash output")]
     fn dh(
         kem: &'static Kem,
         kdf: &'static hkdf::Algorithm,
@@ -1392,6 +1394,7 @@ impl KeySchedule {
         &self.context[..self.context_len]
     }
 
+    #[expect(clippy::expect_used, reason = "Nh is one hash output")]
     fn exporter(&self, labels: &Labels) -> Exporter {
         let mut secret = [0u8; MAX_HASH_LEN];
         #[expect(
@@ -1410,6 +1413,10 @@ impl KeySchedule {
 }
 
 /// The key schedule for `suite` after a KEM's shared secret.
+#[expect(
+    clippy::expect_used,
+    reason = "a nonce and an AEAD key each fit in one hash output"
+)]
 fn schedule(suite: Suite, secret: &SharedSecret, info: &[u8]) -> (Sealing, Exporter) {
     let labels = Labels::hpke(secret.kem, suite.kdf, suite.aead.id);
     let schedule = KeySchedule::new(&labels, secret, info);

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fail unless each crate published to crates.io, rind and its adapters, warns on
-Clippy's panic lints crate-wide (AGENTS.md); CI denies the warnings.
+Clippy's panic lints crate-wide (AGENTS.md), and no module of one turns them
+off; CI denies the warnings.
 
 Usage: admin/panic-lints
 
@@ -14,31 +15,80 @@ import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
-ALWAYS = {"allow_attributes", "allow_attributes_without_reason", "indexing_slicing", "panic", "unwrap_used"}
-# Tests may overflow, and clippy.toml has no switch for that, as it has for the others.
-OUTSIDE_TESTS = {"arithmetic_side_effects"}
-IGNORED = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.S)
+ALWAYS = {"allow_attributes", "allow_attributes_without_reason", "expect_used", "indexing_slicing", "panic", "todo", "unimplemented", "unwrap_used"}
+# Tests may overflow, slice strings, and state what is unreachable, and clippy.toml has no switch for these, as it has for the others.
+OUTSIDE_TESTS = {"arithmetic_side_effects", "string_slice", "unreachable"}
+LINTS = {f"clippy::{lint}" for lint in ALWAYS | OUTSIDE_TESTS}
+# Groups that hold them all. `clippy::all` holds none of them.
+GROUPS = {"clippy::restriction", "warnings"}
+# Test harnesses, which no release build compiles, and which panic on a failure.
+HARNESSES = {"rind/src/low/abi.rs", "rind/src/low/x86_64/win64_unwind.rs"}
+# What rind turns off for fiat-crypto's generated code, by the path a module
+# loads it from: it indexes fixed-size arrays at constant offsets.
+FIAT = re.compile(r'\bpath="(?:\.\./generic/)?fiat/\w+\.rs"')
+FIAT_LINTS = {"clippy::allow_attributes_without_reason", "clippy::indexing_slicing"}
+# Comments, and string and character literals, one of which may hold a quote.
+IGNORED = re.compile(r"""//[^\n]*|/\*.*?\*/|\b[bc]?r(?P<hashes>#*)".*?"(?P=hashes)|"(?:\\.|[^"\\])*"|'(?:\\[^\n][^'\n]*|[^'\\\n])'""", re.S)
 ATTRIBUTE = re.compile(r"#!\[(cfg_attr\(not\(test\),)?(\w+)\(([^()]*)\)\)?,?\]")
+
+
+# The attributes on a module, whose level reaches all of it as an inner one does.
+MODULE = re.compile(r"((?:#\s*\[[^\]]*\]\s*)+)(?:\$\w+\s+|pub\s*(?:\([^)]*\)\s*)?)?mod\s")
+TEST_ONLY = re.compile(r"#\[cfg\((?:all\()?test\b")
+
+
+def lowered(source):
+    """The panic lints, or groups of them, that a file turns off for a module:
+    itself, or one it declares other than for tests."""
+    code = IGNORED.sub(lambda m: m[0] if re.fullmatch(r'"[\w./]+"', m[0]) else " ", source)
+    found = off(re.findall(r"#!\[([^\]]*)\]", re.sub(r"\s+", "", code)))
+    for outer in MODULE.findall(code):
+        outer = re.sub(r"\s+", "", outer)
+        if not TEST_ONLY.search(outer):
+            found |= off(re.findall(r"#\[([^\]]*)\]", outer)) - (FIAT_LINTS if FIAT.search(outer) else set())
+    return found
+
+
+def off(attributes):
+    """The panic lints, or groups of them, that `attributes` turn off, under any
+    condition, since Clippy runs only some of them."""
+    bodies = [body for attribute in attributes for body in re.findall(r"\b(?:allow|expect)\(([^()]*)\)", attribute)]
+    return {lint for body in bodies for lint in body.split(",")} & (LINTS | GROUPS)
 
 
 def errors(source):
     """What a crate's root file lacks of the panic lints."""
     text = re.sub(r"\s+", "", IGNORED.sub("", source))
-    always, outside_tests, lowered = set(), set(), set()
+    # The crate's own attributes come before its first item; a module's do not.
+    text = re.match(r"(?:#!\[[^\]]*\])*", text)[0]
+    always, outside_tests = set(), set()
     for conditional, level, body in ATTRIBUTE.findall(text):
         lints = set(re.findall(r"clippy::(\w+)", body))
         if level in ("warn", "deny", "forbid"):
             outside_tests |= lints
             if not conditional:
                 always |= lints
-    # Under any condition, since Clippy runs only some of them.
-    for attribute in re.findall(r"#!\[([^\]]*)\]", text):
-        for body in re.findall(r"\b(?:allow|expect)\(([^()]*)\)", attribute):
-            lowered |= set(re.findall(r"clippy::(\w+)", body))
     missing = (ALWAYS - always) | (OUTSIDE_TESTS - outside_tests)
-    return [f"does not warn on clippy::{lint}" for lint in sorted(missing)] + [
-        f"allows clippy::{lint} crate-wide" for lint in sorted(lowered & (ALWAYS | OUTSIDE_TESTS))
-    ]
+    return [f"does not warn on clippy::{lint}" for lint in sorted(missing)] + allowed(source)
+
+
+def allowed(source):
+    return [f"turns off {lint} for all of a module" for lint in sorted(lowered(source))]
+
+
+def crate_errors(root, sources):
+    """What is wrong in a crate, whose files' text is `sources` by path, and
+    whose root file is `root`."""
+    found = [f"{root} {error}" for error in errors(sources[root])]
+    for path in sorted(sources.keys() - {root}):
+        # A module may choose `allow`, as those compiled at two limb widths do for
+        # lints that fire at one: each still needs a reason.
+        off_here = [error for error in allowed(sources[path]) if "clippy::allow_attributes " not in error]
+        if path not in HARNESSES:
+            found += [f"{path} {error}" for error in off_here]
+        elif not off_here:
+            found.append(f"{path} turns off no panic lint, so HARNESSES should drop it")
+    return found
 
 
 def published():
@@ -51,14 +101,48 @@ def published():
 
 def self_test():
     names = [f"clippy::{lint}" for lint in sorted(ALWAYS)]
-    arithmetic = "#![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]\n"
+    arithmetic = "#![cfg_attr(not(test), warn(clippy::arithmetic_side_effects, clippy::string_slice, clippy::unreachable))]\n"
     whole = f"#![no_std]\n#![warn(\n    {', '.join(names)},\n    missing_docs\n)]\n{arithmetic}"
-    cases = [(whole, 0), ("", 6), (whole.replace(arithmetic, ""), 1), (whole + "#![allow(clippy::panic)]\n", 1)]
+    cases = [(whole, 0), ("", len(LINTS)), (whole.replace(arithmetic, ""), len(OUTSIDE_TESTS)), (whole + "#![allow(clippy::panic)]\n", 1)]
     cases += [(whole + '#![cfg_attr(feature = "std", allow(clippy::panic, reason = "x"))]\n', 1)]
     cases += [(whole.replace(f"{name},", ""), 1) for name in names]
-    cases += [(whole.replace("#![warn", "// #![warn"), 5), (whole.replace("#![warn", "#![allow"), 10)]
-    cases += [(whole.replace("#![warn(", "#![cfg_attr(not(test), warn(").replace("missing_docs\n)]", "missing_docs\n))]"), 5)]
-    return [f"self-test: finds {errors(source)}, not {want} errors, in:\n{source}" for source, want in cases if len(errors(source)) != want]
+    cases += [(whole.replace(", clippy::string_slice", ""), 1)]
+    cases += [(whole.replace("clippy::panic,", "") + "mod a {\n    #![warn(clippy::panic)]\n}\n", 1)]
+    cases += [(whole.replace("#![warn(", "/* #![warn(").replace("missing_docs\n)]", "missing_docs\n)] */"), len(ALWAYS)), (whole.replace("#![warn", "#![allow"), 2 * len(ALWAYS))]
+    cases += [(whole.replace("#![warn(", "#![cfg_attr(not(test), warn(").replace("missing_docs\n)]", "missing_docs\n))]"), len(ALWAYS))]
+    failures = [f"self-test: finds {errors(source)}, not {want} errors, in:\n{source}" for source, want in cases if len(errors(source)) != want]
+    # A module: what it turns off, and what only looks as if it did.
+    allow = "#![allow(clippy::panic)]\n"
+    modules = [
+        (allow, 1),
+        ("mod a {\n    #![expect(clippy::unwrap_used, clippy::todo)]\n}\n", 2),
+        ('#![allow(clippy::panic, reason = r#"say "why" ("#)]\n', 1),
+        ('const A: &str = r#"""#;\n' + allow, 1),
+        ("const A: u8 = b'\"';\n" + allow, 1),
+        ("const A: char = '\\'';\nconst B: char = '\"';\n" + allow, 1),
+        ("fn a<'a>(b: &'a str) {}\n" + allow, 1),
+        ("const A: [char; 2] = ['\"', '\"'];\n" + allow, 1),
+        ("#![allow(clippy::restriction)]\n#![allow(warnings)]\n", 2),
+        ("#[expect(clippy::panic)]\npub(crate) mod a;\n", 1),
+        ("#[expect(clippy::panic)]\npub mod/* a */a;\n", 1),
+        ("macro_rules! a {\n    ($b:vis $c:ident) => {\n        #[allow(clippy::panic)]\n        $b mod $c;\n    };\n}\n", 1),
+        ("#[cfg(any(test, rind_std))]\n#[allow(clippy::panic)]\nmod a;\n", 1),
+        ("#[cfg(test)]\n#[allow(clippy::panic)]\nmod a;\n", 0),
+        ("#[expect(clippy::panic)]\nfn a() {}\nmod b;\n", 0),
+        ('#[path = "fiat/a.rs"]\n#[allow(clippy::indexing_slicing)]\nmod a;\n', 0),
+        ('#[path = "fiat/a.rs"]\n#[allow(clippy::panic)]\nmod a;\n', 1),
+        ('#[path = "b/a.rs"]\n#[allow(clippy::indexing_slicing, reason = "fiat/a.rs")]\nmod a;\n', 1),
+        ("#![allow(clippy::all, dead_code)]\n", 0),
+        ("#[allow(clippy::allow_attributes)]\nmod a;\n", 0),
+        (f"// {allow}/* {allow} */\n", 0),
+        (f'const A: &str = r#"\n{allow}"#;\n', 0),
+    ]
+    harness = min(HARNESSES)
+    for source, want in modules:
+        for files, count in (({"lib.rs": whole, "a.rs": source}, want), ({"lib.rs": whole, harness: source}, 0 if want else 1)):
+            if len(found := crate_errors("lib.rs", files)) != count:
+                failures.append(f"self-test: finds {found}, not {count} errors, in {files.keys() - {'lib.rs'}}:\n{source}")
+    return failures
 
 
 def main():
@@ -66,7 +150,12 @@ def main():
     found = self_test()
     if "rind" not in [member for member, _ in crates] or len(crates) < 2:
         found.append("found no published rind and adapters in Cargo.toml's members")
-    found += [f"{path.relative_to(ROOT)} {error}" for _, path in crates for error in errors(path.read_text())]
+    read = set()
+    for _, root in crates:
+        sources = {str(path.relative_to(ROOT)): path.read_text() for path in root.parent.rglob("*.rs")}
+        read |= sources.keys()
+        found += crate_errors(str(root.relative_to(ROOT)), sources)
+    found += [f"HARNESSES names {path}, which no published crate has" for path in sorted(HARNESSES - read)]
     if found:
         sys.exit("\n".join(f"error: {e}" for e in found))
 

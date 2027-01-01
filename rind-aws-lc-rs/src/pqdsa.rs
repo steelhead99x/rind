@@ -405,6 +405,7 @@ impl fmt::Debug for PqdsaKeyPair {
 )]
 fn expanded_pkcs8(id: &AlgorithmID, key: &[u8]) -> Wiped<Vec<u8>> {
     /// A DER header with a two-byte length, which every ML-DSA key needs.
+    #[expect(clippy::expect_used, reason = "ML-DSA keys are under 64 KiB")]
     fn header(out: &mut Vec<u8>, tag: u8, len: usize) {
         let len = u16::try_from(len).expect("ML-DSA keys are under 64 KiB");
         out.push(tag);

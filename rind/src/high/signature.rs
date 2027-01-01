@@ -105,6 +105,10 @@ impl<const N: usize> Buffer<N> {
     /// Copies what an encoder wrote to an output sized for the largest key a
     /// loader accepts, so one that ran out of room is a bug in rind, not bad
     /// input.
+    #[expect(
+        clippy::expect_used,
+        reason = "the caller's buffer is sized for the largest key"
+    )]
     pub(super) fn encoded(encoding: Result<&[u8], Error>) -> Self {
         Self::from_slice(encoding.expect("sized for the largest key"))
     }
@@ -143,6 +147,10 @@ pub struct Pkcs8(
 #[cfg(feature = "alloc")]
 impl Pkcs8 {
     /// Copies an encoding as [`Buffer::encoded`] does.
+    #[expect(
+        clippy::expect_used,
+        reason = "the caller's buffer is sized for the largest key"
+    )]
     pub(super) fn encoded(encoding: Result<&[u8], Error>) -> Self {
         Self(Some(encoding.expect("sized for the largest key").into()))
     }
@@ -184,6 +192,10 @@ pub struct Spki(Box<[u8]>);
 #[cfg(feature = "alloc")]
 impl Spki {
     /// Copies an encoding as [`Buffer::encoded`] does.
+    #[expect(
+        clippy::expect_used,
+        reason = "the caller's buffer is sized for the largest key"
+    )]
     pub(super) fn encoded(encoding: Result<&[u8], Error>) -> Self {
         Self(encoding.expect("sized for the largest key").into())
     }

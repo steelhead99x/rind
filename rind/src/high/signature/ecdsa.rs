@@ -632,6 +632,7 @@ impl KeyPair {
 
     /// Loads a key pair for `algorithm`, whose curve, hash, and encoding are `C`,
     /// `H`, and `E`, and derives its public key.
+    #[expect(clippy::expect_used, reason = "the point is the one just encoded")]
     fn load<C: EcdsaCurve, H: SignatureHash, E: Encoding>(
         algorithm: &'static SigningAlgorithm,
         source: EcdsaSource<'_>,
@@ -741,6 +742,10 @@ impl KeyPair {
     ///
     /// This is what [`Self::from_sec1`] loads; [`Self::to_pkcs8`] holds the
     /// same `ECPrivateKey` without its curve, which PKCS#8 names instead.
+    #[expect(
+        clippy::expect_used,
+        reason = "the buffers are sized for the largest key"
+    )]
     pub fn to_sec1(&self) -> Sec1 {
         let _entry = low::Entry::new_secret();
         let mut output = [0; MAX_SCALAR_LEN];

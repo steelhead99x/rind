@@ -11,6 +11,10 @@ use super::ctgrind::{self, RunningMode};
 
 #[cfg(rind_ctgrind)]
 #[inline]
+#[expect(
+    clippy::expect_used,
+    reason = "it fails only outside memcheck, which admin/ctgrind runs"
+)]
 pub(crate) fn secret_slice<T>(v: &mut [T]) {
     if let RunningMode::Valgrind = ctgrind::running_on_valgrind() {
         ctgrind::make_mem_undefined(v.as_mut_ptr().cast(), size_of_val(v))
@@ -20,6 +24,10 @@ pub(crate) fn secret_slice<T>(v: &mut [T]) {
 
 #[cfg(rind_ctgrind)]
 #[inline]
+#[expect(
+    clippy::expect_used,
+    reason = "it fails only outside memcheck, which admin/ctgrind runs"
+)]
 pub(crate) fn public_slice<T>(v: &mut [T]) {
     if let RunningMode::Valgrind = ctgrind::running_on_valgrind() {
         ctgrind::make_mem_defined(v.as_mut_ptr().cast(), size_of_val(v))

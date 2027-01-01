@@ -46,14 +46,20 @@ impl SrtpProvider for RindSrtp {
 
 // str0m sizes these from fixed arrays, never from a packet, so a mismatch is a
 // str0m bug worth a panic.
+#[expect(clippy::expect_used, reason = "str0m passes a 16-byte array")]
 fn ecb_round_128(key: &[u8], input: &[u8], output: &mut [u8]) {
     let key: &[u8; 16] = key.try_into().expect("SRTP master key length");
     ecb_round_impl(Aes::<Aes128>::new(key), input, output)
 }
+#[expect(clippy::expect_used, reason = "str0m passes a 32-byte array")]
 fn ecb_round_256(key: &[u8], input: &[u8], output: &mut [u8]) {
     let key: &[u8; 32] = key.try_into().expect("SRTP master key length");
     ecb_round_impl(Aes::<Aes256>::new(key), input, output)
 }
+#[expect(
+    clippy::expect_used,
+    reason = "str0m passes a block, and at least a block to fill"
+)]
 fn ecb_round_impl<A: rind::cipher::Algorithm>(aes: Aes<A>, input: &[u8], output: &mut [u8]) {
     let mut block: [u8; 16] = input.try_into().expect("SRTP key derivation block");
     aes.encrypt_block(&mut block);
@@ -178,6 +184,7 @@ impl<A: Algorithm> Gcm<A> {
     }
 
     /// Opens `input`, the ciphertext then the tag, and returns the plaintext length.
+    #[expect(clippy::expect_used, reason = "tag is input's last TAG_LEN bytes")]
     fn open(
         &self,
         iv: &[u8; 12],

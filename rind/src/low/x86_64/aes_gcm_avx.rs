@@ -187,6 +187,10 @@ struct Buffers<'a> {
     reason = "six is a multiple of 6 at most blocks.len() / 16, so the subtraction and six * 16 stay in blocks"
 )]
 #[inline(always)]
+#[expect(
+    clippy::unreachable,
+    reason = "cipher sends AES-192 to another routine, as Vale has none for it"
+)]
 fn aead<const ENC: bool>(
     key: &HwKey,
     hkeys: &[[u8; 16]; 8],

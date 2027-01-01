@@ -178,6 +178,10 @@ fn reduce_p(t: &[u32; 24]) -> [u32; 12] {
     clippy::indexing_slicing,
     reason = "i < 12, so i + 12 < 24 = t.len()"
 )]
+#[expect(
+    clippy::expect_used,
+    reason = "t has 24 words, so those from word 12 up are 12"
+)]
 fn reduce_n(t: &[u32; 24]) -> [u32; 12] {
     let n = split(&N);
     let mut t = *t;

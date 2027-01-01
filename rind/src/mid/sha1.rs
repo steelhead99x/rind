@@ -39,6 +39,10 @@ impl Sha1State {
         clippy::indexing_slicing,
         reason = "i < 5 words gives (i + 1) * 4 <= 20, the output length"
     )]
+    #[expect(
+        clippy::expect_used,
+        reason = "a message past FIPS 180-4's length limit has no hash, and is over 2^60 bytes"
+    )]
     pub(crate) fn finish_with(&self, message: &[u8]) -> [u8; Sha1Context::OUTPUT_SZ] {
         const BLOCK_SZ: usize = Sha1Context::BLOCK_SZ;
         // Matches rather than calling `and_then`, which `proofs/` would have

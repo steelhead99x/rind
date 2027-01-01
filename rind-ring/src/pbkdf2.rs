@@ -49,6 +49,10 @@ pub static PBKDF2_HMAC_SHA512: Algorithm = Algorithm {
 ///
 /// Panics if `out` is longer than PBKDF2 allows, (2^32 - 1) hash outputs, as
 /// ring does.
+#[expect(
+    clippy::expect_used,
+    reason = "ring panics past (2^32 - 1) hash outputs, as documented"
+)]
 pub fn derive(
     algorithm: Algorithm,
     iterations: NonZeroU32,

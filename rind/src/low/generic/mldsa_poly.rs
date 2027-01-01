@@ -29,6 +29,10 @@ unsafe impl low::Zeroable for MldsaPoly {}
 /// `polys` as the `L` polynomials s2n-bignum's multiply-accumulate routines
 /// read back to back.
 #[cfg(any(rind_backend = "x86_64", rind_backend = "aarch64"))]
+#[expect(
+    clippy::expect_used,
+    reason = "callers dispatch on polys.len(), passing it as L"
+)]
 pub(crate) fn rows<const L: usize>(polys: &[MldsaPoly]) -> &[MldsaPoly; L] {
     polys
         .try_into()

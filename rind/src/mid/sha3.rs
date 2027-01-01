@@ -893,7 +893,7 @@ mod tests {
                         }
                     },
                     _ => {
-                        todo!("{self:?} value {name} = {value:?}");
+                        panic!("{self:?} value {name} = {value:?}");
                     }
                 }
             }

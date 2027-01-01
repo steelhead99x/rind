@@ -46,7 +46,7 @@ run = "sh/dispatch.sh task format"
 # map's files and oracles. They build nothing.
 [tests.structure-source]
 tier = "pr"
-paths = ["rind/src/", "rind-test-support/", "rind-tests/tests/", "**/Cargo.toml", "rind*/src/lib.rs", "fuzz/fuzzer/", "admin/panic-lints", "admin/structure", "admin/test-scope", "admin/test-scope.toml", "admin/aeneas-lint", "admin/aeneas-lint-test", "admin/prove", "admin/prove_lib/", "proofs/extract/", "UPSTREAM.md"]
+paths = ["rind/src/", "rind-test-support/", "rind-tests/tests/", "**/Cargo.toml", "rind*/src/", "fuzz/fuzzer/", "admin/panic-lints", "admin/structure", "admin/test-scope", "admin/test-scope.toml", "admin/aeneas-lint", "admin/aeneas-lint-test", "admin/prove", "admin/prove_lib/", "proofs/extract/", "UPSTREAM.md"]
 inputs = ["sh/dispatch.sh", "sh/tasks/lib.sh", "sh/tasks/structure-source.sh"]
 run = "sh/dispatch.sh task structure-source"
 
@@ -927,7 +927,7 @@ run = "sh/dispatch.sh task patch"
 # source text, as `structure-source`, and by cargo-modules' graph.
 [tests.structure]
 tier = "nightly"
-paths = ["rind/src/", "rind/README.md", "rind/build.rs", "**/Cargo.toml", "rind*/src/lib.rs", "admin/panic-lints", "Cargo.lock", "flake.nix", "flake.lock", "admin/structure", "admin/aeneas-lint", "admin/prove", "admin/prove_lib/", "proofs/extract/", "UPSTREAM.md"]
+paths = ["rind/src/", "rind/README.md", "rind/build.rs", "**/Cargo.toml", "rind*/src/", "admin/panic-lints", "Cargo.lock", "flake.nix", "flake.lock", "admin/structure", "admin/aeneas-lint", "admin/prove", "admin/prove_lib/", "proofs/extract/", "UPSTREAM.md"]
 cache = true
 inputs = ["sh/dispatch.sh", "sh/tasks/lib.sh", "sh/tasks/structure.sh"]
 run = "sh/dispatch.sh task structure"

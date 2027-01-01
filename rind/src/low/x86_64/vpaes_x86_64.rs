@@ -226,6 +226,7 @@ unsafe fn cbc_decrypt_asm(inout: &mut [[u8; 16]], key: &VpaesDecKey, ivec: &mut 
 }
 
 /// `key`'s length in bits, which vpaes's key schedules take.
+#[expect(clippy::unreachable, reason = "callers check the AES key length")]
 fn key_bits(key: &[u8]) -> u32 {
     match key.len() {
         16 => 128,

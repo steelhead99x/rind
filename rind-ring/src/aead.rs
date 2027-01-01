@@ -259,6 +259,10 @@ impl fmt::Debug for UnboundKey {
 }
 
 impl From<hkdf::Okm<'_, &'static Algorithm>> for UnboundKey {
+    #[expect(
+        clippy::expect_used,
+        reason = "every key_len is at most 32, and that many bytes are a valid key"
+    )]
     fn from(okm: hkdf::Okm<'_, &'static Algorithm>) -> Self {
         let algorithm = *okm.len();
         let mut key = [0u8; 32];

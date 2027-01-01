@@ -32,6 +32,7 @@ impl AesKey {
         clippy::unwrap_used,
         reason = "each arm's match fixes key.len() to its array's length"
     )]
+    #[expect(clippy::unreachable, reason = "callers check the AES key length")]
     pub(crate) fn new(key: &[u8]) -> Self {
         match (key.len(), HaveCryptoExt::check()) {
             (16, Some(token)) => Self::Hw(HwKey::Aes128(AesKey128::new(
@@ -96,6 +97,7 @@ impl AesDecKey {
     )]
     // Out of line, LLVM copies the 272-byte key before its first use.
     #[inline(always)]
+    #[expect(clippy::unreachable, reason = "callers check the AES key length")]
     pub(crate) fn new(key: &[u8]) -> Self {
         // SAFETY: each hardware arm's token proves the CPU has the AES instructions.
         unsafe {

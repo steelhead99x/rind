@@ -40,6 +40,10 @@ impl Hacl {
         Self(state)
     }
 
+    #[expect(
+        clippy::expect_used,
+        reason = "the input shares a 32-bit address space with this state"
+    )]
     pub(crate) fn add_bytes(&mut self, bytes: &[u8]) {
         // HACL refuses more than `u32::MAX` bytes in total, which the AEADs
         // cannot reach in a 32-bit address space: their AAD and message are

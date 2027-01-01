@@ -328,6 +328,10 @@ impl<P: ParameterSet> KeyPair<P> {
     /// Encodes the private key as PKCS#8 v1 (RFC 9881): its seed, as aws-lc
     /// writes it, or its expanded form if it was loaded from that and has no
     /// seed.
+    #[expect(
+        clippy::expect_used,
+        reason = "the buffers are sized for the largest key"
+    )]
     pub fn to_pkcs8(&self) -> Pkcs8 {
         let _entry = low::Entry::new_secret();
         let (tag, private_key) = match self.pair.seed() {

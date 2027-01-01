@@ -291,6 +291,7 @@ fn vg_key_pair<P: Params>() -> Option<low::mlkem768_vg::KeyPair> {
 /// `bytes` as the array of ML-KEM-768's size that VG's routines take, which
 /// it is whenever [`vg_encaps`], [`vg_encaps_hashed`], or [`vg_key_pair`]
 /// gave a routine.
+#[expect(clippy::expect_used, reason = "only ML-KEM-768 runs VG's routines")]
 fn vg_array<const L: usize>(bytes: &[u8]) -> &[u8; L] {
     bytes
         .try_into()
@@ -791,6 +792,10 @@ impl<P: Params> DecapKey<P> {
         clippy::unwrap_used,
         reason = "c is 32 * (DU * K + DV) bytes, so c_2 is 32 * DV: 128 when DV is 4 and 160 when it is 5"
     )]
+    #[expect(
+        clippy::unreachable,
+        reason = "every parameter set has a DU of 10 or 11 and a DV of 4 or 5"
+    )]
     fn kpke_decrypt(&self, c: &Ciphertext<P>) -> Message {
         // 1. c_1 <- c[0 ∶ 32 * du * k]
         // 2. c_2 <- c[32 * du * k ∶ 32 * (du * k + dv)]
@@ -916,6 +921,10 @@ impl<P: Params> Decoded<P> {
     #[expect(
         clippy::unwrap_used,
         reason = "c is 32 * (DU * K + DV) bytes, so c_2 is 32 * DV: 128 when DV is 4 and 160 when it is 5"
+    )]
+    #[expect(
+        clippy::unreachable,
+        reason = "every parameter set has a DU of 10 or 11 and a DV of 4 or 5"
     )]
     fn kpke_encrypt(&self, m: Message, r: KpkeRandomness) -> Ciphertext<P> {
         // 2. t^ <- ByteDecode12(ekPKE[0 ∶ 384k])
@@ -1161,6 +1170,10 @@ impl<P: Params> EncapKey<P> {
 
 /// The rank of a square matrix of `len` polynomials, found without the
 /// division `isqrt` compiles to, which the variable-time scan refuses.
+#[expect(
+    clippy::unreachable,
+    reason = "every parameter set's matrix is 2, 3 or 4 polynomials square"
+)]
 fn rank(len: usize) -> usize {
     match len {
         4 => 2,
@@ -1463,6 +1476,10 @@ impl Coeffs<Poly, Ntt> {
     clippy::unwrap_used,
     reason = "a and b hold k polynomials and bt k mulcaches, for the k = bt.len() that picks the routine"
 )]
+#[expect(
+    clippy::unreachable,
+    reason = "every parameter set has a rank of 2, 3 or 4"
+)]
 fn basemul(r: &mut Poly, a: &[Poly], b: &[Poly], bt: &[low::MlkemMulCache]) {
     match bt.len() {
         2 => low::mlkem_basemul_k2(
@@ -1702,6 +1719,10 @@ impl<V: FixedArray<Poly>> Coeffs<V, Normal> {
 #[expect(
     clippy::unwrap_used,
     reason = "each arm's count is the length of the slices it takes, and each 272-byte sample holds 192"
+)]
+#[expect(
+    clippy::unreachable,
+    reason = "every parameter set has an eta of 2 or 3"
 )]
 fn sample_poly_cbd(
     eta: usize,

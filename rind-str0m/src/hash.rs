@@ -9,6 +9,7 @@ pub(crate) static SHA256: RindSha256 = RindSha256;
 pub(crate) struct RindSha1Hmac;
 
 impl Sha1HmacProvider for RindSha1Hmac {
+    #[expect(clippy::expect_used, reason = "HMAC-SHA1's tag is 20 bytes")]
     fn sha1_hmac(&self, key: &[u8], payloads: &[&[u8]]) -> [u8; 20] {
         let key = hmac::Key::new(&hmac::legacy::HMAC_SHA1, key);
         let mut ctx = hmac::Context::with_key(&key);
@@ -26,6 +27,7 @@ impl Sha1HmacProvider for RindSha1Hmac {
 pub(crate) struct RindSha1;
 
 impl Sha1Provider for RindSha1 {
+    #[expect(clippy::expect_used, reason = "SHA-1's output is 20 bytes")]
     fn sha1(&self, data: &[u8]) -> [u8; 20] {
         digest::digest(&digest::legacy::SHA1, data)
             .as_ref()
@@ -38,6 +40,7 @@ impl Sha1Provider for RindSha1 {
 pub(crate) struct RindSha256;
 
 impl Sha256Provider for RindSha256 {
+    #[expect(clippy::expect_used, reason = "SHA-256's output is 32 bytes")]
     fn sha256(&self, data: &[u8]) -> [u8; 32] {
         digest::digest(&digest::SHA256, data)
             .as_ref()

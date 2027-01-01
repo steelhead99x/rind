@@ -181,9 +181,9 @@ class Selection(unittest.TestCase):
         self.check("structure-source", [
             "rind/src/lib.rs", "rind/src/low/x86_64/cpu.rs", "rind/src/high/hash.rs", "admin/structure",
             "rind-tests/tests/crosschecks_rsa.rs", "admin/test-scope.toml",
-            "admin/aeneas-lint-test", "admin/panic-lints", "rind-ring/src/lib.rs", "rind-ring/Cargo.toml",
+            "admin/aeneas-lint-test", "admin/panic-lints", "rind-ring/src/lib.rs", "rind-ring/src/aead.rs", "rind-ring/Cargo.toml",
             "fuzz/Cargo.toml", "fuzz/fuzzer/sha2.rs",
-        ], ["rind-ring/src/aead.rs", "docs/architecture.md"])
+        ], ["docs/architecture.md"])
 
     def test_aeneas_lint(self):
         self.check("aeneas-lint", [

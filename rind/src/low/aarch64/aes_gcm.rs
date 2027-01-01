@@ -265,6 +265,10 @@ fn partial<const ENC: bool>(
 /// blocks here, not in `cipher`, keeps that `if` out of `cipher`, as
 /// `partial` says.
 #[inline(always)]
+#[expect(
+    clippy::unreachable,
+    reason = "cipher composes AES-192 instead of calling this"
+)]
 fn stitched<const ENC: bool>(
     key: &HwKey,
     table: &PmullTable,

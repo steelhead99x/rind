@@ -1884,6 +1884,7 @@ fn pack_z19(a: &Poly) -> [u8; 640] {
     r
 }
 
+#[expect(clippy::expect_used, reason = "a is Z_PACKED bytes")]
 fn unpack_z<P: Params>(r: &mut Poly, a: &[u8]) {
     match P::GAMMA1_BITS {
         17 => low::mldsa_polyz_unpack_17(r, a.try_into().expect("a is Z_PACKED bytes")),

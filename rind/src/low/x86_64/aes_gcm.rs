@@ -401,6 +401,10 @@ fn by8<const ENC: bool>(
     clippy::arithmetic_side_effects,
     reason = "a tail chunk holds 1 to 64 bytes, so 64 - chunk.len() is a shift below 64"
 )]
+#[expect(
+    clippy::unreachable,
+    reason = "cipher calls this only with an AVX-512 GHASH table"
+)]
 fn _cipher_avx512<const ENC: bool>(
     key: &HwKey,
     ghash: &mut Ghash<'_>,

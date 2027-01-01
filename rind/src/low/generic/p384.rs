@@ -249,6 +249,7 @@ pub(crate) fn bignum_modadd(z: &mut [u64], x: &[u64], y: &[u64], m: &[u64]) {
 /// z := a^-1 mod b, for b = n_384, or zero if a is zero mod n_384
 ///
 /// `_t` is s2n-bignum's scratch space, which this does not need.
+#[expect(clippy::expect_used, reason = "`mid::p384` passes 6-word scalars")]
 pub(crate) fn bignum_modinv(z: &mut [u64], a: &[u64], b: &[u64], _t: &mut [u64]) {
     assert_eq!(b, N);
     let a = reduce(
@@ -350,6 +351,7 @@ fn fe(x: &[u64; 6]) -> Fe {
     Fe(split(x))
 }
 
+#[expect(clippy::expect_used, reason = "`mid::p384` passes 6-word scalars")]
 fn fs(x: &[u64]) -> Fs {
     Fs(split(
         x.try_into().expect("`mid::p384` passes 6-word scalars"),

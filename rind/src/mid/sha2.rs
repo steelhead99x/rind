@@ -46,6 +46,10 @@ impl Sha256State {
     }
 
     /// The padding's length field for the input so far followed by `more` bytes.
+    #[expect(
+        clippy::expect_used,
+        reason = "a message past FIPS 180-4's length limit has no hash, and is over 2^60 bytes"
+    )]
     fn length(&self, more: usize) -> [u8; 8] {
         const BLOCK_SZ: usize = Sha256Context::BLOCK_SZ;
         // Matches rather than calling `and_then`, which `proofs/` would have

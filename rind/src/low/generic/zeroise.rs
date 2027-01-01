@@ -67,6 +67,7 @@ impl<T> ZeroableRef<T> {
         Self(Some(value))
     }
 
+    #[expect(clippy::expect_used, reason = "wiped only on drop")]
     pub(crate) fn get(&self) -> &'static T {
         self.0.expect("wiped only on drop")
     }
@@ -95,6 +96,7 @@ impl<'a, T> ZeroableBorrow<'a, T> {
         Self(Some(value))
     }
 
+    #[expect(clippy::expect_used, reason = "wiped only on drop")]
     pub(crate) fn get(&self) -> &'a T {
         self.0.expect("wiped only on drop")
     }

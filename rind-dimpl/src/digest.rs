@@ -10,6 +10,10 @@ pub(crate) struct Hasher;
 pub(crate) static HASH: Hasher = Hasher;
 
 impl HashProvider for Hasher {
+    #[expect(
+        clippy::unreachable,
+        reason = "dimpl asks only for a suite's hash, SHA-256 or SHA-384"
+    )]
     fn create_hash(&self, algorithm: HashAlgorithm) -> Box<dyn dimpl::crypto::HashContext> {
         let algorithm = match algorithm {
             HashAlgorithm::SHA256 => &digest::SHA256,
