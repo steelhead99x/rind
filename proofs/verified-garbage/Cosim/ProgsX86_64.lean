@@ -56,15 +56,12 @@ def encapsAvx512 : Prog VG.X86_64.isa :=
 def decapsAvx512 : Prog VG.X86_64.isa :=
   Fn.decaps .evex samplerAvx512 "_avx512" "vg_zeroize_avx_core" Impl.Zeroize.X86_64.zeroizeAvx
 
-/-! ## Encapsulation with the narrower implementations
+/-! ## Encapsulation with AVX2
 
-The CPUs without AVX-512 run `encaps` with `Callee4.avx2` and the AVX
-`vg_zeroize`, `Callee4.scalar` and the AVX one, or `Callee4.scalar` and the
-scalar `vg_zeroize_core`. -/
+The CPUs with AVX2 and without AVX-512 run `encaps` with `Callee4.avx2` and
+the AVX `vg_zeroize`. -/
 
 def encapsAvx2 := Fn.encaps .avx Callee4.avx2 "_avx2" "vg_zeroize_avx_core" Impl.Zeroize.X86_64.zeroizeAvx
-def encapsAvx := Fn.encaps .avx Callee4.scalar "" "vg_zeroize_avx_core" Impl.Zeroize.X86_64.zeroizeAvx
-def encapsBase := Fn.encaps .sse Callee4.scalar "" "vg_zeroize_core" Impl.Zeroize.X86_64.zeroize
 
 /-! ## X25519 and Ed25519 verification with AVX512_IFMA
 

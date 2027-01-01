@@ -7,9 +7,7 @@ public import Rind.VgOutcome
 -- quote: rind/src/low/x86_64/mlkem768_vg.rs|struct Scratch(
 -- quote: rind/src/low/x86_64/mlkem768_vg.rs|    pub(crate) fn check_ek(
 -- quote: rind/src/low/x86_64/mlkem768_vg.rs|    pub(crate) fn encaps(
--- quote: rind/src/low/x86_64/mlkem768_vg.rs|    fn best(
--- quote: rind/src/low/x86_64/mlkem768_vg.rs|    fn all(
--- quote: rind/src/low/x86_64/mlkem768_vg.rs|fn check_ek(
+-- quote: rind/src/low/x86_64/mlkem768_vg.rs|    fn width(
 -- quote: rind/src/low/x86_64/mlkem768_vg.rs|fn encaps(
 -- quote: rind/src/low/x86_64/mlkem768_vg.rs|    pub(crate) fn keygen(
 -- quote: rind/src/low/x86_64/mlkem768_vg.rs|    pub(crate) fn decaps(
@@ -24,43 +22,25 @@ open Aeneas Aeneas.Std Result VG.Spec.MlKem
 struct Scratch([u64; 4096]);
 
     pub(crate) fn check_ek(self, ek: &[u8; 1184]) -> bool {
-        check_ek(HaveAvx2::check(), ek)
+        // SAFETY: `ek` is valid for reads of its size, and a Rust object, so it
+        // neither overlaps the stack nor wraps around the address space;
+        // `self` proves the CPU has AVX and AVX2.
+        let ok = unsafe {
+            asm_call!(unsafe extern "sysv64" (vg::vg_mlkem768_check_ek_avx2::vg_mlkem768_check_ek_avx2)(ek))
+        };
+        ok == 1
     }
 
     pub(crate) fn encaps(self, ek: &[u8; 1184], m: &[u8; 32]) -> Option<([u8; 32], [u8; 1088])> {
-        encaps(Width::best(), ek, m)
+        encaps(self.width(), ek, m)
     }
 
-    fn best() -> Self {
-        let all = Self::all();
-        all.into_iter().flatten().last().unwrap()
-    }
-
-    fn all() -> [Option<Self>; 4] {
-        [
-            Some(Self::Base),
-            HaveAvx::check().map(Self::Avx),
-            HaveAvx2::check().map(Self::Avx2),
-            HaveAvx512ForVgMlKem::check().map(Self::Avx512),
-        ]
-    }
-
-fn check_ek(avx2: Option<HaveAvx2>, ek: &[u8; 1184]) -> bool {
-    // SAFETY: `ek` is valid for reads of its size, and a Rust object, so it
-    // neither overlaps the stack nor wraps around the address space. The
-    // AVX2 variant runs only where the CPU has AVX and AVX2.
-    let ok = unsafe {
-        match avx2 {
-            Some(_) => {
-                asm_call!(unsafe extern "sysv64" (vg::vg_mlkem768_check_ek_avx2::vg_mlkem768_check_ek_avx2)(ek))
-            }
-            None => {
-                asm_call!(unsafe extern "sysv64" (vg::vg_mlkem768_check_ek::vg_mlkem768_check_ek)(ek))
-            }
+    fn width(self) -> Width {
+        match HaveAvx512ForVgMlKem::check() {
+            Some(avx512) => Width::Avx512(avx512),
+            None => Width::Avx2(self.0),
         }
-    };
-    ok == 1
-}
+    }
 
 fn encaps(width: Width, ek: &[u8; 1184], m: &[u8; 32]) -> Option<([u8; 32], [u8; 1088])> {
     use vg::*;
@@ -71,16 +51,10 @@ fn encaps(width: Width, ek: &[u8; 1184], m: &[u8; 32]) -> Option<([u8; 32], [u8;
     // SAFETY: every pointer is to a distinct Rust object valid for its size,
     // so none overlaps another, the stack, or the end of the address space.
     // The caller checked `ek`. `width` proves the CPU has its variant's
-    // features: AVX-512 F, BW, and VL with AVX2 for the AVX-512 one, AVX and
-    // AVX2 for the AVX2 one, and AVX for the AVX one.
+    // features: AVX-512 F, BW, and VL with AVX2 for the AVX-512 one, and AVX
+    // and AVX2 for the AVX2 one.
     let ok = unsafe {
         match width {
-            Width::Base => {
-                asm_call!(unsafe extern "sysv64" (vg_mlkem768_encaps::vg_mlkem768_encaps)(ek, m, k, c, s))
-            }
-            Width::Avx(_) => {
-                asm_call!(unsafe extern "sysv64" (vg_mlkem768_encaps_avx::vg_mlkem768_encaps_avx)(ek, m, k, c, s))
-            }
             Width::Avx2(_) => {
                 asm_call!(unsafe extern "sysv64" (vg_mlkem768_encaps_avx2::vg_mlkem768_encaps_avx2)(ek, m, k, c, s))
             }
@@ -160,24 +134,14 @@ theorem vg_mlkem768_check_ek_spec (self : low.x86_64.mlkem768_vg.Encaps)
     (ek : Std.Array U8 1184#usize) :
     low.x86_64.mlkem768_vg.Encaps.check_ek self ek ⦃ b =>
       b = ekCheck mlKem768 (vgBytes ek) ⦄ := by
-  by_cases h : ∃ t, low.x86_64.cpu.HaveAvx2.check = ok (some t)
-  · obtain ⟨t, ht⟩ := h
-    apply WP.spec_mono (vg_mlkem768_check_ek_avx2_ffi vg_mlkem768_check_ek_avx2_runs self ek
-      (sysv_x86_64_call.vgmlkem (VgMlKemLinked.check_avx2 t self ek)))
-    rintro r ⟨e, mem, mem', v, he, hr, post⟩
-    unfold vg_mlkem768_check_ek_post at post
-    rw [he] at post
-    rw [hr, post]
-    unfold vgBytes
-    cases ekCheck mlKem768 (ek.val.map (·.bv)) <;> rfl
-  · apply WP.spec_mono (vg_mlkem768_check_ek_ffi vg_mlkem768_check_ek_runs self ek
-      (sysv_x86_64_call.vgmlkem (VgMlKemLinked.check h self ek)))
-    rintro r ⟨e, mem, mem', v, he, hr, post⟩
-    unfold vg_mlkem768_check_ek_post at post
-    rw [he] at post
-    rw [hr, post]
-    unfold vgBytes
-    cases ekCheck mlKem768 (ek.val.map (·.bv)) <;> rfl
+  apply WP.spec_mono (vg_mlkem768_check_ek_avx2_ffi vg_mlkem768_check_ek_avx2_runs self ek
+    (sysv_x86_64_call.vgmlkem (VgMlKemLinked.check_avx2 self ek)))
+  rintro r ⟨e, mem, mem', v, he, hr, post⟩
+  unfold vg_mlkem768_check_ek_post at post
+  rw [he] at post
+  rw [hr, post]
+  unfold vgBytes
+  cases ekCheck mlKem768 (ek.val.map (·.bv)) <;> rfl
 
 @[step]
 theorem vg_mlkem768_encaps_spec (self : low.x86_64.mlkem768_vg.Encaps)
@@ -195,34 +159,14 @@ theorem vg_mlkem768_encaps_spec (self : low.x86_64.mlkem768_vg.Encaps)
     rcases post.1 with ⟨hv, ok⟩ | ⟨hv, fail⟩ <;> rw [hr, hv]
     · exact ok
     · exact fail
-  · by_cases h2 : ∃ t, low.x86_64.cpu.HaveAvx2.check = ok (some t)
-    · obtain ⟨t, ht⟩ := h2
-      apply WP.spec_mono (vg_mlkem768_encaps_avx2_ffi vg_mlkem768_encaps_avx2_runs self ek m
-        (sysv_x86_64_call.vgmlkem (VgMlKemLinked.encaps_avx2 h512 t self ek m)))
-      rintro r ⟨e, b, k, ct, s, mem, mem', v, key, out, he, hb, hk, hc, hr, post⟩
-      unfold vg_mlkem768_encaps_post at post
-      rw [he, hb, hk, hc] at post
-      rcases post.1 with ⟨hv, ok⟩ | ⟨hv, fail⟩ <;> rw [hr, hv]
-      · exact ok
-      · exact fail
-    · by_cases havx : ∃ t, low.x86_64.cpu.HaveAvx.check = ok (some t)
-      · obtain ⟨t, ht⟩ := havx
-        apply WP.spec_mono (vg_mlkem768_encaps_avx_ffi vg_mlkem768_encaps_avx_runs self ek m
-          (sysv_x86_64_call.vgmlkem (VgMlKemLinked.encaps_avx h512 h2 t self ek m)))
-        rintro r ⟨e, b, k, ct, s, mem, mem', v, key, out, he, hb, hk, hc, hr, post⟩
-        unfold vg_mlkem768_encaps_post at post
-        rw [he, hb, hk, hc] at post
-        rcases post.1 with ⟨hv, ok⟩ | ⟨hv, fail⟩ <;> rw [hr, hv]
-        · exact ok
-        · exact fail
-      · apply WP.spec_mono (vg_mlkem768_encaps_ffi vg_mlkem768_encaps_runs self ek m
-          (sysv_x86_64_call.vgmlkem (VgMlKemLinked.encaps h512 h2 havx self ek m)))
-        rintro r ⟨e, b, k, ct, s, mem, mem', v, key, out, he, hb, hk, hc, hr, post⟩
-        unfold vg_mlkem768_encaps_post at post
-        rw [he, hb, hk, hc] at post
-        rcases post.1 with ⟨hv, ok⟩ | ⟨hv, fail⟩ <;> rw [hr, hv]
-        · exact ok
-        · exact fail
+  · apply WP.spec_mono (vg_mlkem768_encaps_avx2_ffi vg_mlkem768_encaps_avx2_runs self ek m
+      (sysv_x86_64_call.vgmlkem (VgMlKemLinked.encaps_avx2 h512 self ek m)))
+    rintro r ⟨e, b, k, ct, s, mem, mem', v, key, out, he, hb, hk, hc, hr, post⟩
+    unfold vg_mlkem768_encaps_post at post
+    rw [he, hb, hk, hc] at post
+    rcases post.1 with ⟨hv, ok⟩ | ⟨hv, fail⟩ <;> rw [hr, hv]
+    · exact ok
+    · exact fail
 
 @[step]
 theorem vg_mlkem768_encaps_hashed_spec (self : low.x86_64.mlkem768_vg.KeyPair)

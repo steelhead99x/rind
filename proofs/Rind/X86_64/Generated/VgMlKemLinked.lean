@@ -11,25 +11,6 @@ open Aeneas Aeneas.Std Result
 namespace rind.x86_64
 set_option maxRecDepth 100000
 
-noncomputable def vg_mlkem768_check_ek_code : VG.Prog VG.X86_64.isa := specialize_program% VG.Impl.MlKem.X86_64.Fn.checkEk
-
-section
-open abi sysv
-noncomputable def vg_mlkem768_check_ek_call (self : low.x86_64.mlkem768_vg.Encaps) (ek : Std.Array U8 1184#usize) :
-    abi.Call VG.X86_64.isa Bool :=
-  CallDesc.vg (β := Vector (BitVec 8) 0)
-    (low.x86_64.mlkem768_vg.Encaps.check_ek self ek) vg_mlkem768_check_ek_code {
-      args := [(.rdi, .ref (bytes ek))]
-      clobbers := volatile
-      low := true
-      high := true
-      masks := true
-      ret := true
-      limit := some (2 ^ 64)
-      onto := fun _ _ => Fixed.onto _ (by simp [contents, refMuts, memoryBytes]) }
-    fun _ r => decide (r = 1#u32)
-end
-
 noncomputable def vg_mlkem768_check_ek_avx2_code : VG.Prog VG.X86_64.isa := specialize_program% VG.Impl.MlKem.X86_64.Fn.checkEkAvx2
 
 section
@@ -47,48 +28,6 @@ noncomputable def vg_mlkem768_check_ek_avx2_call (self : low.x86_64.mlkem768_vg.
       limit := some (2 ^ 64)
       onto := fun _ _ => Fixed.onto _ (by simp [contents, refMuts, memoryBytes]) }
     fun _ r => decide (r = 1#u32)
-end
-
-noncomputable def vg_mlkem768_encaps_code : VG.Prog VG.X86_64.isa := specialize_program% Cosim.ProgsX86_64.encapsBase
-
-section
-open abi sysv
-noncomputable def vg_mlkem768_encaps_call (self : low.x86_64.mlkem768_vg.Encaps) (ek : Std.Array U8 1184#usize) (m : Std.Array U8 32#usize) :
-    abi.Call VG.X86_64.isa (Option (Std.Array U8 32#usize × Std.Array U8 1088#usize)) :=
-  CallDesc.vg (β := Std.Array U8 32#usize × Std.Array U8 1088#usize × Vector (BitVec 8) 32768)
-    (low.x86_64.mlkem768_vg.Encaps.encaps self ek m) vg_mlkem768_encaps_code {
-      args := [(.rdi, .ref (bytes ek)), (.rsi, .ref (bytes m)), (.rdx, .out 32),
-        (.rcx, .out 1088), (.r8, .out 32768)]
-      stack := 56
-      clobbers := volatile
-      low := true
-      high := true
-      masks := true
-      ret := true
-      limit := some (2 ^ 64)
-      onto := fun _ _ => Fixed.onto _ (by simp [contents, refMuts, memoryBytes]) }
-    fun out r => if r = 1#u32 then some (out.1, out.2.1) else none
-end
-
-noncomputable def vg_mlkem768_encaps_avx_code : VG.Prog VG.X86_64.isa := specialize_program% Cosim.ProgsX86_64.encapsAvx
-
-section
-open abi sysv
-noncomputable def vg_mlkem768_encaps_avx_call (self : low.x86_64.mlkem768_vg.Encaps) (ek : Std.Array U8 1184#usize) (m : Std.Array U8 32#usize) :
-    abi.Call VG.X86_64.isa (Option (Std.Array U8 32#usize × Std.Array U8 1088#usize)) :=
-  CallDesc.vg (β := Std.Array U8 32#usize × Std.Array U8 1088#usize × Vector (BitVec 8) 32768)
-    (low.x86_64.mlkem768_vg.Encaps.encaps self ek m) vg_mlkem768_encaps_avx_code {
-      args := [(.rdi, .ref (bytes ek)), (.rsi, .ref (bytes m)), (.rdx, .out 32),
-        (.rcx, .out 1088), (.r8, .out 32768)]
-      stack := 56
-      clobbers := volatile
-      low := true
-      high := true
-      masks := true
-      ret := true
-      limit := some (2 ^ 64)
-      onto := fun _ _ => Fixed.onto _ (by simp [contents, refMuts, memoryBytes]) }
-    fun out r => if r = 1#u32 then some (out.1, out.2.1) else none
 end
 
 noncomputable def vg_mlkem768_encaps_avx2_code : VG.Prog VG.X86_64.isa := specialize_program% Cosim.ProgsX86_64.encapsAvx2
@@ -195,29 +134,11 @@ noncomputable def vg_mlkem768_decaps_avx512_call (self : low.x86_64.mlkem768_vg.
 end
 
 inductive VgMlKemLinked : {α : Type} → abi.Call VG.X86_64.isa α → Prop where
-  | check
-      (_ : ¬ ∃ t, low.x86_64.cpu.HaveAvx2.check = ok (some t))
-      (self : low.x86_64.mlkem768_vg.Encaps) (ek : Std.Array U8 1184#usize) :
-      VgMlKemLinked (vg_mlkem768_check_ek_call self ek)
   | check_avx2
-      (token : low.x86_64.cpu.HaveAvx2)
       (self : low.x86_64.mlkem768_vg.Encaps) (ek : Std.Array U8 1184#usize) :
       VgMlKemLinked (vg_mlkem768_check_ek_avx2_call self ek)
-  | encaps
-      (_ : ¬ ∃ t, low.x86_64.cpu.HaveAvx512ForVgMlKem.check = ok (some t))
-      (_ : ¬ ∃ t, low.x86_64.cpu.HaveAvx2.check = ok (some t))
-      (_ : ¬ ∃ t, low.x86_64.cpu.HaveAvx.check = ok (some t))
-      (self : low.x86_64.mlkem768_vg.Encaps) (ek : Std.Array U8 1184#usize) (m : Std.Array U8 32#usize) :
-      VgMlKemLinked (vg_mlkem768_encaps_call self ek m)
-  | encaps_avx
-      (_ : ¬ ∃ t, low.x86_64.cpu.HaveAvx512ForVgMlKem.check = ok (some t))
-      (_ : ¬ ∃ t, low.x86_64.cpu.HaveAvx2.check = ok (some t))
-      (token : low.x86_64.cpu.HaveAvx)
-      (self : low.x86_64.mlkem768_vg.Encaps) (ek : Std.Array U8 1184#usize) (m : Std.Array U8 32#usize) :
-      VgMlKemLinked (vg_mlkem768_encaps_avx_call self ek m)
   | encaps_avx2
       (_ : ¬ ∃ t, low.x86_64.cpu.HaveAvx512ForVgMlKem.check = ok (some t))
-      (token : low.x86_64.cpu.HaveAvx2)
       (self : low.x86_64.mlkem768_vg.Encaps) (ek : Std.Array U8 1184#usize) (m : Std.Array U8 32#usize) :
       VgMlKemLinked (vg_mlkem768_encaps_avx2_call self ek m)
   | encaps_avx512

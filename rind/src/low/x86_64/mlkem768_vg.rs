@@ -3,20 +3,21 @@
 //! ML-KEM-768 on pyca/verified-garbage's proven routines (`super::vg`).
 //!
 //! Each routine is a whole FIPS 203 operation, its hashing included. They
-//! measured faster than rind's arithmetic at encapsulation to a parsed key on
-//! every x86_64 CPU, and at key generation and decapsulation with AVX-512, so
-//! those are what rind takes. A key pair VG generated holds no decoded form of
-//! its public key, so VG encapsulates to it too, given its hash. One rind
-//! generated does, and rind's arithmetic encapsulates from that in about half
-//! the time VG's takes. Each picks the widest variant the CPU runs, as VG's
-//! own dispatcher does. A routine returns 0 only if a `SampleNTT`
+//! measured faster than rind's arithmetic at encapsulation to a parsed key
+//! with AVX2, and at key generation and decapsulation with AVX-512, so those
+//! are what rind takes. Without AVX2, VG's encapsulation measured under a tenth
+//! faster, too little to keep its proofs for. A key pair VG generated holds no
+//! decoded form of its public key, so VG encapsulates to it too, given its
+//! hash. One rind generated does, and rind's arithmetic encapsulates from that
+//! in about half the time VG's takes. Each picks the widest variant the CPU
+//! runs, as VG's own dispatcher does. A routine returns 0 only if a `SampleNTT`
 //! reached VG's bound on its loop (FIPS 203 Appendix B), with probability
 //! below 2^-261; these return `None` then, and the caller runs rind's
 //! arithmetic instead.
 
 use core::mem::MaybeUninit;
 
-use super::cpu::{HaveAvx, HaveAvx2, HaveAvx512ForVgMlKem};
+use super::cpu::{HaveAvx2, HaveAvx512ForVgMlKem};
 use super::vg;
 
 /// The 32 KiB of working space each routine takes, aligned to a cache line
@@ -31,19 +32,25 @@ use super::vg;
 #[repr(C, align(64))]
 struct Scratch([u64; 4096]);
 
-/// Proof that VG's encapsulation runs here, as it does on every x86_64 CPU.
+/// Proof that VG's encapsulation runs here: with AVX2.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Encaps(());
+pub(crate) struct Encaps(HaveAvx2);
 
 impl Encaps {
     pub(crate) fn check() -> Option<Self> {
-        Some(Self(()))
+        HaveAvx2::check().map(Self)
     }
 
     /// FIPS 203's encapsulation key check (section 7.2): whether every
     /// coefficient `ek` encodes is below q.
     pub(crate) fn check_ek(self, ek: &[u8; 1184]) -> bool {
-        check_ek(HaveAvx2::check(), ek)
+        // SAFETY: `ek` is valid for reads of its size, and a Rust object, so it
+        // neither overlaps the stack nor wraps around the address space;
+        // `self` proves the CPU has AVX and AVX2.
+        let ok = unsafe {
+            asm_call!(unsafe extern "sysv64" (vg::vg_mlkem768_check_ek_avx2::vg_mlkem768_check_ek_avx2)(ek))
+        };
+        ok == 1
     }
 
     /// `ML-KEM.Encaps_internal(ek, m)` (FIPS 203 Algorithm 17): the shared
@@ -51,7 +58,15 @@ impl Encaps {
     ///
     /// `ek` must have passed [`Self::check_ek`].
     pub(crate) fn encaps(self, ek: &[u8; 1184], m: &[u8; 32]) -> Option<([u8; 32], [u8; 1088])> {
-        encaps(Width::best(), ek, m)
+        encaps(self.width(), ek, m)
+    }
+
+    /// The widest variant the CPU runs, as VG's dispatcher picks.
+    fn width(self) -> Width {
+        match HaveAvx512ForVgMlKem::check() {
+            Some(avx512) => Width::Avx512(avx512),
+            None => Width::Avx2(self.0),
+        }
     }
 }
 
@@ -59,29 +74,8 @@ impl Encaps {
 /// features.
 #[derive(Clone, Copy, Debug)]
 enum Width {
-    Base,
-    Avx(HaveAvx),
     Avx2(HaveAvx2),
     Avx512(HaveAvx512ForVgMlKem),
-}
-
-impl Width {
-    /// The widest the CPU runs, as VG's dispatcher picks.
-    #[expect(clippy::unwrap_used, reason = "all() always holds Some(Base) first")]
-    fn best() -> Self {
-        let all = Self::all();
-        all.into_iter().flatten().last().unwrap()
-    }
-
-    /// Each, if the CPU runs it, narrowest first.
-    fn all() -> [Option<Self>; 4] {
-        [
-            Some(Self::Base),
-            HaveAvx::check().map(Self::Avx),
-            HaveAvx2::check().map(Self::Avx2),
-            HaveAvx512ForVgMlKem::check().map(Self::Avx512),
-        ]
-    }
 }
 
 /// Identifies the ML-KEM-768 arithmetic and Keccak paths exercised by CCTV.
@@ -89,35 +83,18 @@ impl Width {
 pub(crate) fn cctv_tier() -> &'static str {
     use super::cpu::HaveAvx512Vl;
 
-    match Width::best() {
+    match Encaps::check().map(Encaps::width) {
         // All three operations use VG here. Denying SSSE3 can still change
         // rind's wipe, which the short vector and zeroing tests exercise.
-        Width::Avx512(_) => "avx512",
+        Some(Width::Avx512(_)) => "avx512",
         // Rind does keygen and decapsulation with AVX2 arithmetic. Its Keccak
         // can use AVX-512 F and VL even if VG lacks AVX-512 BW.
-        Width::Avx2(_) if HaveAvx512Vl::check().is_some() => "avx2-vl",
-        Width::Avx2(_) => "avx2",
-        Width::Avx(_) => "avx",
-        Width::Base => "base",
+        Some(Width::Avx2(_)) if HaveAvx512Vl::check().is_some() => "avx2-vl",
+        Some(Width::Avx2(_)) => "avx2",
+        // Rind does all three, unless an AVX-512 CPU lacks a feature that only
+        // [`Encaps`] asks for, such as SSSE3: VG then keeps the other two.
+        None => "base",
     }
-}
-
-/// [`Encaps::check_ek`], on VG's AVX2 variant given proof the CPU has it.
-fn check_ek(avx2: Option<HaveAvx2>, ek: &[u8; 1184]) -> bool {
-    // SAFETY: `ek` is valid for reads of its size, and a Rust object, so it
-    // neither overlaps the stack nor wraps around the address space. The
-    // AVX2 variant runs only where the CPU has AVX and AVX2.
-    let ok = unsafe {
-        match avx2 {
-            Some(_) => {
-                asm_call!(unsafe extern "sysv64" (vg::vg_mlkem768_check_ek_avx2::vg_mlkem768_check_ek_avx2)(ek))
-            }
-            None => {
-                asm_call!(unsafe extern "sysv64" (vg::vg_mlkem768_check_ek::vg_mlkem768_check_ek)(ek))
-            }
-        }
-    };
-    ok == 1
 }
 
 /// [`Encaps::encaps`], on the variant `width`.
@@ -130,16 +107,10 @@ fn encaps(width: Width, ek: &[u8; 1184], m: &[u8; 32]) -> Option<([u8; 32], [u8;
     // SAFETY: every pointer is to a distinct Rust object valid for its size,
     // so none overlaps another, the stack, or the end of the address space.
     // The caller checked `ek`. `width` proves the CPU has its variant's
-    // features: AVX-512 F, BW, and VL with AVX2 for the AVX-512 one, AVX and
-    // AVX2 for the AVX2 one, and AVX for the AVX one.
+    // features: AVX-512 F, BW, and VL with AVX2 for the AVX-512 one, and AVX
+    // and AVX2 for the AVX2 one.
     let ok = unsafe {
         match width {
-            Width::Base => {
-                asm_call!(unsafe extern "sysv64" (vg_mlkem768_encaps::vg_mlkem768_encaps)(ek, m, k, c, s))
-            }
-            Width::Avx(_) => {
-                asm_call!(unsafe extern "sysv64" (vg_mlkem768_encaps_avx::vg_mlkem768_encaps_avx)(ek, m, k, c, s))
-            }
             Width::Avx2(_) => {
                 asm_call!(unsafe extern "sysv64" (vg_mlkem768_encaps_avx2::vg_mlkem768_encaps_avx2)(ek, m, k, c, s))
             }
@@ -244,21 +215,14 @@ mod tests {
 
     #[test]
     #[ignore = "admin/ct-binsec runs it under BINSEC"]
-    fn ct_binsec_mlkem768_widths() {
+    fn ct_binsec_mlkem768_avx2() {
         use crate::mid::mlkem::{DecapKey, MlKem768};
         let ek = *DecapKey::<MlKem768>::keygen_internal(&[1; 64]).1.as_bytes();
-        let widths = [
-            Width::Base,
-            Width::Avx(HaveAvx::check().unwrap()),
-            Width::Avx2(HaveAvx2::check().unwrap()),
-        ];
+        let vg = Encaps::check().unwrap();
         crate::low::ct_binsec::checked(|| {
             let m = ct::into_secret([2; 32]);
-            core::hint::black_box(check_ek(None, &ek));
-            core::hint::black_box(check_ek(Some(HaveAvx2::check().unwrap()), &ek));
-            for width in widths {
-                core::hint::black_box(encaps(width, &ek, &m));
-            }
+            core::hint::black_box(vg.check_ek(&ek));
+            core::hint::black_box(encaps(Width::Avx2(vg.0), &ek, &m));
         });
     }
 
@@ -394,13 +358,20 @@ mod tests {
         )
     }
 
-    // The CPU's widest variant hides the others from every other test, so
+    // The CPU's widest variant hides the other from every other test, so
     // each variant it runs, and the one that takes the key's hash, is checked
     // against ACVP's ML-KEM-768 encapsulations here, with a message
-    // `admin/ctgrind` keeps secret; and both key checks against its
+    // `admin/ctgrind` keeps secret; and the key check against its
     // encapsulation key checks.
     #[test]
     fn widths_match_acvp() {
+        let Some(vg) = Encaps::check() else {
+            return;
+        };
+        let widths = [
+            Some(Width::Avx2(vg.0)),
+            HaveAvx512ForVgMlKem::check().map(Width::Avx512),
+        ];
         let mut ran = 0;
         for group in acvp("ML-KEM-encapDecap-FIPS203-tr1") {
             if group.str("parameterSet") != "ML-KEM-768" {
@@ -415,7 +386,7 @@ mod tests {
                         let mut h = Sha3_256Context::new();
                         h.update(&ek);
                         let h = h.finish();
-                        let plain = Width::all()
+                        let plain = widths
                             .into_iter()
                             .flatten()
                             .map(|width| encaps(width, &ek, &m));
@@ -428,9 +399,7 @@ mod tests {
                         }
                     }
                     "encapsulationKeyCheck" => {
-                        for avx2 in [None, HaveAvx2::check()] {
-                            assert_eq!(check_ek(avx2, &ek), test.flag("testPassed"));
-                        }
+                        assert_eq!(vg.check_ek(&ek), test.flag("testPassed"));
                     }
                     _ => {}
                 }

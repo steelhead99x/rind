@@ -7,29 +7,11 @@ public section
 namespace rind.x86_64
 set_option maxRecDepth 100000
 
-theorem vg_mlkem768_check_ek_runs : vg_mlkem768_check_ek_exec := by
-    have printed : Cosim.ProgsX86_64.x86_64Routines.lookup "vg_mlkem768_check_ek" =
-        some vg_mlkem768_check_ek_code := rfl
-    have code := Option.some.inj (rind.vg.x86_64.vg_mlkem768_check_ek.printed.symm.trans printed)
-    exact .of (code ▸ rind.vg.x86_64.vg_mlkem768_check_ek.functional) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-
 theorem vg_mlkem768_check_ek_avx2_runs : vg_mlkem768_check_ek_avx2_exec := by
     have printed : Cosim.ProgsX86_64.x86_64Routines.lookup "vg_mlkem768_check_ek_avx2" =
         some vg_mlkem768_check_ek_avx2_code := rfl
     have code := Option.some.inj (rind.vg.x86_64.vg_mlkem768_check_ek_avx2.printed.symm.trans printed)
     exact .of (code ▸ rind.vg.x86_64.vg_mlkem768_check_ek_avx2.functional) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-
-theorem vg_mlkem768_encaps_runs : vg_mlkem768_encaps_exec := by
-    have printed : Cosim.ProgsX86_64.x86_64Routines.lookup "vg_mlkem768_encaps" =
-        some vg_mlkem768_encaps_code := rfl
-    have code := Option.some.inj (rind.vg.x86_64.vg_mlkem768_encaps.printed.symm.trans printed)
-    exact .of (code ▸ rind.vg.x86_64.vg_mlkem768_encaps.functional) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-
-theorem vg_mlkem768_encaps_avx_runs : vg_mlkem768_encaps_avx_exec := by
-    have printed : Cosim.ProgsX86_64.x86_64Routines.lookup "vg_mlkem768_encaps_avx" =
-        some vg_mlkem768_encaps_avx_code := rfl
-    have code := Option.some.inj (rind.vg.x86_64.vg_mlkem768_encaps_avx.printed.symm.trans printed)
-    exact .of (code ▸ rind.vg.x86_64.vg_mlkem768_encaps_avx.functional) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
 theorem vg_mlkem768_encaps_avx2_runs : vg_mlkem768_encaps_avx2_exec := by
     have printed : Cosim.ProgsX86_64.x86_64Routines.lookup "vg_mlkem768_encaps_avx2" =

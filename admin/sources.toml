@@ -125,7 +125,7 @@ runs on portable and on x86_64 without AVX2, refusing invalid inputs before samp
 returning FIPS 203's result exactly when `SampleNTT` finishes on every matrix input (diverging
 otherwise), which earns `?` for all three operations at every rank on portable. On x86_64
 without AVX2 it earns `?` for key generation and decapsulation at all three sizes and for
-ML-KEM-768 encapsulation, including VG's fallback. ML-KEM-512 and ML-KEM-1024 encapsulation
+ML-KEM-768 encapsulation. ML-KEM-512 and ML-KEM-1024 encapsulation
 retain `?` for results timed before the parser checked the modulus ahead of sampling. [HOL
 Light
 proofs](https://github.com/pq-code-package/mlkem-native/tree/{admin/import-mlkem-native}/proofs/hol_light/x86_64)
@@ -473,7 +473,7 @@ RSA-4096 is proven of the Linux build only. The [key generation proof](proofs/Ri
 covers the keys it returns, and claims nothing about their randomness, their factors' primality
 or whether it returns. It uses ML-KEM-768's and proves rind's encapsulation key check,
 encapsulation, key generation, and decapsulation around them, fallback included, which earns
-`?` on the tiers where VG's routines run (encapsulation on x86_64 with and without AVX2 and on
+`?` on the tiers where VG's routines run (encapsulation on x86_64 with AVX2 and on
 Apple's aarch64 cores with the SHA-3 instructions, and key generation and decapsulation on x86_64 with
 AVX-512), and uses its aarch64 SVE2 and NEON and its x86_64 AVX-512 IFMA ChaCha20-Poly1305's
 and proves rind's AEAD API around them, HChaCha20 over HACL*'s rounds included, which earns a

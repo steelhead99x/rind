@@ -377,12 +377,8 @@ noncomputable def {prefix}_code : VG.Prog VG.X86_64.isa := specialize_program% w
 # The x86_64 ML-KEM-768 calls: dispatch arm, VG program, the kind of call, the
 # token its arm holds, and the checks that found none.
 X86_MLKEM = [
-    ("check", "vg_mlkem768_check_ek", "VG.Impl.MlKem.X86_64.Fn.checkEk", "checkEk", None, ["HaveAvx2"]),
-    ("check_avx2", "vg_mlkem768_check_ek_avx2", "VG.Impl.MlKem.X86_64.Fn.checkEkAvx2", "checkEk", "HaveAvx2", []),
-    ("encaps", "vg_mlkem768_encaps", "Cosim.ProgsX86_64.encapsBase", "encaps", None, ["HaveAvx512ForVgMlKem", "HaveAvx2", "HaveAvx"]),
-    ("encaps_avx", "vg_mlkem768_encaps_avx", "Cosim.ProgsX86_64.encapsAvx", "encaps", "HaveAvx",
-     ["HaveAvx512ForVgMlKem", "HaveAvx2"]),
-    ("encaps_avx2", "vg_mlkem768_encaps_avx2", "Cosim.ProgsX86_64.encapsAvx2", "encaps", "HaveAvx2",
+    ("check_avx2", "vg_mlkem768_check_ek_avx2", "VG.Impl.MlKem.X86_64.Fn.checkEkAvx2", "checkEk", None, []),
+    ("encaps_avx2", "vg_mlkem768_encaps_avx2", "Cosim.ProgsX86_64.encapsAvx2", "encaps", None,
      ["HaveAvx512ForVgMlKem"]),
     ("encaps_avx512", "vg_mlkem768_encaps_avx512", "Cosim.ProgsX86_64.encapsAvx512", "encaps", "HaveAvx512ForVgMlKem", []),
     ("encaps_h", "vg_mlkem768_encaps_h_avx512", "Cosim.ProgsX86_64.encapsHAvx512", "encapsH", None, []),
@@ -2703,8 +2699,8 @@ def check_arguments(model, arch, rust, calls):
     if model == "VgMlKem":
         pointers = text.count(signature("let(k,c,s)=(&mut key,&mut ct,scratch.as_mut_ptr().cast());"))
         require(pointers == 1, f"{model}: changed binding of the encapsulation outputs")
-        once("check_ek(HaveAvx2::check(),ek)")
-        once("encaps(Width::best(),ek,m)")
+        once("encaps(self.width(),ek,m)")
+        once("Some(avx512)=>Width::Avx512(avx512),None=>Width::Avx2(self.0),")
         once("match width{")
         require(text.count(signature("(ok==1).then_some((key,ct))")) == 2, "wrong encapsulation result")
         for sym in calls:
@@ -2714,7 +2710,7 @@ def check_arguments(model, arch, rust, calls):
                 args += "&mut key,&mut ct,scratch.as_mut_ptr().cast()" if cached else "k,c,s"
                 if not cached:
                     width = sym.split("_")[-1]
-                    arm = f"Width::{width.capitalize()}(_)" if width.startswith("avx") else "Width::Base"
+                    arm = f"Width::{width.capitalize()}(_)"
                     require(re.search(re.escape(arm + "=>") + r"\{?" + re.escape(sym + "::"), text),
                             f"wrong dispatch for {sym}")
             elif "check_ek" in sym:

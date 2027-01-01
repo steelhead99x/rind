@@ -85,15 +85,12 @@ def x86_64Routines : List (String × Prog X86_64.isa) :=
    ("vg_ed25519_verify_avx2_ifma", verifyAvx2Ifma),
    ("vg_hmac_sha384_init_avx512", hmacInit "sha384" 48 Spec.Sha512.H0_384),
    ("vg_hmac_sha512_init_avx512", hmacInit "sha512" 64 Spec.Sha512.H0_512),
-   ("vg_mlkem768_check_ek", MlKem.X86_64.Fn.checkEk),
    ("vg_mlkem768_check_ek_avx2", MlKem.X86_64.Fn.checkEkAvx2),
    ("vg_mlkem768_keygen_avx512", keygenAvx512),
    ("vg_mlkem768_encaps_h_avx512", encapsHAvx512),
    ("vg_mlkem768_encaps_avx512", encapsAvx512),
    ("vg_mlkem768_decaps_avx512", decapsAvx512),
    ("vg_mlkem768_encaps_avx2", encapsAvx2),
-   ("vg_mlkem768_encaps_avx", encapsAvx),
-   ("vg_mlkem768_encaps", encapsBase),
    ("vg_rsa_public_precompute_adx", Rsa.X86_64.Fn.publicPrecomputeAdx),
    ("vg_rsa_public_precomputed_checked_ifma", Rsa.X86_64.PubIfma.checked
     Bignum.X86_64.AdxTiledSquare.dispatch Rsa.X86_64.PubIfma.ammCall Rsa.X86_64.PubIfma.to52Call

@@ -42,17 +42,12 @@ open rind.x86_64
 #check_witness rind.x86_64.vg_mlkem768_encaps_avx512_ct using rind.x86_64.vg_mlkem768_encaps_avx512_ct.witness
 #check_witness rind.x86_64.vg_mlkem768_decaps_avx512_ct using rind.x86_64.vg_mlkem768_decaps_avx512_ct.witness
 #check_witness rind.x86_64.vg_mlkem768_encaps_avx2_ct using rind.x86_64.vg_mlkem768_encaps_avx2_ct.witness
-#check_witness rind.x86_64.vg_mlkem768_encaps_avx_ct using rind.x86_64.vg_mlkem768_encaps_avx_ct.witness
-#check_witness rind.x86_64.vg_mlkem768_encaps_ct using rind.x86_64.vg_mlkem768_encaps_ct.witness
-#check_witness rind.x86_64.vg_mlkem768_check_ek_ct using rind.x86_64.vg_mlkem768_check_ek_ct.witness
 #check_witness rind.x86_64.vg_mlkem768_check_ek_avx2_ct using rind.x86_64.vg_mlkem768_check_ek_avx2_ct.witness
 #check_witness rind.x86_64.vg_mlkem768_keygen_avx512_scrubbed using rind.witness.noArguments
 #check_witness rind.x86_64.vg_mlkem768_encaps_h_avx512_scrubbed using rind.witness.noArguments
 #check_witness rind.x86_64.vg_mlkem768_encaps_avx512_scrubbed using rind.witness.noArguments
 #check_witness rind.x86_64.vg_mlkem768_decaps_avx512_scrubbed using rind.witness.noArguments
 #check_witness rind.x86_64.vg_mlkem768_encaps_avx2_scrubbed using rind.witness.noArguments
-#check_witness rind.x86_64.vg_mlkem768_encaps_avx_scrubbed using rind.witness.noArguments
-#check_witness rind.x86_64.vg_mlkem768_encaps_scrubbed using rind.witness.noArguments
 #check_witness rind.x86_64.MlKemCbd.sample_poly_cbd_spec using rind.x86_64.witness.mlkemSample
 #check_witness rind.x86_64.MlKemRoutines.q_data_eq using rind.x86_64.witness.mlKemAvx2.qData
 #check_witness rind.x86_64.s2n.mlkem_ntt_ct using rind.x86_64.witness.assembly.mlkem_ntt_ct

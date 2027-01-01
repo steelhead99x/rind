@@ -230,10 +230,9 @@ CONTRACTS = {
         "ct_binsec_aes_ctr_vaes": {
             "vg_aes_ctr_vaes": ([PTR, LEN, PTR, 4, LEN, PTR], [(2, 16), (3, "vg4 * 16")], [(2, 12, 4)]),
         },
-        "ct_binsec_mlkem768_widths": {
-            "vg_mlkem768_check_ek": CHECK_EK,
+        "ct_binsec_mlkem768_avx2": {
             "vg_mlkem768_check_ek_avx2": CHECK_EK,
-            **{"vg_mlkem768_encaps" + suffix: ENCAPS for suffix in ("", "_avx", "_avx2")},
+            "vg_mlkem768_encaps_avx2": ENCAPS,
         },
         "ct_binsec_mlkem768_vg": MLKEM_AVX512,
         "ct_binsec_mlkem768_vg_fallback": MLKEM_AVX512,

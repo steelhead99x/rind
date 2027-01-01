@@ -78,14 +78,4 @@ theorem vg_mlkem768_encaps_avx2_scrubbed :
       (mlKemScrub (encapsContract X86_64.abi 56) .r8) 32 := by
   exact projectScrub rind.vg.x86_64.vg_mlkem768_encaps_avx2.artifact.verified .r8 rfl (fun _ _ h => h.2)
 
-theorem vg_mlkem768_encaps_avx_scrubbed :
-    VerifiedScrubbed X86_64.target encapsAvxProgram
-      (mlKemScrub (encapsContract X86_64.abi 56) .r8) 32 := by
-  exact projectScrub rind.vg.x86_64.vg_mlkem768_encaps_avx.artifact.verified .r8 rfl (fun _ _ h => h.2)
-
-theorem vg_mlkem768_encaps_scrubbed :
-    VerifiedScrubbed X86_64.target encapsBaseProgram
-      (mlKemScrub (encapsContract X86_64.abi 56) .r8) 32 := by
-  exact projectScrub rind.vg.x86_64.vg_mlkem768_encaps.artifact.verified .r8 rfl (fun _ _ h => h.2)
-
 end rind.x86_64

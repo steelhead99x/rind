@@ -75,14 +75,8 @@ theorem poly1305Ifma : ConstantTime X86_64.isa (poly1305UpdateContract X86_64.ab
     (poly1305UpdateContract X86_64.abi 160).pub poly1305_update_ifma_code := vg_poly1305_update_ifma_ct
 theorem poly1305Avx2 : ConstantTime X86_64.isa (poly1305UpdateContract X86_64.abi 160).pre
     (poly1305UpdateContract X86_64.abi 160).pub poly1305_update_avx2_code := vg_poly1305_update_avx2_ct
-theorem mlkemCheck : ConstantTime X86_64.isa (checkEkContract X86_64.abi).pre
-    (checkEkContract X86_64.abi).pub vg_mlkem768_check_ek_code := vg_mlkem768_check_ek_ct
 theorem mlkemCheckAvx2 : ConstantTime X86_64.isa (checkEkContract X86_64.abi).pre
     (checkEkContract X86_64.abi).pub vg_mlkem768_check_ek_avx2_code := vg_mlkem768_check_ek_avx2_ct
-theorem mlkemEncaps : ConstantTime X86_64.isa (encapsContract X86_64.abi 56).pre
-    (encapsContract X86_64.abi 56).pub vg_mlkem768_encaps_code := vg_mlkem768_encaps_ct
-theorem mlkemEncapsAvx : ConstantTime X86_64.isa (encapsContract X86_64.abi 56).pre
-    (encapsContract X86_64.abi 56).pub vg_mlkem768_encaps_avx_code := vg_mlkem768_encaps_avx_ct
 theorem mlkemEncapsAvx2 : ConstantTime X86_64.isa (encapsContract X86_64.abi 56).pre
     (encapsContract X86_64.abi 56).pub vg_mlkem768_encaps_avx2_code := vg_mlkem768_encaps_avx2_ct
 theorem mlkemEncapsAvx512 : ConstantTime X86_64.isa (encapsContract X86_64.abi 56).pre
@@ -139,8 +133,7 @@ end rind.x86_64
 #check_spec_boundary rind.x86_64.sysv_x86_64_call.vgpoly1305 using rind.x86_64.vgpoly1305_possible
   timed [rind.x86_64.vgTiming.poly1305Ifma, rind.x86_64.vgTiming.poly1305Avx2]
 #check_spec_boundary rind.x86_64.sysv_x86_64_call.vgmlkem using rind.x86_64.vgmlkem_possible
-  timed [rind.x86_64.vgTiming.mlkemCheck, rind.x86_64.vgTiming.mlkemCheckAvx2, rind.x86_64.vgTiming.mlkemEncaps,
-    rind.x86_64.vgTiming.mlkemEncapsAvx, rind.x86_64.vgTiming.mlkemEncapsAvx2, rind.x86_64.vgTiming.mlkemEncapsAvx512,
+  timed [rind.x86_64.vgTiming.mlkemCheckAvx2, rind.x86_64.vgTiming.mlkemEncapsAvx2, rind.x86_64.vgTiming.mlkemEncapsAvx512,
     rind.x86_64.vgTiming.mlkemEncapsH, rind.x86_64.vgTiming.mlkemKeygen, rind.x86_64.vgTiming.mlkemDecaps]
 #check_spec_boundary rind.x86_64.sysv_x86_64_call.vgp256 using rind.x86_64.vgp256_possible
   timed [rind.x86_64.vgTiming.p256PublicKey, rind.x86_64.vgTiming.p256VerifyAdx, rind.x86_64.vgTiming.p256VerifyIfma]
