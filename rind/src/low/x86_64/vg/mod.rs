@@ -205,23 +205,15 @@ pub(crate) mod vg_mlkem16_squeeze4_avx2;
 #[rustfmt::skip]
 pub(crate) mod vg_mlkem16_squeeze4_avx512;
 #[rustfmt::skip]
-pub(crate) mod vg_mlkem768_check_ek;
-#[rustfmt::skip]
 pub(crate) mod vg_mlkem768_check_ek_avx2;
 #[rustfmt::skip]
 pub(crate) mod vg_mlkem768_decaps_avx512;
 #[rustfmt::skip]
 pub(crate) mod vg_mlkem768_decaps_body_avx512;
 #[rustfmt::skip]
-pub(crate) mod vg_mlkem768_encaps;
-#[rustfmt::skip]
-pub(crate) mod vg_mlkem768_encaps_avx;
-#[rustfmt::skip]
 pub(crate) mod vg_mlkem768_encaps_avx2;
 #[rustfmt::skip]
 pub(crate) mod vg_mlkem768_encaps_avx512;
-#[rustfmt::skip]
-pub(crate) mod vg_mlkem768_encaps_body;
 #[rustfmt::skip]
 pub(crate) mod vg_mlkem768_encaps_body_avx2;
 #[rustfmt::skip]
@@ -230,8 +222,6 @@ pub(crate) mod vg_mlkem768_encaps_body_avx512;
 pub(crate) mod vg_mlkem768_encaps_h_avx512;
 #[rustfmt::skip]
 pub(crate) mod vg_mlkem768_encaps_h_body_avx512;
-#[rustfmt::skip]
-pub(crate) mod vg_mlkem768_encrypt_mul;
 #[rustfmt::skip]
 pub(crate) mod vg_mlkem768_keygen_avx512;
 #[rustfmt::skip]
@@ -247,23 +237,9 @@ pub(crate) mod vg_mlkem768_kpke_keygen_ntt_avx512;
 #[rustfmt::skip]
 pub(crate) mod vg_mlkem768_kpke_keygen_row_avx512;
 #[rustfmt::skip]
-pub(crate) mod vg_mlkem_add;
-#[rustfmt::skip]
-pub(crate) mod vg_mlkem_cbd2;
-#[rustfmt::skip]
-pub(crate) mod vg_mlkem_compress_encode;
-#[rustfmt::skip]
-pub(crate) mod vg_mlkem_decode12;
-#[rustfmt::skip]
-pub(crate) mod vg_mlkem_decode_decompress;
-#[rustfmt::skip]
 pub(crate) mod vg_mlkem_ntt_zetas_table;
 #[rustfmt::skip]
 pub(crate) mod vg_mlkem_prf8_avx512;
-#[rustfmt::skip]
-pub(crate) mod vg_mlkem_sample_ntt;
-#[rustfmt::skip]
-pub(crate) mod vg_mlkem_sample_ntt4;
 #[rustfmt::skip]
 pub(crate) mod vg_mlkem_sample_tbl_table;
 #[rustfmt::skip]
@@ -417,5 +393,3 @@ pub(crate) mod vg_x25519_exchange_ifma;
 pub(crate) mod vg_x25519_ifma;
 #[rustfmt::skip]
 pub(crate) mod vg_zeroize_avx_core;
-#[rustfmt::skip]
-pub(crate) mod vg_zeroize_core;

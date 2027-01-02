@@ -272,6 +272,13 @@ class Verdicts(unittest.TestCase):
         self.assertEqual(self.markers([("check / Check", "failure", "Run ./.github/actions/slot-mbx")], failed), {})
         self.assertEqual(self.markers([("check / Check", "failure", "Check")], failed)["check"][2], "red")
 
+    def test_a_proof_out_of_time_is_inconclusive(self):
+        failed = {"prove": "failure"}
+        self.assertEqual(self.markers([("prove / lean", "failure", "Out of time")], failed), {})
+        # Unless a proof did fail.
+        other = [("prove / lean", "failure", "Out of time"), ("prove / cosim", "failure", "Cosimulate")]
+        self.assertEqual(self.markers(other, failed)["prove"][2], "red")
+
     def test_first_batch(self):
         got = self.markers([("extra / linux", "success", None)], {"extra": "success"}, {"extra": {"base": "root", "head": HEAD}})
         self.assertEqual(got["extra"][:3], ("root", HEAD, "green"))
@@ -283,7 +290,7 @@ class Verdicts(unittest.TestCase):
         # The `run:` steps that test nothing. Any other failing turns its suite red.
         commands = {"Boot a simulator", "Dev shell", "Install bubblewrap", "Install musl-gcc",
                     "Install the armhf linker and runtime",
-                    "Install the armhf toolchain", "Let i686 run natively", "Restore the Lake artifact cache"}
+                    "Install the armhf toolchain", "Let i686 run natively", "Out of time", "Restore the Lake artifact cache"}
         found = set()
         for name in GATING:
             for job in suite(name)["jobs"].values():

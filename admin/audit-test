@@ -119,6 +119,21 @@ class HygieneTests(unittest.TestCase):
                 [error] = self.errors()
                 self.assertIn(f"names {name}", error)
 
+    def test_refuses_private_repositories_in_tracked_files(self):
+        first = "kixel-ai/" + "kixel.ai"
+        second = "moq-dev/" + "moq.pro"
+        self.write("quest/plan.md", f"See {first}.\n")
+        self.write("build.sh", f"git clone https://github.com/{second.upper()}.git\n")
+        self.write("README.md", f"https://kixel.ai and {first}-public\n")
+        self.write("admin/audit", first)
+        self.write("admin/audit-test", second)
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+        self.write("scratch.md", first)
+        self.assertEqual(self.errors(), [
+            "build.sh: remove the reference to a private repository",
+            "quest/plan.md: remove the reference to a private repository",
+        ])
+
 
 class BindgenSynGuardTests(unittest.TestCase):
     def check(self, snippet):

@@ -8,7 +8,7 @@ Non-goals: refactoring witness imports before post-`#3258` 8-thread nightly data
 
 ## Plan
 
-Decided 2027-01-01 (Maintainer, `/quest-import` `#3302`): ✅ plan a sequenced `[S]` quest under `quest/m0/proof-speed/` gated on [fix-nightly-prove-lean-timeout](/quest/m0/proof-speed/fix-nightly-prove-lean-timeout.md) ([PR #3294](https://github.com/kixel-ai/rind/pull/3294)) and the first post-[#3258](https://github.com/kixel-ai/rind/pull/3258) nightly `prove / lean` run to measure 8-thread `slean` first, and decouple `ChaCha20Poly1305Audit` from `HpkeWitnesses` only if the witness chain still dominates (rejected: closing `#3302` immediately before post-`#3258` nightly data; leaving `#3302` untriaged; refactoring witness imports unmeasured now; folding into `#3294` or `#3305`).
+Decided 2027-01-01 (Maintainer, `/quest-import` `#3302`): ✅ plan a sequenced `[S]` quest under `quest/m0/proof-speed/` gated on fix-nightly-prove-lean-timeout ([PR #3294](https://github.com/kixel-ai/rind/pull/3294)) and the first post-[#3258](https://github.com/kixel-ai/rind/pull/3258) nightly `prove / lean` run to measure 8-thread `slean` first, and decouple `ChaCha20Poly1305Audit` from `HpkeWitnesses` only if the witness chain still dominates (rejected: closing `#3302` immediately before post-`#3258` nightly data; leaving `#3302` untriaged; refactoring witness imports unmeasured now; folding into `#3294` or `#3305`).
 
 Verified evidence in current `main`:
 - Nightly [53033962846](https://github.com/kixel-ai/rind/actions/runs/53033962846) ran at `f3d549ff2fa2928a0811dbd1001116c678eb7541` with `RIND_PROVE_BUILD_THREADS=4` (and no `RIND_PROVE_SLEAN_THREADS`), so `slean` saturated `3.9 / 4` threads (`97.5%`), not `3.9 / 8`. [PR #3258](https://github.com/kixel-ai/rind/pull/3258) (`3770a1ba3`) subsequently raised `RIND_PROVE_SLEAN_THREADS=8` in `.github/workflows/prove.yml:594-607` and `admin/lean_cache.py:80,173-174`; no post-`#3258` nightly has run yet.
@@ -35,10 +35,6 @@ Implementation steps:
 
 - linux - runs `slean` cold builds and Lean verification on `azure-x64`
 - x86_64 - matches the nightly `prove / lean` runner (`azure-x64`)
-
-## Required
-
-- [Fix nightly prove/lean 6-hour timeout and partial verdict persistence](/quest/m0/proof-speed/fix-nightly-prove-lean-timeout.md) - wait for [PR #3294](https://github.com/kixel-ai/rind/pull/3294) to land so post-`#3294` nightly replay and `slean` build timings are measured together
 
 ## Scheduled
 

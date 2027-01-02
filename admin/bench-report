@@ -3370,7 +3370,7 @@ _SITE_REDACTIONS = (
 
 
 def sanitize_site_text(text):
-    """Keep banned external LLM-project names off the website (AGENTS.md)."""
+    """Keep LLM-project names out of site prose (AGENTS.md)."""
     for pattern, repl in _SITE_REDACTIONS:
         text = pattern.sub(repl, text)
     return text
@@ -3603,8 +3603,7 @@ def proof_audit(entry, replay):
 
 
 def _describe_ledger_group(foundation, arch_slug, arch_label, restates):
-    """Website-safe metadata for one checked ledger row. Never names
-    third-party LLM-generated proof projects on the website (AGENTS.md)."""
+    """Describe the ledger row without crediting LLM projects (AGENTS.md)."""
     if restates == "Rust calls to Lean-verified assembly":
         abi = "System V AMD64 (`CallDesc` and `X86_64/SysV` or `X86_64/Kraken/Call`)" if arch_slug == "x86_64" else (
             "AAPCS64 (`CallDesc`, `Aarch64/Aapcs64`, and `Aarch64/Machine`)")

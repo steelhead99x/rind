@@ -28,8 +28,8 @@
 # rewrite it.
 # `hygiene` checks what prose names, over the whole tree: a comment or page
 # that cites an UPSTREAM.md entry names its heading, code cites each entry with
-# a workaround, the docs' backticked paths exist, and README.md names no
-# LLM-generated proof project, as site/scripts/check.ts checks of the site.
+# a workaround, the docs' backticked paths exist, README.md names no
+# LLM-generated proof project, and tracked files name no private repositories.
 
 import fnmatch, importlib.machinery, importlib.util, itertools, linecache, os, pathlib, re, subprocess, sys, textwrap, tomllib
 
@@ -696,10 +696,12 @@ CITATION = re.compile(r"""UPSTREAM\.md(?:,|'s)? \\?"([^"]+?)\\?"|"([^"]+)" in UP
 LINE_BREAK = re.compile(r"\s*\n[ \t]*(?://[/!]?|#|--|\*)?[ \t]*")
 # A backticked path of two or more parts, maybe with an anchor or line numbers.
 DOC_PATH = re.compile(r"`([\w.+-]+(?:/[\w.+-]+)+)/?(?:#[\w-]+|:\d+(?:-\d+)?)?`")
-DOCS = ["*.md", "docs/**/*.md", "proofs/README.md", "proofs/docs/**/*.md", "rind*/README.md", ".claude/rules/*.md"]
+DOCS = ["*.md", "docs/**/*.md", "proofs/README.md", "proofs/docs/**/*.md", "rind*/README.md"]
 # Where the docs' paths start, since many leave out proofs/ or rind/src/.
 DOC_ROOTS = ["", "proofs/", "rind/src/"]
 LLM_PROJECT = re.compile(r"verified-garbage|\bBAIF\b|Beneficial[- ]AI", re.I)
+# Match owner/repository in prose and clone URLs, including a final period.
+PRIVATE_REPO = r"(^|[^[:alnum:]-])(kixel-ai/kixel\.ai|moq-dev/moq\.pro)(\.git)?\.?($|[^[:alnum:]_.-])"
 
 
 def git(root, *args, **kwargs):
@@ -752,6 +754,8 @@ def doc_path_errors(root):
 
 def hygiene_errors(root=ROOT):
     errors = [*upstream_errors(root), *doc_path_errors(root)]
+    for path in sorted(git(root, "grep", "-ailzE", PRIVATE_REPO, "--", ".", ":(exclude)admin/audit", ":(exclude)admin/audit-test")):
+        errors.append(f"{path}: remove the reference to a private repository")
     if name := LLM_PROJECT.search((root / "README.md").read_text(encoding="utf-8")):
         errors.append(f"README.md: names {name[0]}, an LLM-generated project whose code is rind's own (AGENTS.md)")
     return errors

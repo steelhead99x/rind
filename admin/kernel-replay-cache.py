@@ -2,7 +2,9 @@
 """Compute replay markers in the same Lake environment as kernel-replay.
 
 Each marker is an empty file whose name holds the hash of what its replay read,
-so checkouts that share a directory keep their results side by side.
+so checkouts that share a directory keep their results side by side. This finds
+the modules that have one, and tells the replay where to write each other one's
+once the kernel accepts the module and all it imports.
 """
 import hashlib
 import json
@@ -29,7 +31,6 @@ def toolchain_identity(prefix: Path) -> str:
 
 def write_keys(verdicts: Path, new: Path, modules: Path, hits: Path, mode: str) -> None:
     verdicts.mkdir(parents=True, exist_ok=True)
-    new.mkdir(parents=True)
     search = [Path(p) for p in os.environ["LEAN_PATH"].split(os.pathsep)]
     # The executable on PATH can be elan, shared across toolchains.
     prefix = Path(subprocess.check_output(["lean", "--print-prefix"], text=True).strip())
@@ -56,7 +57,7 @@ def write_keys(verdicts: Path, new: Path, modules: Path, hits: Path, mode: str) 
 
     names = modules.read_text().splitlines()
     # Match repo_closure's batch size for the Windows command-line limit.
-    with hits.open("w", newline="\n") as output:
+    with hits.open("w", newline="\n") as output, new.open("w", newline="\n") as missing:
         for start in range(0, len(names), 256):
             batch = names[start:start + 256]
             closures = subprocess.check_output(
@@ -70,17 +71,16 @@ def write_keys(verdicts: Path, new: Path, modules: Path, hits: Path, mode: str) 
                 marker = f"{module}.{mode}.{key.hexdigest()}.key"
                 try:
                     # Looks up the marker and renews it in one step, since
-                    # another checkout's publish may evict it at any time.
+                    # another checkout's eviction may remove it at any time.
                     os.utime(verdicts / marker)
                     print(module, file=output)
+                    print(module, verdicts / marker, sep="\t", file=missing)
                 except FileNotFoundError:
-                    (new / marker).touch()
+                    print(module, verdicts / marker, sep="\t", file=missing)
 
 
-def publish(verdicts: Path, new: Path) -> None:
-    """Add each passed marker, then evict those no run has used for 14 days."""
-    for marker in new.glob("*.key"):
-        (verdicts / marker.name).touch()
+def evict(verdicts: Path) -> None:
+    """Delete the markers no run has used for 14 days."""
     oldest = time.time() - UNUSED_SECONDS
     for marker in verdicts.glob("*.key"):
         if not MARKER.fullmatch(marker.name):
@@ -93,7 +93,7 @@ def publish(verdicts: Path, new: Path) -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--publish":
-        publish(Path(sys.argv[2]), Path(sys.argv[3]))
+    if sys.argv[1] == "--evict":
+        evict(Path(sys.argv[2]))
     else:
         write_keys(*map(Path, sys.argv[1:5]), sys.argv[5])

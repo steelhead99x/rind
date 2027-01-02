@@ -9,7 +9,7 @@ import { html, lex } from "./markdown";
 import { auditMarkdown, auditPages, llmProject, twin } from "./pages";
 import { badge, badgeFor } from "./constant-time";
 import { freshness, type Replay, type Run, warning } from "./replay";
-import { read, root } from "./repo";
+import { read, repoUrl, root } from "./repo";
 import { audits, auditFor, markdown, hosts, marks, progress, proofHref, proofs, sections, show } from "./verified";
 
 // A cell a proof covers shows that proof's mark, styled and labelled by its status.
@@ -70,7 +70,7 @@ test("every full Rind proof has an audit with its kernel verdicts and verbatim a
 		expect(coverage).toContain(`/verified/${audit.slug}`);
 		expect(audit.claim).toContain("Functional correctness and Rust panic-freedom");
 		expect(audit.claim).toContain("entry checks must pass");
-		expect(llmProject(page)).toBeUndefined();
+		expect(llmProject(`/verified/${audit.slug}.md`, page)).toBeUndefined();
 		expect(audit.theorems.length).toBeGreaterThan(0);
 		for (const t of audit.theorems) {
 			const arch = t.name.split(".")[1];
@@ -173,15 +173,31 @@ test("foundations group Rind/ABI axioms first and expose the /foundations catalo
 	expect(catalog.footnotes).toHaveLength(6);
 	expect(catalog.rind_specs.length).toBeGreaterThan(0);
 	expect(catalog.hand_models.length).toBeGreaterThan(0);
-	expect(llmProject(md)).toBeUndefined();
+	expect(llmProject("/foundations.md", md)).toBeUndefined();
 	if (checkmarkAxiomGroups.length > 0) {
 		expect(checkmarkAxiomGroups[0].category.upstream).toBe(false);
 	}
 });
 
 test("finds an LLM-generated project's name", () => {
-	for (const name of ["verified-garbage", "Verified-Garbage", "BAIF", "Beneficial AI"]) expect(llmProject(`Proven by ${name}'s Lean.`)).toBe(name);
-	for (const text of ["curve25519-dalek", "s2n-bignum", "baifs"]) expect(llmProject(text)).toBeUndefined();
+	for (const name of ["verified-garbage", "Verified-Garbage", "BAIF", "Beneficial AI"]) expect(llmProject("/index.md", `Proven by ${name}'s Lean.`)).toBe(name);
+	for (const text of ["curve25519-dalek", "s2n-bignum", "baifs"]) expect(llmProject("/index.md", text)).toBeUndefined();
+});
+
+test("only audit and ledger links may name the vendored proof directory", () => {
+	const name = "verified-garbage";
+	const source = `${repoUrl}/blob/main/proofs/${name}/ArmPilot/Address.lean#L1`;
+	const md = `[Source](${source})`;
+	for (const [ext, link] of [["md", md], ["html", html(lex(md))]]) {
+		for (const path of [auditPages[0].path, "/foundations", "/rigor/ledger"]) {
+			const file = `${path}.${ext}`;
+			expect(llmProject(file, link)).toBeUndefined();
+			expect(llmProject(file, `${link} audited by ${name}`)).toBe(name);
+			expect(llmProject(file, link.replace("Source", name))).toBe(name);
+			expect(llmProject(file, link.replace(repoUrl, "https://example.com"))).toBe(name);
+		}
+		expect(llmProject(`/index.${ext}`, link)).toBe(name);
+	}
 });
 
 test("progress counts every timed primitive cell across benchmark hosts", () => {

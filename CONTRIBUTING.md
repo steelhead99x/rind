@@ -30,6 +30,13 @@ revisions it pins, so a plain clone runs every test. `SLOW_TESTS=1` adds
 the large sets, such as CCTV's million ML-KEM vectors, which the nightly
 `build` workflow runs on every CPU tier.
 
+The independent Rust oracle must share no code with `rind`. Where `aws-lc-rs`
+lacks the algorithm, follow the applicable RFC, FIPS, LAMPS or IETF standard.
+
+For the [required wipes](AGENTS.md#required), use `low::zeroise` or
+`low::zeroise_value`. Enums containing only key types omit `Drop` so callers
+can move keys out.
+
 `cargo bench` runs each benchmark once, as a check. The benchmarks are
 [swole](https://github.com/kixel-ai/swole) `#[bench]` functions, and the swole
 that `flake.nix` pins times them. From the dev shell, time a change's
@@ -97,6 +104,8 @@ its constant-time check, such as a `ct_binsec_...` harness in
 fails without one, or once the harness is gone. It runs no harness: nightly
 does, so run the ones your change reaches, such as
 `sh/subshell.sh binsec -- admin/ct-binsec mlkem`.
+Where BINSEC cannot decode an instruction, supplement the audited-ISA
+constant-time proof with `admin/ctgrind`, `admin/ct-sde` or `admin/ct-qemu`.
 
 For one part of the code while you edit it:
 
@@ -272,6 +281,15 @@ so a retired family's old file cannot survive.
 
 ## Axioms and footnotes
 
+Shrink the trust base without discarding proofs. Prefer monomorphic Rust for
+Aeneas and direct proofs over Kraken or Sail to extra axioms, local specs,
+hand models, ABI bindings, cosimulated ISA slices or vendored proof mirrors.
+Keep upstream pins accurate. Never remove or narrow a spec or footnote that still applies
+or put a module containing a Rind spec or hand model in `STATED_MODULES`.
+Protect every verification gate, including `#check_spec_boundary` and the
+release-byte checks. Before retiring a check, trace what it protects and
+prove with a negative test that bad evidence still fails.
+
 Rind does not gate `✓` on manual maintainer signing. Instead, mechanical CI
 checks enforce the proof boundary and disclose every non-upstream dependency
 directly on `rind.kixel.me`:
@@ -369,7 +387,8 @@ an issue, pull request, or quest.
 # Upstream
 
 rind began as a fork of [ctz/graviola](https://github.com/ctz/graviola) and no longer tracks it: graviola's changes are not merged in, and rind is reshaped freely.
-Report bugs in graviola or any other upstream rind imports, depends on, or works around as you find them, with the maintainer's OK on the text where [AGENTS.md](AGENTS.md#development) asks for it, and link each report from its `UPSTREAM.md` entry where it has one; never block on the fix.
+Report bugs in graviola or any other upstream rind imports, depends on, or works around as you find them. Agents need the maintainer's approval of the text before posting outside `kixel-ai`, `kixelated` and `moq-dev`.
+Link each report from its `UPSTREAM.md` entry where it has one. Only adapters wait for upstream fixes. For other non-TCB code and build tools, fork or patch as described below. For trusted foundations, restructure rind or prove directly in Lean.
 Report a vulnerability privately, through the upstream's security policy, and link it from `UPSTREAM.md` only once it is public.
 Each `Written for Graviola by ...` header is attribution; keep it on files that carry one.
 When copying code under narrower terms, put the upstream copyright notice and

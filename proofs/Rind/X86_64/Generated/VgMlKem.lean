@@ -10,14 +10,11 @@ set_option maxRecDepth 100000
 open Aeneas Aeneas.Std Result VG VG.Spec.Sha3 rind.abi rind.x86_64.sysv rind.leakage
 namespace rind.x86_64
 
--- rind.vg.x86_64.vg_mlkem768_check_ek
 -- rind.vg.x86_64.vg_mlkem768_check_ek_avx2
 def vg_mlkem768_check_ek_post : (VG.Spec.MlKem.checkEkSig).Post 64 :=
   fun ek m _m' r =>
     r = if VG.Spec.MlKem.ekCheck VG.Spec.MlKem.mlKem768 (VG.Spec.Sha3.bytesAt m ek 1184) = true then 1 else 0
 
--- rind.vg.x86_64.vg_mlkem768_encaps
--- rind.vg.x86_64.vg_mlkem768_encaps_avx
 -- rind.vg.x86_64.vg_mlkem768_encaps_avx2
 -- rind.vg.x86_64.vg_mlkem768_encaps_avx512
 def vg_mlkem768_encaps_post : (VG.Spec.MlKem.encapsSig).Post 64 :=
@@ -62,21 +59,9 @@ def vg_mlkem768_decaps_post : (VG.Spec.MlKem.decapsSig).Post 64 :=
         r (VG.Spec.Sha3.bytesAt m' key 32) ∧
       VG.Spec.Zeroize.scrubbed m m' scratch 32768
 
-def vg_mlkem768_check_ek_exec : Prop :=
-  sysv.VgRuns vg_mlkem768_check_ek_code 0 (leakage.checkEkContract VG.X86_64.abi).pre
-    (VG.Spec.MlKem.checkEkContract VG.X86_64.abi).post
-
 def vg_mlkem768_check_ek_avx2_exec : Prop :=
   sysv.VgRuns vg_mlkem768_check_ek_avx2_code 0 (leakage.checkEkContract VG.X86_64.abi).pre
     (VG.Spec.MlKem.checkEkContract VG.X86_64.abi).post
-
-def vg_mlkem768_encaps_exec : Prop :=
-  sysv.VgRuns vg_mlkem768_encaps_code 56 (leakage.encapsContract VG.X86_64.abi 56).pre
-    (VG.Spec.MlKem.encapsContract VG.X86_64.abi 56).post
-
-def vg_mlkem768_encaps_avx_exec : Prop :=
-  sysv.VgRuns vg_mlkem768_encaps_avx_code 56 (leakage.encapsContract VG.X86_64.abi 56).pre
-    (VG.Spec.MlKem.encapsContract VG.X86_64.abi 56).post
 
 def vg_mlkem768_encaps_avx2_exec : Prop :=
   sysv.VgRuns vg_mlkem768_encaps_avx2_code 56 (leakage.encapsContract VG.X86_64.abi 56).pre
@@ -98,27 +83,6 @@ def vg_mlkem768_decaps_avx512_exec : Prop :=
   sysv.VgRuns vg_mlkem768_decaps_avx512_code 56 (leakage.decapsContract VG.X86_64.abi 56).pre
     (VG.Spec.MlKem.decapsContract VG.X86_64.abi 56).post
 
-theorem vg_mlkem768_check_ek_ffi (run : vg_mlkem768_check_ek_exec)
-    (self : low.x86_64.mlkem768_vg.Encaps) (ek : Std.Array U8 1184#usize)
-    (call : abi.Sound (vg_mlkem768_check_ek_call self ek)) :
-    low.x86_64.mlkem768_vg.Encaps.check_ek self ek ⦃ r =>
-      ∃ (e : VG.Addr) (m m' : VG.Mem) (v : BitVec 32),
-        bytesAt m e 1184 = ek.val.map (·.bv) ∧ r = decide (v = 1) ∧
-        vg_mlkem768_check_ek_post e m m' v ⦄ := by
-  refine WP.spec_mono (CallDesc.vg_spec call run (fun s e => ?_)) ?_
-  · exact e.fixed (sig := VG.Spec.MlKem.checkEkSig) (pre := Curry.const (fun _ => True) _)
-      (ts := []) rfl rfl rfl rfl (by decide) rfl rfl (by
-        change [((⟨s.gpr .rdi, 1184⟩ : VG.Region), false)] = _
-        simp [buffers]) trivial
-  · rintro _ ⟨s, u, out, e, post, ret, rfl⟩
-    have he := e.shares (.head _)
-    have he' := he.trans (abi.flatMap_u8 ek.val)
-    have he'' : memoryBytes s.mem (s.gpr .rdi) 1184 = ek.val.map (·.bv) := by simpa [abi.bytes_length] using he'
-    change vg_mlkem768_check_ek_post (s.gpr .rdi) s.mem u.mem _ at post
-    exact ⟨s.gpr .rdi, s.mem, u.mem, (u.gpr .rax).setWidth 32, he'', by
-      have hret : ((⟨(u.gpr .rax).setWidth 32⟩ : U32) = 1#u32) ↔ (u.gpr .rax).setWidth 32 = 1 := returned_u32
-      exact decide_eq_decide.mpr hret, post⟩
-
 theorem vg_mlkem768_check_ek_avx2_ffi (run : vg_mlkem768_check_ek_avx2_exec)
     (self : low.x86_64.mlkem768_vg.Encaps) (ek : Std.Array U8 1184#usize)
     (call : abi.Sound (vg_mlkem768_check_ek_avx2_call self ek)) :
@@ -139,82 +103,6 @@ theorem vg_mlkem768_check_ek_avx2_ffi (run : vg_mlkem768_check_ek_avx2_exec)
     exact ⟨s.gpr .rdi, s.mem, u.mem, (u.gpr .rax).setWidth 32, he'', by
       have hret : ((⟨(u.gpr .rax).setWidth 32⟩ : U32) = 1#u32) ↔ (u.gpr .rax).setWidth 32 = 1 := returned_u32
       exact decide_eq_decide.mpr hret, post⟩
-
-theorem vg_mlkem768_encaps_ffi (run : vg_mlkem768_encaps_exec)
-    (self : low.x86_64.mlkem768_vg.Encaps) (ek : Std.Array U8 1184#usize)
-    (msg : Std.Array U8 32#usize)
-    (call : abi.Sound (vg_mlkem768_encaps_call self ek msg)) :
-    low.x86_64.mlkem768_vg.Encaps.encaps self ek msg ⦃ r =>
-      ∃ (e b k c s : VG.Addr) (m m' : VG.Mem) (v : BitVec 32)
-        (key : Std.Array U8 32#usize) (ct : Std.Array U8 1088#usize),
-        bytesAt m e 1184 = ek.val.map (·.bv) ∧ bytesAt m b 32 = msg.val.map (·.bv) ∧
-        bytesAt m' k 32 = key.val.map (·.bv) ∧ bytesAt m' c 1088 = ct.val.map (·.bv) ∧
-        r = (if v = 1 then some (key, ct) else none) ∧
-        vg_mlkem768_encaps_post e b k c s m m' v ⦄ := by
-  refine WP.spec_mono (CallDesc.vg_spec call run (fun s e => ?_)) ?_
-  · exact e.fixed (sig := VG.Spec.MlKem.encapsSig) (pre := Curry.const (fun _ => True) _)
-      (ts := []) (vals := [s.gpr .rdi, s.gpr .rsi, s.gpr .rdx, s.gpr .rcx, s.gpr .r8])
-      rfl rfl rfl rfl (by decide) rfl rfl (by
-        change [((⟨s.gpr .rdi, 1184⟩ : VG.Region), false), ((⟨s.gpr .rsi, 32⟩ : VG.Region), false),
-          ((⟨s.gpr .rdx, 32⟩ : VG.Region), true), ((⟨s.gpr .rcx, 1088⟩ : VG.Region), true),
-          ((⟨s.gpr .r8, 32768⟩ : VG.Region), true)] = _
-        simp [buffers, abi.bytes_length]) trivial
-  · rintro _ ⟨s, u, out, e, post, ret, rfl⟩
-    have he := e.shares (.head _)
-    have hb := e.shares (.tail _ (.head _))
-    have he' := he.trans (abi.flatMap_u8 ek.val)
-    have hb' := hb.trans (abi.flatMap_u8 msg.val)
-    have hout := abi.contents_pair ret (.inl (by simp))
-    have hrest := abi.contents_pair hout.2 (.inl (by simp))
-    have hk' := (abi.flatMap_u8 out.1.val).symm.trans hout.1
-    have hc' := (abi.flatMap_u8 out.2.1.val).symm.trans hrest.1
-    change vg_mlkem768_encaps_post (s.gpr .rdi) (s.gpr .rsi) (s.gpr .rdx) (s.gpr .rcx) (s.gpr .r8) s.mem u.mem _ at post
-    have he'' : memoryBytes s.mem (s.gpr .rdi) 1184 = ek.val.map (·.bv) := by simpa [abi.bytes_length] using he'
-    have hb'' : memoryBytes s.mem (s.gpr .rsi) 32 = msg.val.map (·.bv) := by simpa [abi.bytes_length] using hb'
-    have hk'' : memoryBytes u.mem (s.gpr .rdx) 32 = out.1.val.map (·.bv) := by simpa using hk'.symm
-    have hc'' : memoryBytes u.mem (s.gpr .rcx) 1088 = out.2.1.val.map (·.bv) := by simpa using hc'.symm
-    exact ⟨s.gpr .rdi, s.gpr .rsi, s.gpr .rdx, s.gpr .rcx, s.gpr .r8, s.mem, u.mem,
-      (u.gpr .rax).setWidth 32, out.1, out.2.1, he'', hb'', hk'', hc'', by
-        have hret : ((⟨(u.gpr .rax).setWidth 32⟩ : U32) = 1#u32) ↔ (u.gpr .rax).setWidth 32 = 1 := returned_u32
-        exact if_congr hret rfl rfl, post⟩
-
-theorem vg_mlkem768_encaps_avx_ffi (run : vg_mlkem768_encaps_avx_exec)
-    (self : low.x86_64.mlkem768_vg.Encaps) (ek : Std.Array U8 1184#usize)
-    (msg : Std.Array U8 32#usize)
-    (call : abi.Sound (vg_mlkem768_encaps_avx_call self ek msg)) :
-    low.x86_64.mlkem768_vg.Encaps.encaps self ek msg ⦃ r =>
-      ∃ (e b k c s : VG.Addr) (m m' : VG.Mem) (v : BitVec 32)
-        (key : Std.Array U8 32#usize) (ct : Std.Array U8 1088#usize),
-        bytesAt m e 1184 = ek.val.map (·.bv) ∧ bytesAt m b 32 = msg.val.map (·.bv) ∧
-        bytesAt m' k 32 = key.val.map (·.bv) ∧ bytesAt m' c 1088 = ct.val.map (·.bv) ∧
-        r = (if v = 1 then some (key, ct) else none) ∧
-        vg_mlkem768_encaps_post e b k c s m m' v ⦄ := by
-  refine WP.spec_mono (CallDesc.vg_spec call run (fun s e => ?_)) ?_
-  · exact e.fixed (sig := VG.Spec.MlKem.encapsSig) (pre := Curry.const (fun _ => True) _)
-      (ts := []) (vals := [s.gpr .rdi, s.gpr .rsi, s.gpr .rdx, s.gpr .rcx, s.gpr .r8])
-      rfl rfl rfl rfl (by decide) rfl rfl (by
-        change [((⟨s.gpr .rdi, 1184⟩ : VG.Region), false), ((⟨s.gpr .rsi, 32⟩ : VG.Region), false),
-          ((⟨s.gpr .rdx, 32⟩ : VG.Region), true), ((⟨s.gpr .rcx, 1088⟩ : VG.Region), true),
-          ((⟨s.gpr .r8, 32768⟩ : VG.Region), true)] = _
-        simp [buffers, abi.bytes_length]) trivial
-  · rintro _ ⟨s, u, out, e, post, ret, rfl⟩
-    have he := e.shares (.head _)
-    have hb := e.shares (.tail _ (.head _))
-    have he' := he.trans (abi.flatMap_u8 ek.val)
-    have hb' := hb.trans (abi.flatMap_u8 msg.val)
-    have hout := abi.contents_pair ret (.inl (by simp))
-    have hrest := abi.contents_pair hout.2 (.inl (by simp))
-    have hk' := (abi.flatMap_u8 out.1.val).symm.trans hout.1
-    have hc' := (abi.flatMap_u8 out.2.1.val).symm.trans hrest.1
-    change vg_mlkem768_encaps_post (s.gpr .rdi) (s.gpr .rsi) (s.gpr .rdx) (s.gpr .rcx) (s.gpr .r8) s.mem u.mem _ at post
-    have he'' : memoryBytes s.mem (s.gpr .rdi) 1184 = ek.val.map (·.bv) := by simpa [abi.bytes_length] using he'
-    have hb'' : memoryBytes s.mem (s.gpr .rsi) 32 = msg.val.map (·.bv) := by simpa [abi.bytes_length] using hb'
-    have hk'' : memoryBytes u.mem (s.gpr .rdx) 32 = out.1.val.map (·.bv) := by simpa using hk'.symm
-    have hc'' : memoryBytes u.mem (s.gpr .rcx) 1088 = out.2.1.val.map (·.bv) := by simpa using hc'.symm
-    exact ⟨s.gpr .rdi, s.gpr .rsi, s.gpr .rdx, s.gpr .rcx, s.gpr .r8, s.mem, u.mem,
-      (u.gpr .rax).setWidth 32, out.1, out.2.1, he'', hb'', hk'', hc'', by
-        have hret : ((⟨(u.gpr .rax).setWidth 32⟩ : U32) = 1#u32) ↔ (u.gpr .rax).setWidth 32 = 1 := returned_u32
-        exact if_congr hret rfl rfl, post⟩
 
 theorem vg_mlkem768_encaps_avx2_ffi (run : vg_mlkem768_encaps_avx2_exec)
     (self : low.x86_64.mlkem768_vg.Encaps) (ek : Std.Array U8 1184#usize)

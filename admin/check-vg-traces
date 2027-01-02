@@ -95,7 +95,7 @@ CTGRIND = {
         "low::x86_64::chacha20::tests::paths_match": ["vg_chacha20_init", "vg_chacha20_apply_avx2"],
         "low::x86_64::poly1305::test::stream_matches_26_bit_limbs_across_splits": ["vg_poly1305_update_avx2"],
         "low::x86_64::mlkem768_vg::tests::widths_match_acvp": [
-            "vg_mlkem768_encaps", "vg_mlkem768_encaps_avx", "vg_mlkem768_encaps_avx2",
+            "vg_mlkem768_encaps_avx2",
         ],
         "low::x86_64::p256_vg::tests::public_key_matches_ecdh": ["vg_ec_p256_public_key_adx"],
         "low::x86_64::p384_vg::tests::variants_agree": ["vg_ec_p384_public_key", "vg_ec_p384_public_key_avx2"],
@@ -109,7 +109,7 @@ CTGRIND = {
 # What takes only public inputs, so has no secret to trace.
 PUBLIC = {
     "x86_64": {
-        "vg_mlkem768_check_ek", "vg_mlkem768_check_ek_avx2", "vg_ecdsa_p256_verify_adx", "vg_ecdsa_p256_verify_ifma",
+        "vg_mlkem768_check_ek_avx2", "vg_ecdsa_p256_verify_adx", "vg_ecdsa_p256_verify_ifma",
         "vg_ecdsa_p384_verify_avx2", "vg_ed25519_verify_avx2_ifma", "vg_rsa_public_precompute_adx",
     },
     "aarch64": {"vg_mlkem768_check_ek", "vg_ecdsa_p384_verify", "vg_rsa_public_precompute"},

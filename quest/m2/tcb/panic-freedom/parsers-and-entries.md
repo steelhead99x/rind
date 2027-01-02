@@ -40,7 +40,3 @@ Amended 2026-12-29 (maintainer, `/quest-plan` 24h PR audit): ✅ gate this remai
 ## Required
 
 - [Monomorphic typed ECDSA API with compile-time digest hash matching](/quest/m0/monomorphic-ecdsa.md) - retires `AnyKey.lean` so AArch64 proves translated `rind::KeyPair::from_pkcs8` directly rather than copying the deleted hand-model
-
-## Related
-
-- [RSA verification and signing are proven end to end on aarch64](/quest/m1/rsa-aarch64-end-to-end.md) - already landed all AArch64 RSA entry-point and `rsa_key_pair_from_pkcs8_panic_free` theorems; only macOS rows and strict `✓` foundation audits remain there

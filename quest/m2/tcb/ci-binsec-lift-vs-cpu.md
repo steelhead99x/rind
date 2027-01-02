@@ -4,7 +4,7 @@
 
 Continuously cosimulate every unique unstubbed instruction encoding that BINSEC decodes from `rind`'s release `ct-binsec` test binary—plus every stub rendered by `admin/ct-binsec`'s `STUBS` (`ext`, `tbl`, `cnt`, `umaxp`, etc.)—against real CPU execution in `.github/workflows/ctgrind.yml`'s `binsec` job so any future `unisim_archisec` / BINSEC semantic mislift or buggy `admin/ct-binsec` stub fails closed in CI instead of silently exploring wrong paths.
 
-Non-goals: writing a custom DBA IR parser/interpreter (use BINSEC's own concrete `-sse` execution instead, aligning with [prune-admin-tooling](/quest/m4/prune-admin-tooling.md)), delaying the surgical `vregsinks` fix in [fix-binsec-aarch64-vreg-zeroing](/quest/m0/fix-binsec-aarch64-vreg-zeroing.md), cosimulating instructions BINSEC intentionally denies in `UNDECODED` or replaces via `CONTRACTS`/`LIBC`, or posting new upstream BINSEC bugs without maintainer approval (`AGENTS.md`).
+Non-goals: writing a custom DBA IR parser/interpreter (use BINSEC's own concrete `-sse` execution instead, aligning with [prune-admin-tooling](/quest/m4/prune-admin-tooling.md)), delaying the surgical `vregsinks` fix in [fix-binsec-aarch64-vreg-zeroing](/quest/m0/fix-binsec-aarch64-vreg-zeroing.md), cosimulating instructions BINSEC intentionally denies in `UNDECODED` or replaces via `CONTRACTS`/`LIBC`, or posting new upstream BINSEC bugs without maintainer approval ([CONTRIBUTING.md](/CONTRIBUTING.md#upstream)).
 
 ## Plan
 
@@ -29,7 +29,7 @@ Implementation steps:
    - Add a negative test proving that a synthetic mislift (a flipped destination bit or a stale upper 64 bits on a 64-bit vector register write, e.g., via a deliberately broken `replace opcode` override) is caught and exits non-zero.
 4. **Wire into `.github/workflows/ctgrind.yml` and handle any newly uncovered decoder bugs:**
    - Run the cosimulation check inside `.github/workflows/ctgrind.yml:429-458`'s `binsec` job (at minimum on `aarch64` `ubuntu-24.04-arm`, and on `x86_64` `ubuntu-latest` if enabled cleanly) and wire any unit/negative self-tests into `admin/ct-binsec --check` / `quest.toml`.
-   - If binary-wide cosimulation uncovers any new unfiled `unisim_archisec` or BINSEC semantic bugs beyond [binsec/binsec#76](https://github.com/binsec/binsec/issues/76), patch/stub cleanly or file in-repo follow-up issues, document any workaround in `UPSTREAM.md`, and record any unfiled upstream bug as waiting for maintainer approval before posting upstream (`AGENTS.md`).
+   - If binary-wide cosimulation uncovers any new unfiled `unisim_archisec` or BINSEC semantic bugs beyond [binsec/binsec#76](https://github.com/binsec/binsec/issues/76), patch/stub cleanly or file in-repo follow-up issues, document any workaround in `UPSTREAM.md`, and record any unfiled upstream bug as waiting for maintainer approval before posting upstream ([CONTRIBUTING.md](/CONTRIBUTING.md#upstream)).
 5. **Verify:**
    - Run the full cosimulation suite and negative self-test on `aarch64` Linux (`azure-arm`) inside `nix develop .#binsec`, measure added wall time, and run `admin/ct-binsec --check`, `sh/test_affected.py`, and `just ci`.
 

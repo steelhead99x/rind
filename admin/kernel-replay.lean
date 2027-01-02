@@ -16,34 +16,45 @@ Each module is replayed once, against the declarations it imports, as
 own, though, and for hundreds of modules over Mathlib that took most of its
 time and memory, and a second import of a module in one process copies it
 into memory rather than mapping it. So this imports the modules from outside
-the arguments once per group of modules that can share an environment, the
-import closure of some modules nothing else imports, whose declarations
-share no name (rind's per-target translations share global names). Each
-group's modules replay in chunks, in parallel, as many as `lean -j` allows,
-which `admin/prove` sizes by memory (`lean --run` ignores
-`LEAN_NUM_THREADS`); a chunk adds the declarations it imports from other
-chunks without checking them, since their own chunks check them. A chunk that
-takes more than a few seconds is named on stderr while it runs.
+the arguments once, for all of them. rind's per-target translations share global
+names, so it audits the modules in groups, each the import closure of some
+modules nothing else imports, whose declarations share no name. Then it replays
+each module as a task of its own, as many at once as `--workers` allows, which
+`admin/prove` sizes by memory, along with `lean -j` (`lean --run` ignores
+`LEAN_NUM_THREADS`). A task adds the declarations its module uses from the other
+arguments without checking them, since their own tasks check them: it waits until
+every argument its module imports has passed or is cached. Of those ready the
+largest starts first. One that takes more than a few seconds is named on stderr
+while it runs.
+
+`--skip-replay=<file>` names the modules whose markers an earlier replay left,
+and `--markers=<file>` the marker of each other module, as a module, a tab and a
+path, which this writes once the module passes. So a run that stops or fails
+later keeps the markers so far. They record only that the kernel accepted each
+module and all it imports: every run audits the axioms of every module again.
 
 With `--required-witnesses=<file>`, names in that file must each have at
 most one declaring module across all groups. The same module may occur in
 more than one group's import closure.
 
 With `--dependencies=<dir>` the audit streams one declaration graph per
-group to <dir>/<n>.jsonl, and writes source line ranges for every pinned root
-theorem and every local non-standard axiom to <dir>/<n>.locations. Only consume
-them after successful replay. Rows give the owning module, declaration, kind,
-the constants its statement (its type) names, and those only its body does: a
-theorem's proof, a definition's value, an inductive's constructors and mutual
-siblings. Keep all rows for a name, since imported proofs can differ. With
+group to <dir>/<n>.jsonl. Only consume it after successful replay. Rows
+give the owning module, declaration, kind, the constants its statement (its
+type) names, and those only its body does: a theorem's proof, a
+definition's value, an inductive's constructors and mutual siblings. Keep
+all rows for a name, since imported proofs can differ. With
 `--roots=<file>`, one dotted theorem name per line, those theorems' rows end,
 in the first group that replays each, with what `statementOf` finds the
-statement assumes and concludes.
+statement assumes and concludes. Each group also writes `<dir>/<n>.locations`,
+one JSON array per theorem or non-standard axiom, giving its owning module,
+declaration, and source line range. `admin/lean_dependencies.py` uses those
+locations when it reports the dependency graph.
 
 With `--export-only=<dir>` it skips replay and writes `<dir>/<n>.json` for the `n`th
 group, for `admin/external-kernels`: the group's leaves, which import every
 module it replays, the declarations of those modules an external kernel must
 check, and the fewest of them as roots whose export holds the rest.
+
 -/
 
 open Lean
@@ -55,17 +66,11 @@ structure Replayed where
   constants : Array (Name × ConstantInfo)
   /-- `declRangeExt`'s entries, each a `Name × DeclarationRanges`. -/
   ranges : Array EnvExtensionEntry
-  /-- An estimate of the kernel's work, in bytes, which only orders the replay. -/
+  /-- Its size in bytes, which only orders the replay. Counting evaluations too
+  predicted the kernel's work no better: 4,248 of them took 1.3 s in one module, and
+  24 took a minute in another. -/
   weight : Nat
   deriving Inhabited
-
-/-- What `Replayed.weight` counts for a lemma the kernel proves by evaluation. -/
-def evaluationWeight := 8000000
-
-/-- Whether the whole of `ci`'s proof is one `of_decide_eq_true`. `decide +kernel`
-gives each evaluation such a lemma of its own. -/
-def isEvaluation (ci : ConstantInfo) : Bool :=
-  if let .thmInfo i := ci then i.value.getAppFn.isConstOf ``of_decide_eq_true else false
 
 unsafe def readModule (module : Name) : IO Replayed := do
   let mFile ← findOLean module
@@ -88,9 +93,7 @@ unsafe def readModule (module : Name) : IO Replayed := do
   -- A file that left the module system can keep stale parts beside its `.olean`.
   let some (last, _) := (if first.isModule then parts.back? else parts[0]?) | unreachable!
   let ranges := (last.entries.find? (·.1 == `Lean.declRangeExt)).elim #[] (·.2)
-  -- The proof terms' size, and a charge for each evaluation, which leaves a
-  -- term of a few bytes however long the kernel takes over it.
-  let mut weight := (last.constants.filter isEvaluation).size * evaluationWeight
+  let mut weight := 0
   for f in fnames do
     weight := weight + (← f.metadata).byteSize.toNat
   return { imports := first.imports, constants := last.constNames.zip last.constants, ranges, weight }
@@ -105,127 +108,16 @@ partial def postorder (mods : Std.HashMap Name Replayed) (roots : Array Name) : 
       (s.1, s.2.push m)
   (roots.foldl (fun s r => visit r s) ({}, #[])).2
 
-/-- The most modules in a chunk. Each chunk adds the declarations it imports from
-the others, so smaller chunks cost more of that and run more in parallel. -/
-def chunkSize := 16
-
-/-- The most weight in a chunk, unless one module alone has more. Simulated from the
-aarch64 group's measured chunks, this and `evaluationWeight` keep 4 workers within
-30 s of each other. Building a chunk's environment took up to 2 minutes there, so
-smaller chunks were slower. -/
-def chunkWeight := 320000000
-
-/-- Splits `order`, which lists each module after its imports, into chunks, heaviest
-first, so that a long one starts early rather than holding up its group's end. Each
-is a run of `order`: were a module replayed apart from the chunk around it, that
-chunk would trust it before the declarations it uses. -/
-def chunksOf (mods : Std.HashMap Name Replayed) (order : Array Name) : Array (Array Name) := Id.run do
-  let mut chunks : Array (Array Name × Nat) := #[]
-  let mut chunk := #[]
-  let mut total := 0
-  for m in order do
-    let weight := mods[m]!.weight
-    if !chunk.isEmpty && (chunk.size == chunkSize || total + weight > chunkWeight) then
-      chunks := chunks.push (chunk, total)
-      chunk := #[]
-      total := 0
-    chunk := chunk.push m
-    total := total + weight
-  unless chunk.isEmpty do chunks := chunks.push (chunk, total)
-  return (chunks.qsort (·.2 > ·.2)).map (·.1)
-
-/-- Adds the declaration `n` of `trusted`, after those of `trusted` it uses,
-without checking it, unless the environment has it. -/
-partial def trust (trusted : Std.HashMap Name ConstantInfo) (n : Name) :
-    StateT (Kernel.Environment × NameSet) IO Unit := do
-  let some ci := trusted[n]? | return
-  if (← get).2.contains n then return
-  let visit (ns : List Name) := modify fun (k, seen) => (k, ns.foldl NameSet.insert seen)
-  let add (d : Declaration) : StateT (Kernel.Environment × NameSet) IO Unit := do
-    match (← get).1.addDeclWithoutChecking d with
-    | .ok k => modify fun (_, seen) => (k, seen)
-    | .error e => throw <| IO.userError s!"kernel-replay: cannot add {n}: {← (e.toMessageData {}).toString}"
-  if ((← get).1.find? n).isSome then return
-  match ci with
-  | .ctorInfo i => trust trusted i.induct
-  | .recInfo i => i.all.forM (trust trusted)
-  | .inductInfo i =>
-    let ctors := i.all.flatMap fun t => match (trusted[t]? : Option ConstantInfo) with
-      | some (.inductInfo ti) => ti.ctors
-      | _ => []
-    visit (i.all ++ ctors)
-    for t in i.all ++ ctors do
-      if let some c := trusted[t]? then
-        for d in c.getUsedConstantsAsSet do trust trusted d
-    let types ← i.all.mapM fun t => do
-      let some (.inductInfo ti) := (trusted[t]? : Option ConstantInfo) | throw <| IO.userError s!"kernel-replay: {t} is not an inductive"
-      let ctors ← ti.ctors.mapM fun c => do
-        let some (.ctorInfo ci) := (trusted[c]? : Option ConstantInfo) | throw <| IO.userError s!"kernel-replay: {c} is not a constructor"
-        pure { name := c, type := ci.type : Constructor }
-      pure { name := t, type := ti.type, ctors : InductiveType }
-    add (.inductDecl i.levelParams i.numParams types i.isUnsafe)
-  | _ =>
-    visit [n]
-    for d in ci.getUsedConstantsAsSet do trust trusted d
-    match ci with
-    | .defnInfo i => add (.defnDecl i)
-    | .thmInfo i => add (.thmDecl i)
-    | .axiomInfo i => add (.axiomDecl i)
-    | .opaqueInfo i => add (.opaqueDecl i)
-    | _ => add .quotDecl
-
-/-- Builds the kernel environment for `chunk` by adding only the constants of
-its imported local modules that `newConstants` transitively reference, then
-drops the temporary `trusted` map before kernel checking begins. -/
-def buildChunkEnv (mods : Std.HashMap Name Replayed) (base : Kernel.Environment)
-    (chunk : Array Name) (newConstants : Std.HashMap Name ConstantInfo) : IO Kernel.Environment := do
-  let own := chunk.foldl NameSet.insert {}
-  let mut trusted : Std.HashMap Name ConstantInfo := {}
-  for m in postorder mods (chunk.flatMap fun m => mods[m]!.imports.map (·.module)) do
-    unless own.contains m do
-      for (n, ci) in mods[m]!.constants do
-        trusted := trusted.insert n ci
-  let mut roots : Array Name := #[]
-  for (_, ci) in newConstants do
-    for d in ci.getUsedConstantsAsSet do
-      if trusted.contains d then
-        roots := roots.push d
-    if let .inductInfo i := ci then
-      for t in i.all do
-        if trusted.contains t then
-          roots := roots.push t
-  let (_, env, _) ← (roots.forM (trust trusted)).run (base, {})
-  return env
-
-/-- Runs `check`, which replays `chunk`, on this thread. Another names the chunk
-on stderr after 5 seconds and each time that doubles, until `check` returns, so
-a proof the kernel is stuck on doesn't hang in silence. -/
-def reporting (chunk : Array Name) (check : IO α) : IO α := do
-  let start ← IO.monoMsNow
-  let reporter ← IO.asTask (prio := .dedicated) do
-    let mut next := 5000
-    while !(← IO.checkCanceled) do
-      let elapsed := (← IO.monoMsNow) - start
-      if elapsed ≥ next then
-        IO.eprintln s!"kernel-replay: after {elapsed / 1000} s, still replaying a declaration of one of {chunk}"
-        next := 2 * next
-      IO.sleep 100
-  try check finally IO.cancel reporter
-
-/-- Replays the declarations of `chunk` over `base`, the modules from outside
-the arguments, with only the reachable imported local declarations added
-unchecked. -/
-unsafe def replayChunk (mods : Std.HashMap Name Replayed) (base : Kernel.Environment)
-    (chunk : Array Name) : IO Unit := do
-  let mut newConstants : Std.HashMap Name ConstantInfo := {}
-  for m in chunk do
-    for (n, ci) in mods[m]!.constants do
-      newConstants := newConstants.insert n ci
-  let env ← buildChunkEnv mods base chunk newConstants
-  try
-    discard <| reporting chunk (env.replay newConstants)
-  catch e =>
-    throw <| IO.userError s!"kernel-replay: the kernel rejects a declaration of one of {chunk}: {e}"
+/-- The constants the audit follows from a declaration, in the order its graph
+row lists them: those its type names, and those only its body does. -/
+def usesOf (ci : ConstantInfo) : Array Name × Array Name :=
+  -- getUsedConstantsAsSet includes an inductive's own constructors.
+  -- The kernel checks the whole mutual block, including sibling types.
+  let types := ci.type.getUsedConstantsAsSet
+  let bodies := match ci with
+    | .inductInfo i => i.all.foldl NameSet.insert ci.getUsedConstantsAsSet
+    | _ => ci.getUsedConstantsAsSet
+  (types.toArray, bodies.toArray.filter (!types.contains ·))
 
 /-- The components of `n`, as JSON, so a reader can compare names without
 parsing Lean's escapes. -/
@@ -233,9 +125,6 @@ def nameJson : Name → Array Json
   | .anonymous => #[]
   | .str p s => (nameJson p).push s
   | .num p i => (nameJson p).push i
-
-def isStandard (n : Name) : Bool :=
-  n == ``propext || n == ``Classical.choice || n == ``Quot.sound
 
 /-- Count certificate markers in the name itself. A dot inside an escaped
 component never starts a new namespace. -/
@@ -248,6 +137,223 @@ def bvMarkers : Name → Nat
     | .str (.str root "_native") "bv_decide" =>
       if !root.isAnonymous && s.startsWith "ax_" && s.toList.all isIdRest then count + 1 else count
     | _ => count
+
+/-- The same certificate shape as Rind.BvAxioms, without importing any
+of the code under replay into this checker. -/
+def isBvAxiom (info : AxiomVal) : Bool := Id.run do
+  unless bvMarkers info.name == 1 do return false
+  -- #bv_axioms also counts marker text inside escaped components.
+  unless (info.name.toString.splitOn "._native.bv_decide.ax_").length == 2 do return false
+  let .app (.app (.app (.const ``Eq [.succ .zero]) (.const ``Bool [])) lhs)
+      (.const ``Bool.true []) := info.type | return false
+  let .app (.app (.const `Std.Tactic.BVDecide.Reflect.verifyBVExpr []) (.const _ []))
+      (.const _ []) := lhs | return false
+  return info.levelParams.isEmpty
+
+/-- A declaration with what every group that reads it needs, found once. -/
+structure Used where
+  info : ConstantInfo
+  /-- What `usesOf` finds: the constants its type names, and those only its body does. -/
+  types : Array Name
+  bodies : Array Name
+  /-- Its row of the dependency graph, but for what its statement assumes. Each
+  group's graph repeats those of most of what it imports, and writing them anew took
+  most of the audit. -/
+  row : Thunk String
+
+/-- What the dependency graph calls `ci`. -/
+def kindOf : ConstantInfo → String
+  | .axiomInfo ax => if isBvAxiom ax then "bv_decide" else "axiom"
+  | .thmInfo _ => "theorem"
+  | _ => "definition"
+
+def Used.of (owner : Name) (ci : ConstantInfo) : Used :=
+  let (types, bodies) := usesOf ci
+  { info := ci, types, bodies
+    row := Thunk.mk fun _ => (toJson #[toJson (nameJson owner), toJson (nameJson ci.name), toJson (kindOf ci),
+      toJson (types.map nameJson), toJson (bodies.map nameJson)]).compress }
+
+/-- A module's safe declarations. -/
+abbrev Declarations := Array Used
+
+/-- Each name's declarations in the replayed modules, by module, since modules
+that share no importer can reuse one. -/
+abbrev Locals := Std.HashMap Name (List (Name × Used))
+
+/-- Adds the declaration `n` of `trusted`, after those of `trusted` it uses,
+without checking it, unless the environment has it. -/
+partial def trust (trusted : Name → Option Used) (n : Name) :
+    StateT (Kernel.Environment × NameSet) IO Unit := do
+  let some { info := ci, types, bodies, .. } := trusted n | return
+  if (← get).2.contains n then return
+  let visit (ns : List Name) := modify fun (k, seen) => (k, ns.foldl NameSet.insert seen)
+  let add (d : Declaration) : StateT (Kernel.Environment × NameSet) IO Unit := do
+    match (← get).1.addDeclWithoutChecking d with
+    | .ok k => modify fun (_, seen) => (k, seen)
+    | .error e => throw <| IO.userError s!"kernel-replay: cannot add {n}: {← (e.toMessageData {}).toString}"
+  if ((← get).1.find? n).isSome then return
+  let uses (types bodies : Array Name) := do
+    for d in types do trust trusted d
+    for d in bodies do trust trusted d
+  match ci with
+  | .ctorInfo i => trust trusted i.induct
+  | .recInfo i => i.all.forM (trust trusted)
+  | .inductInfo i =>
+    let ctors := i.all.flatMap fun t => match trusted t with
+      | some { info := .inductInfo ti, .. } => ti.ctors
+      | _ => []
+    visit (i.all ++ ctors)
+    for t in i.all ++ ctors do
+      if let some used := trusted t then uses used.types used.bodies
+    let types ← i.all.mapM fun t => do
+      let some { info := .inductInfo ti, .. } := trusted t | throw <| IO.userError s!"kernel-replay: {t} is not an inductive"
+      let ctors ← ti.ctors.mapM fun c => do
+        let some { info := .ctorInfo ci, .. } := trusted c | throw <| IO.userError s!"kernel-replay: {c} is not a constructor"
+        pure { name := c, type := ci.type : Constructor }
+      pure { name := t, type := ti.type, ctors : InductiveType }
+    add (.inductDecl i.levelParams i.numParams types i.isUnsafe)
+  | _ =>
+    visit [n]
+    uses types bodies
+    match ci with
+    | .defnInfo i => add (.defnDecl i)
+    | .thmInfo i => add (.thmDecl i)
+    | .axiomInfo i => add (.axiomDecl i)
+    | .opaqueInfo i => add (.opaqueDecl i)
+    | _ => add .quotDecl
+
+/-- Adds to `base` what the declarations `own` of a module transitively use of
+those `trusted`, from the local modules it imports. A name that only another
+module declares stays unknown to the kernel. -/
+def environmentOf (trusted : Name → Option Used) (base : Kernel.Environment) (own : Declarations) :
+    IO Kernel.Environment := do
+  let roots : StateT (Kernel.Environment × NameSet) IO Unit := do
+    for used in own do
+      for d in used.types do trust trusted d
+      for d in used.bodies do trust trusted d
+  let (_, env, _) ← roots.run (base, {})
+  return env
+
+/-- Runs `check`, which replays `module`, on this thread. Another names the module
+on stderr after 5 seconds and each time that doubles, until `check` returns, so
+a proof the kernel is stuck on doesn't hang in silence. -/
+def reporting (module : Name) (check : IO α) : IO α := do
+  let start ← IO.monoMsNow
+  let reporter ← IO.asTask (prio := .dedicated) do
+    let mut next := 5000
+    while !(← IO.checkCanceled) do
+      let elapsed := (← IO.monoMsNow) - start
+      if elapsed ≥ next then
+        IO.eprintln s!"kernel-replay: after {elapsed / 1000} s, still replaying a declaration of {module}"
+        next := 2 * next
+      IO.sleep 100
+  try check finally IO.cancel reporter
+
+/-- Whether `Kernel.Environment.replay` takes `a` and `b`, of one name, for the same. -/
+def sameTheorem : ConstantInfo → ConstantInfo → Bool
+  | .thmInfo a, .thmInfo b => a.type == b.type && a.levelParams == b.levelParams && a.all == b.all
+  | _, _ => false
+
+/-- Replays the declarations `own` of `module` over `base`, the modules from
+outside the arguments, with only the imported local declarations they use added
+unchecked. `replay` skips a theorem the environment already has, so this checks
+its proof here under another name. -/
+def replayModule (mods : Std.HashMap Name Replayed) (locals : Locals) (base : Kernel.Environment)
+    (module : Name) (own : Declarations) : IO Unit := do
+  let imports := (postorder mods (mods[module]!.imports.map (·.module))).foldl NameSet.insert {}
+  let trusted (n : Name) := (locals.getD n []).findSome? fun (owner, used) =>
+    if imports.contains owner then some used else none
+  let env ← environmentOf trusted base own
+  let uses : Std.HashMap Name Used := own.foldl (fun uses used => uses.insert used.info.name used) {}
+  let constants := mods[module]!.constants.foldl (fun s (n, ci) => s.insert n ci) {}
+  try
+    reporting module do
+      let mut all ← env.replay constants
+      for (n, ci) in constants do
+        let .thmInfo info := ci | continue
+        unless (env.find? n).any (sameTheorem ci) do continue
+        -- The other copy can be of a module this one does not import, so nothing
+        -- local that the proof uses may lead back to it.
+        let mut seen : NameSet := {}
+        let mut todo := #[n]
+        while let some m := todo.back? do
+          todo := todo.pop
+          let some used := uses[m]? <|> trusted m | continue
+          for d in used.types ++ used.bodies do
+            if d == n then throw <| IO.userError s!"while replaying declaration '{n}':\nits proof uses itself"
+            unless seen.contains d do
+              seen := seen.insert d
+              todo := todo.push d
+        match all.addDeclCore 0 0 (.thmDecl { info with name := .str n "_replayed" }) (cancelTk? := none) with
+        | .ok added => all := added
+        | .error e => throw <| IO.userError s!"while replaying declaration '{n}':\n{← (e.toMessageData {}).toString}"
+  catch e =>
+    throw <| IO.userError s!"kernel-replay: the kernel rejects a declaration of {module}: {e}"
+
+/-- `call` on each of `items`, up to `workers` at once, in order, throwing the
+first's error once all end. -/
+def inParallel (workers : Nat) (items : Array α) (call : α → IO β) : IO (Array β) := do
+  let next ← Std.Mutex.new 0
+  let work : IO (Array (Nat × Except IO.Error β)) := do
+    let mut results := #[]
+    repeat
+      let i ← next.atomically <| modifyGet fun i => (i, i + 1)
+      let some item := items[i]? | break
+      results := results.push (i, ← (call item).toBaseIO)
+    return results
+  let pool ← (List.range (min workers items.size)).mapM fun _ => IO.asTask (prio := .dedicated) work
+  let mut results := #[]
+  for t in pool do results := results ++ (← IO.ofExcept t.get)
+  (results.qsort (·.1 < ·.1)).mapM fun (_, result) => IO.ofExcept result
+
+/-- A module to replay. -/
+structure Check where
+  module : Name
+  weight : Nat
+  /-- The modules it waits for. -/
+  needs : Array Name
+  /-- What it imports from outside the arguments, unless it shares them. -/
+  apart : Option (Array Name)
+
+/-- The modules no worker has taken, heaviest first, those that passed, and how
+many are being checked. -/
+structure Queue where
+  waiting : Array Check
+  passed : NameSet
+  running : Nat := 0
+
+/-- The first module all of whose imports passed. -/
+def Queue.ready? (q : Queue) : Option Nat :=
+  q.waiting.findIdx? (·.needs.all q.passed.contains)
+
+/-- Runs `check` on each of `checks`, up to `workers` at once, each after the
+modules it needs passed. Returns every module that has. What imports a module
+that fails is never checked. -/
+def replayAll (workers : Nat) (checks : Array Check) (passed : NameSet) (check : Check → IO Unit) : IO NameSet := do
+  let queue ← Std.Mutex.new ({ waiting := checks, passed } : Queue)
+  let changed ← Std.Condvar.new
+  let work : IO Unit := do
+    repeat
+      -- With none running, a module that is not ready now never will be.
+      let next ← queue.atomicallyOnce changed
+        (do let q ← get; return q.running == 0 || q.ready?.isSome)
+        (do
+          let q ← get
+          let some i := q.ready? | return none
+          let next := q.waiting[i]?
+          set { q with waiting := q.waiting.eraseIdxIfInBounds i, running := q.running + 1 }
+          return next)
+      let some next := next | break
+      let ok ← try check next; pure true catch e => IO.eprintln e; pure false
+      queue.atomically <| modify fun q => { q with
+        running := q.running - 1
+        passed := if ok then q.passed.insert next.module else q.passed }
+      changed.notifyAll
+  let pool ← (List.range (min workers checks.size)).mapM fun _ => IO.asTask (prio := .dedicated) work
+  for t in pool do IO.ofExcept t.get
+  queue.atomically do return (← get).passed
+def isStandard (n : Name) : Bool :=
+  n == ``propext || n == ``Classical.choice || n == ``Quot.sound
 
 /-- Read the components directly: a dotted string, a numeric string and a
 numeric component must stay distinct. Certificate names are never ordinary
@@ -272,18 +378,6 @@ def readAllowed (path : String) : IO NameSet := do
       throw <| IO.userError s!"kernel-replay: duplicate allowed axiom {line}"
     allowed := allowed.insert n
   return allowed
-
-/-- The same certificate shape as Rind.BvAxioms, without importing any
-of the code under replay into this checker. -/
-def isBvAxiom (info : AxiomVal) : Bool := Id.run do
-  unless bvMarkers info.name == 1 do return false
-  -- #bv_axioms also counts marker text inside escaped components.
-  unless (info.name.toString.splitOn "._native.bv_decide.ax_").length == 2 do return false
-  let .app (.app (.app (.const ``Eq [.succ .zero]) (.const ``Bool [])) lhs)
-      (.const ``Bool.true []) := info.type | return false
-  let .app (.app (.const `Std.Tactic.BVDecide.Reflect.verifyBVExpr []) (.const _ []))
-      (.const _ []) := lhs | return false
-  return info.levelParams.isEmpty
 
 /-- What a pinned theorem's statement takes for granted, and what it proves.
 `assumes` holds each proposition the statement supposes, and each type of
@@ -743,77 +837,90 @@ where
       | some (first, last) => .arr #[toJson first, toJson last, toJson (nameJson n)]
       | none => within p
 
-/-- The constants the audit follows from a declaration, in the order its graph
-row lists them: those its type names, and those only its body does. -/
-def usesOf (ci : ConstantInfo) : Array Name × Array Name :=
-  -- getUsedConstantsAsSet includes an inductive's own constructors.
-  -- The kernel checks the whole mutual block, including sibling types.
-  let types := ci.type.getUsedConstantsAsSet
-  let bodies := match ci with
-    | .inductInfo i => i.all.foldl NameSet.insert ci.getUsedConstantsAsSet
-    | _ => ci.getUsedConstantsAsSet
-  (types.toArray, bodies.toArray.filter (!types.contains ·))
+/-- The modules from outside the arguments, imported as one environment. -/
+structure Base where
+  kernel : Kernel.Environment
+  /-- Each module's imports. -/
+  imports : Std.HashMap Name (Array Name)
+  /-- Each name's declarations, by module. Lean allows different proofs of the
+  same theorem, and `Environment.find?` retains only one of them. -/
+  constants : Std.HashMap Name (List (Name × Thunk Used))
+
+def importOutside (imports : Array Name) : IO Environment :=
+  importModules (imports.map fun module => { module, importAll := true }) {} (loadExts := false)
+
+def Base.load (imports : Array Name) : IO Base := do
+  let env ← importOutside imports
+  let data := env.header.moduleNames.zip env.header.moduleData
+  let size := data.foldl (fun n (_, m) => n + m.constants.size) 0
+  let mut constants := .emptyWithCapacity size
+  for (owner, m) in data do
+    for n in m.constNames, ci in m.constants do
+      constants := constants.insert n ((owner, Thunk.mk fun _ => Used.of owner ci) :: constants.getD n [])
+  return {
+    kernel := env.toKernelEnv
+    imports := data.foldl (init := {}) fun s (owner, m) => s.insert owner (m.imports.map (·.module))
+    constants }
+
+/-- The modules of `base` that `roots` reach through imports, themselves included. -/
+partial def Base.closure (base : Base) (roots : Array Name) : NameSet :=
+  let rec visit (seen : NameSet) (m : Name) : NameSet :=
+    if seen.contains m then seen else (base.imports.getD m #[]).foldl visit (seen.insert m)
+  roots.foldl visit {}
 
 /-- Audit every safe declaration, even an unused axiom generated by a tactic.
 Follow types and bodies into the imported environment (including sorryAx in Init).
 Use one worklist per group since different translations reuse names. `safe`
-holds each member's safe declarations and what `usesOf` finds of them. -/
+holds each member's safe declarations and what `usesOf` finds of them. Of what
+`base` declares, it reads the modules in `outside`, which the members import.
+Every group a module joins replays the same imports beside it, so only the one
+that has it `first` reads its pinned statements. Returns the axioms it met. -/
 unsafe def audit (mods : Std.HashMap Name Replayed)
-    (safe : Std.HashMap Name (Task (Array (Name × ConstantInfo × Array Name × Array Name))))
-    (members : Array Name)
-    (base : Environment) (allowed unused roots : NameSet) (read : Std.HashSet (Name × Name))
-    (graph locations : Option IO.FS.Handle) : IO (NameSet × Std.HashSet (Name × Name)) := do
-  let mut unused := unused
-  let mut read := read
+    (safe : Std.HashMap Name (Task Declarations))
+    (members : Array Name) (first : NameSet)
+    (base : Base) (outside : NameSet) (allowed roots : NameSet)
+    (graph locations : Option IO.FS.Handle) : IO NameSet := do
+  let mut used : NameSet := {}
   let mut codes : Codes := {}
-  -- Lean allows different proofs of the same theorem, even across imported
-  -- and replayed modules. Environment.find? retains only one of them.
-  let data := base.header.moduleData
-  let size := data.foldl (fun n m => n + m.constants.size) 0
-  let mut imported : Std.HashMap Name (List (Name × ConstantInfo)) := .emptyWithCapacity size
-  for m in data, owner in base.header.moduleNames do
-    for n in m.constNames, ci in m.constants do
-      imported := imported.insert n ((owner, ci) :: imported.getD n [])
+  let imported (n : Name) : Option (List (Name × Thunk Used)) :=
+    (base.constants[n]?.map (·.filter fun (owner, _) => outside.contains owner)).filter (!·.isEmpty)
   let mut localNames : Std.HashMap Name ConstantInfo := {}
   let mut todo := #[]
   for m in members do
     let some found := safe[m]? | throw <| IO.userError s!"kernel-replay: {m} has no uses"
-    for (n, ci, types, bodies) in found.get do
-      localNames := localNames.insert n ci
-      todo := todo.push (m, ci, types, bodies)
+    for found in found.get do
+      localNames := localNames.insert found.info.name found.info
+      todo := todo.push (m, found)
   let own := localNames
   let find : Lookup := fun n => match own[n]? with
     | some ci => some (ci, true)
-    | none => (imported[n]?.bind List.head?).map fun (_, ci) => (ci, false)
+    | none => ((imported n).bind List.head?).map fun (_, found) => (found.get.info, false)
   let mut seen : Std.HashSet Name := {}
   let mut lines : Std.HashMap Name (Std.HashMap Name (Nat × Nat)) := {}
   let mut located : Std.HashSet (Name × Name) := {}
-  while let some (owner, ci, types, bodies) := todo.back? do
+  while let some (owner, found) := todo.back? do
     todo := todo.pop
+    let ci := found.info
     let n := ci.name
     if let .axiomInfo ax := ci then
       -- admin/check-bv-lrat checks only the replayed modules' certificates.
       if n == ``sorryAx || !(isStandard n || (isBvAxiom ax && mods.contains owner) || allowed.contains n) then
         throw <| IO.userError s!"kernel-replay: unpermitted axiom {n}"
-      unused := unused.erase n
+      used := used.insert n
     if let some out := graph then
-      let kind := match ci with
-        | .axiomInfo ax => if isBvAxiom ax then "bv_decide" else "axiom"
-        | .thmInfo _ => "theorem"
-        | _ => "definition"
-      let row := #[toJson (nameJson owner), toJson (nameJson n), toJson kind,
-        toJson (types.map nameJson), toJson (bodies.map nameJson)]
-      let mut row := row
-      -- Every group a module joins replays the same imports beside it.
-      if kind == "theorem" && roots.contains n && !read.contains (owner, n) then
-        read := read.insert (owner, n)
-        let (((), taken, _), known) := ((takenBy find [] [] true ci.type).run ({}, {})).run codes
-        let (((), s, _), known) := ((statementOf find taken.all [] [] [] true true ci.type).run ({}, {})).run known
-        codes := known
-        row := row.push (Json.mkObj [("assumes", .arr s.assumes), ("concludes", .arr s.concludes),
-          ("establishes", .arr s.establishes)])
-      out.putStrLn (Json.arr row).compress
+      let mut row := found.row.get
+      if ci matches .thmInfo _ then if roots.contains n then
+        unless mods.contains owner do
+          throw <| IO.userError s!"kernel-replay: pinned theorem {n} is from {owner}, which is not an argument"
+        if first.contains owner then
+          let (((), taken, _), known) := ((takenBy find [] [] true ci.type).run ({}, {})).run codes
+          let (((), s, _), known) := ((statementOf find taken.all [] [] [] true true ci.type).run ({}, {})).run known
+          codes := known
+          let statement := Json.mkObj [("assumes", .arr s.assumes), ("concludes", .arr s.concludes), ("establishes", .arr s.establishes)]
+          row := s!"{row.dropEnd 1},{statement.compress}]"
+      out.putStrLn row
       if let some locOut := locations then
+        let kind := kindOf ci
         if mods.contains owner && ((kind == "theorem" && roots.contains n) || (kind == "axiom" && !isStandard n)) && !located.contains (owner, n) then
           located := located.insert (owner, n)
           unless lines.contains owner do
@@ -822,14 +929,14 @@ unsafe def audit (mods : Std.HashMap Name Replayed)
               m.insert d (r.range.pos.line, r.range.endPos.line)
           let place := placeOf lines[owner]! n
           locOut.putStrLn (Json.arr #[toJson (nameJson owner), toJson (nameJson n), place]).compress
-    for d in types ++ bodies do
+    for d in found.types ++ found.bodies do
       unless seen.contains d do
         seen := seen.insert d
-        if let some deps := imported[d]? then
-          for (owner, ci) in deps do todo := todo.push (owner, ci, usesOf ci)
+        if let some deps := imported d then
+          for (owner, found) in deps do todo := todo.push (owner, found.get)
         else unless localNames.contains d do
           throw <| IO.userError s!"kernel-replay: unknown dependency {d}"
-  return (unused, read)
+  return used
 
 /-- What `admin/external-kernels` exports of the modules `order` of a group
 whose leaves are `leaves`: every declaration of theirs an external kernel can
@@ -855,19 +962,9 @@ def exportRoots (mods : Std.HashMap Name Replayed) (leaves order : Array Name) :
     ("roots", toJson roots),
     ("declarations", toJson (decls.map fun (n, _) => nameJson n))]
 
-/-- Lean 4.36's `findOLean` caches each package's root, keyed by a name it
-may read from an imported `.olean`, so freeing those regions would leave the
-cache reading freed memory. While they are still mapped, this replaces its
-entries with one under another search path, which the next call discards. -/
-def dropOLeanCache : IO Unit := do
-  let sp ← searchPathRef.get
-  searchPathRef.set (sp ++ sp)
-  try discard <| findOLean `Init finally searchPathRef.set sp
-
 unsafe def main (args : List String) : IO UInt32 := do
   initSearchPath (← findSysroot)
-  -- Optional `--workers=<N>` caps concurrent chunk tasks in the streaming pool
-  -- (default 4) so hundreds of chunk closures are never queued upfront.
+  -- Optional `--workers=<N>` caps the modules replayed at once (default 4).
   let (workers, args) ← match args with
     | arg :: rest =>
       if arg.startsWith "--workers=" then
@@ -889,6 +986,16 @@ unsafe def main (args : List String) : IO UInt32 := do
     for line in ← IO.FS.lines path do
       let name := line.toName
       unless name.isAnonymous do skipped := skipped.insert name
+  let (markersFile, args) := match args with
+    | arg :: rest =>
+      if arg.startsWith "--markers=" then (some (arg.drop 10).toString, rest)
+      else (none, args)
+    | [] => (none, [])
+  let mut markers : Std.HashMap Name System.FilePath := {}
+  if let some path := markersFile then
+    for line in ← IO.FS.lines path do
+      let [module, marker] := line.splitOn "\t" | throw <| IO.userError s!"kernel-replay: invalid marker {line}"
+      markers := markers.insert module.toName marker
   -- The standalone Arm slice admits no partial definitions, including
   -- private helpers in the local models its proof statements depend on.
   let total := args.head? == some "--total"
@@ -934,7 +1041,7 @@ unsafe def main (args : List String) : IO UInt32 := do
     else
       names := names.push arg.toName
   if names.isEmpty || names.any (·.isAnonymous) then
-    throw <| IO.userError "usage: kernel-replay [--workers=<N>] [--skip-replay=<file>] [--total] (--allowed-axioms=<file> [--check-unused] [--dependencies=<dir> [--roots=<file>]] [--required-witnesses=<file>] | --export-only=<dir>) (<module> | @<file of modules>)..."
+    throw <| IO.userError "usage: kernel-replay [--workers=<N>] [--skip-replay=<file>] [--markers=<file>] [--total] (--allowed-axioms=<file> [--check-unused] [--dependencies=<dir> [--roots=<file>]] [--required-witnesses=<file>] | --export-only=<dir>) (<module> | @<file of modules>)..."
   let mut mods : Std.HashMap Name Replayed := {}
   -- Check each module once, before a name collision can split its importers
   -- into separate replay groups. Even a cached module contributes declarations.
@@ -977,11 +1084,31 @@ unsafe def main (args : List String) : IO UInt32 := do
   -- it took most of the audit, so its module's groups share it. Share nothing by
   -- a declaration's name, which modules can reuse. The audit waits for all its
   -- members' tasks, so none runs beside a replay.
-  let mut safe : Std.HashMap Name (Task (Array (Name × ConstantInfo × Array Name × Array Name))) := {}
+  let mut safe : Std.HashMap Name (Task Declarations) := {}
   let mut done : NameSet := {}
-  let mut read : Std.HashSet (Name × Name) := {}
   let hits := skipped.size
-  let mut failed := false
+  let mut passed : NameSet := {}
+  let mut parts : Array (Array Name × Array Name) := #[]
+  -- What modules import from outside the arguments.
+  let outsideOf (members : Array Name) : Array Name := Id.run do
+    let mut imports : Array Name := #[]
+    let mut seen : NameSet := {}
+    for m in members do
+      for i in mods[m]!.imports do
+        unless mods.contains i.module || seen.contains i.module do
+          seen := seen.insert i.module
+          imports := imports.push i.module
+    return imports
+  let imports := if exportOnly then #[] else outsideOf names
+  -- A module of this repository's own build that is not an argument would
+  -- load unchecked here, so the caller's list of modules missed it.
+  for i in imports do
+    let path ← IO.FS.realPath (← findOLean i)
+    if path.toString.startsWith (root ++ "/") && !path.toString.startsWith (root ++ "/.lake/packages/") then
+      throw <| IO.userError s!"kernel-replay: {i}, from this build at {path}, is imported but not an argument"
+  -- Importing these, and indexing what they declare, took each group longer
+  -- than most of its modules took to replay, so the groups share them.
+  let shared ← Base.load imports
   for (ls, _) in groups, n in [0:groups.size] do
     let members := postorder mods ls
     let order := members.filter (!done.contains ·)
@@ -990,81 +1117,84 @@ unsafe def main (args : List String) : IO UInt32 := do
       let dir := (mode.drop 14).toString
       IO.FS.writeFile s!"{dir}/{n}.json" (exportRoots mods ls order).compress
       continue
-    -- What the group's modules import from outside the arguments.
-    let mut imports : Array Import := #[]
-    let mut seen : NameSet := {}
-    for m in members do
-      for i in mods[m]!.imports do
-        unless mods.contains i.module || seen.contains i.module do
-          seen := seen.insert i.module
-          imports := imports.push { module := i.module, importAll := true }
-    -- A module of this repository's own build that is not an argument would
-    -- load unchecked here, so the caller's list of modules missed it.
-    for i in imports do
-      let path ← IO.FS.realPath (← findOLean i.module)
-      if path.toString.startsWith (root ++ "/") && !path.toString.startsWith (root ++ "/.lake/packages/") then
-        throw <| IO.userError s!"kernel-replay: {i.module}, from this build at {path}, is imported but not an argument"
-    let env ← importModules imports {} (loadExts := false)
-    let graph ← graphs.mapM fun dir => IO.FS.Handle.mk s!"{dir}/{n}.jsonl" .write
-    let locations ← graphs.mapM fun dir => IO.FS.Handle.mk s!"{dir}/{n}.locations" .write
-    for m in members do
-      unless safe.contains m do
-        let constants := mods[m]!.constants
-        safe := safe.insert m <| Task.spawn fun _ => constants.filterMap fun (n, ci) =>
-          if ci.isUnsafe || ci.isPartial then none else some (n, ci, usesOf ci)
-    (unused, read) ← audit mods safe members env allowed unused roots read graph locations
-    -- A trusted inductive cannot depend on a declaration still awaiting replay
-    -- in its chunk. Postorder visits imports first, so erasing a hit propagates
-    -- to all its importers, including those in later groups.
+    for m in order do
+      safe := safe.insert m <| Task.spawn fun _ => mods[m]!.constants.filterMap fun (_, ci) =>
+        if ci.isUnsafe || ci.isPartial then none else some (Used.of m ci)
+    -- A marker stands only on its imports' own. Postorder visits those first, so
+    -- erasing a hit propagates to all its importers, including those in later
+    -- groups.
     for m in order do
       if skipped.contains m && mods[m]!.imports.any (fun i =>
           mods.contains i.module && !skipped.contains i.module) then
         skipped := skipped.erase m
-    let replayOrder := order.filter (!skipped.contains ·)
-    -- A bounded worker pool keeps at most `workers` chunk environments live in
-    -- memory at once.
-    let chunks := chunksOf mods replayOrder
-    let baseKernel := env.toKernelEnv
-    let workerCount := min workers chunks.size
-    if workerCount <= 1 then
-      for chunk in chunks do
-        try
-          replayChunk mods baseKernel chunk
-        catch e =>
-          IO.eprintln e
-          failed := true
-    else
-      let nextIdx ← Std.Mutex.new (0 : Nat)
-      let mut pool := #[]
-      for _ in [0:workerCount] do
-        pool := pool.push (← IO.asTask (prio := .dedicated) do
-          let mut workerFailed := false
-          while true do
-            let idx ← nextIdx.atomically do
-              let i ← get
-              set (i + 1)
-              return i
-            if h : idx < chunks.size then
-              try
-                replayChunk mods baseKernel chunks[idx]
-              catch e =>
-                IO.eprintln e
-                workerFailed := true
-            else
-              break
-          return workerFailed)
-      for t in pool do
-        match t.get with
-        | .ok wf => if wf then failed := true
-        | .error e =>
-          IO.eprintln e
-          failed := true
-    dropOLeanCache
-    env.freeRegions
+      if skipped.contains m then passed := passed.insert m
+    parts := parts.push (members, order)
+  let declared := safe
+  let audited ← inParallel workers (Array.range parts.size) fun n => do
+    let (members, order) := parts[n]!
+    let imports := outsideOf members
+    let outside := shared.closure imports
+    let graph ← graphs.mapM fun dir => IO.FS.Handle.mk s!"{dir}/{n}.jsonl" .write
+    let locations ← graphs.mapM fun dir => IO.FS.Handle.mk s!"{dir}/{n}.locations" .write
+    audit mods declared members (order.foldl NameSet.insert {}) shared outside allowed roots graph locations
+  for used in audited do unused := used.foldl (fun unused n => unused.erase n) unused
+  -- Each module's environment takes from here what the audit found.
+  let mut locals : Locals := {}
+  for (m, found) in declared do
+    for used in found.get do
+      locals := locals.insert used.info.name ((m, used) :: locals.getD used.info.name [])
+  let index := locals
+  -- Another module's imports from outside can declare a name that one of these, or
+  -- a local import of its, does too. Apart from the rest, it meets only its own.
+  -- Lean generates one equation lemma in each module that needs it, though, so
+  -- the same theorem twice is no clash: `replayModule` checks both proofs.
+  let mut clashing : NameSet := {}
+  let mut apart : NameMap (Array Name) := {}
+  for (_, order) in parts do
+    for m in order do
+      let members := postorder mods #[m]
+      let inside := members.foldl NameSet.insert {}
+      let imports := outsideOf members
+      let moduleOutside := shared.closure imports
+      let clashes (l : Name) (outside : Name → Bool) := mods[l]!.constants.any fun (n, ci) =>
+        (shared.constants.getD n []).any fun (owner, other) => !outside owner && !sameTheorem ci other.get.info
+      let referencesOutside (l : Name) := declared[l]!.get.any fun used =>
+        (used.types ++ used.bodies).any fun n =>
+          !(locals.getD n []).any (fun (owner, _) => inside.contains owner) &&
+            !(shared.constants.getD n []).any (fun (external, _) => moduleOutside.contains external)
+      if clashes m (fun _ => false) || referencesOutside m || mods[m]!.imports.any (clashing.contains ·.module) then
+        clashing := clashing.insert m
+        if members.any (fun l => clashes l moduleOutside.contains || referencesOutside l) then
+          apart := apart.insert m imports
+  let alone := apart
+  -- A marker is valid only with the ordinary shared base.  A colliding
+  -- declaration needs an isolated import environment, so force that module
+  -- through the kernel again and remove its old marker before replaying it.
+  -- The collision walk above includes every local importer of such a module.
+  for (m, _) in apart do
+    if skipped.contains m then
+      skipped := skipped.erase m
+      passed := passed.erase m
+      if let some marker := markers[m]? then
+        try IO.FS.removeFile marker catch _ => pure ()
+  let skip := skipped
+  let checks := parts.flatMap fun (_, order) =>
+    (order.filter (!skip.contains ·)).map fun module =>
+      let { imports, weight, .. } := mods[module]!
+      { module, weight, needs := (imports.map (·.module)).filter mods.contains, apart := alone.find? module }
+  passed ← replayAll workers (checks.qsort (·.weight > ·.weight)) passed fun { module, apart, .. } => do
+    let base ← match apart with
+      | none => pure shared.kernel
+      | some imports => importOutside imports <&> (·.toKernelEnv)
+    replayModule mods index base module declared[module]!.get
+    if let some marker := markers[module]? then IO.FS.writeFile marker ""
   if skipped.size < hits then
     IO.eprintln s!"kernel-replay: cache hits promoted to replay for uncached local imports: {hits - skipped.size}"
   if done.size != mods.size then
     throw <| IO.userError s!"kernel-replay: replayed {done.size} of {mods.size} modules"
+  let left := names.filter (!passed.contains ·)
+  unless exportOnly || left.isEmpty do
+    IO.eprintln s!"kernel-replay: {left.size} of {mods.size} modules did not pass, or import one that did not"
   unless unused.isEmpty do
     throw <| IO.userError s!"kernel-replay: unused allowed axioms: {unused.toList}"
-  return if failed then 1 else 0
+  return if exportOnly || left.isEmpty then 0 else 1

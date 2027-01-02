@@ -15,7 +15,7 @@ Decided 2026-12-30 (maintainer, `/quest-import` `#3220`): ✅ fail fast in `find
 Already-resolved parts of [#3220](https://github.com/kixel-ai/rind/issues/3220) (do not duplicate):
 - [#3199](https://github.com/kixel-ai/rind/pull/3199) (`a8b4cc0b9`) already lowered `sh/memory-cap.sh:8-10` to `24G`/`28G`/`4G` and measured real anonymous peak RSS at `10.7–15.6 GiB` (earlier `32.0 GiB` telemetry peaks were Linux file page cache at `mem_high=32G`).
 - [#3195](https://github.com/kixel-ai/rind/pull/3195) (`d6a5c2aef`) and [#3187](https://github.com/kixel-ai/rind/pull/3187) (`7b594034b`) fixed timeout cleanup races ([#3136](https://github.com/kixel-ai/rind/issues/3136)) and Lake/VG lock gaps.
-- [#3214](https://github.com/kixel-ai/rind/pull/3214) (`206f6f168`) landed [fix-nightly-prove-lean-timeout](/quest/m0/proof-speed/fix-nightly-prove-lean-timeout.md), whose Step 3 owns CI per-chunk `kernel-replay` checkpointing under `.tmp/prove/keys/lean.d`.
+- [#3214](https://github.com/kixel-ai/rind/pull/3214) (`206f6f168`) planned [#3294](https://github.com/kixel-ai/rind/pull/3294), which writes a `kernel-replay` marker per module as it passes, in CI's `.tmp/prove/keys/lean.d` and locally.
 
 Implementation steps:
 
@@ -30,7 +30,7 @@ Implementation steps:
    - `admin/prove_lib/vg.py:23, 51, 173-174`: currently runs `PARTS + 1 = 17` parallel cosimulation partitions (`51` concurrent processes including `17` `sde -future` / `qemu-aarch64` instances) behind only a worktree-local `host.hold("vg")` lock. Bound partition concurrency to the host memory/CPU budget and check whether host-wide admission is needed to prevent concurrent worktrees from oversubscribing the host.
    - `admin/prove_lib/hol_light.py:53, 144`: verify `host.jobs_fitting(3, 2)` under worktree-local `host.hold("hol-light")` when multiple worktrees run concurrently, and bound concurrency or add host-wide admission if cross-worktree overlap causes `137` kills.
 4. **Local `--verdict-dir` `kernel-replay` checkpointing alignment:**
-   - Scoped strictly to the local `--verdict-dir` (`~/.cache/rind/verdicts`, defaulted at `admin/prove_lib/cli.py:152-153`) case—leaving CI `.tmp/prove/keys/lean.d` checkpointing to Step 3 of [fix-nightly-prove-lean-timeout](/quest/m0/proof-speed/fix-nightly-prove-lean-timeout.md)—confirm `admin/prove_lib/replay.py:55-62` persists verified per-chunk module markers locally (reusing Step 3's mechanism once landed, or wiring local `--verdict-dir` without duplicating CI cache-save logic) while preserving full axiom-allowlist audit and import-closure soundness so 2h `exit 143` interruptions stop restarting from 0% (confirmed live in [PR #3161](https://github.com/kixel-ai/rind/pull/3161), [PR #3171](https://github.com/kixel-ai/rind/pull/3171), and [PR #3126](https://github.com/kixel-ai/rind/pull/3126)).
+   - Done by [#3294](https://github.com/kixel-ai/rind/pull/3294): `admin/kernel-replay.lean` writes each module's marker as soon as the kernel accepts it and all it imports, in the local `--verdict-dir` (`~/.cache/rind/verdicts`) as in CI, so a run stopped by `exit 143` keeps them. Confirm that on a real interrupted local run ([PR #3161](https://github.com/kixel-ai/rind/pull/3161), [PR #3171](https://github.com/kixel-ai/rind/pull/3171), and [PR #3126](https://github.com/kixel-ai/rind/pull/3126) each restarted from 0%).
 5. **Verify:**
    - Add regression tests in `admin/prove-lib-test`, `admin/lean-modules-test`, `admin/test-lean-cache`, and `sh/test-subshell.sh` (including negative tests that `key_only` still refuses partial runs and stale verdicts still exit non-zero).
    - Run controlled validations on `azure-arm` and `azure-x64` confirming bounded CPU/RSS and preserved proof verdicts, and pass `just ci`.
@@ -47,5 +47,5 @@ Implementation steps:
 
 ## Related
 
-- [Fix nightly prove/lean 6-hour timeout and partial verdict persistence](/quest/m0/proof-speed/fix-nightly-prove-lean-timeout.md) - Step 3 owns CI per-chunk `kernel-replay` checkpointing under `.tmp/prove/keys/lean.d`
+- [Fix nightly prove/lean 6-hour timeout and partial verdict persistence](https://github.com/kixel-ai/rind/pull/3294) - writes each module's `kernel-replay` marker as it passes
 - [Proof checks run fast on pushes and dev, with strict full verification on release gates](/quest/m0/proof-speed/README.md) - overarching proof-speed epic

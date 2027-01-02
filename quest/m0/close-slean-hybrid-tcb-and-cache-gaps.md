@@ -35,5 +35,4 @@ Implementation steps (coordinate cleanly with open [PR #3294](https://github.com
 ## Related
 
 - [Eliminate repeated lake env startups and per-module .olean reloads across Lean replay and audits](/quest/m0/proof-speed/eliminate-replay-lake-env-and-olean-reloads.md) - coordinate edits to `admin/prove_lib/lake.py` and `admin/lean_cache.py` ([PR #3305](https://github.com/kixel-ai/rind/pull/3305))
-- [Fix nightly prove/lean 6-hour timeout and partial verdict persistence](/quest/m0/proof-speed/fix-nightly-prove-lean-timeout.md) - coordinate edits to `admin/kernel-replay.lean` ([PR #3294](https://github.com/kixel-ai/rind/pull/3294))
 - [Retire admin/lake-cache-sync once Lake supports on-demand cache](/quest/m4/lake-on-demand-cache.md) - eventual replacement of `admin/lake-cache-sync`

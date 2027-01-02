@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Check replay markers with a real Lake import graph and compiled parts."""
-from contextlib import chdir
+from contextlib import chdir, contextmanager
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -23,20 +23,30 @@ assert identities(Path("/runner/a/.elan/toolchains/leanprover--lean4---v4.36.0")
 
 
 def keys(mode="replay"):
-    if Path("new").exists():
-        shutil.rmtree("new")
     subprocess.run(["lake", "env", "python3", admin / "kernel-replay-cache.py",
-                    "cache", "new", "modules", "hits", mode], check=True)
+                    "cache", "markers", "modules", "hits", mode], check=True)
     return Path("hits").read_text()
 
-def publish():
-    subprocess.run(["python3", admin / "kernel-replay-cache.py", "--publish", "cache", "new"], check=True)
+
+def all_markers():
+    return {name: Path(path) for name, path in
+            (line.split("\t") for line in Path("markers").read_text().splitlines())}
+
+
+def missing():
+    """The markers that `keys` asks a replay to write, but which are absent."""
+    return {name: path for name, path in all_markers().items() if not path.exists()}
+
+
+def evict():
+    subprocess.run(["python3", admin / "kernel-replay-cache.py", "--evict", "cache"], check=True)
 
 
 def replay(modules="modules", error=None, options=()):
+    """Replay `modules` by the files `hits` and `markers` that `keys` left."""
     result = subprocess.run(
         ["lake", "env", "lean", "--run", admin / "kernel-replay.lean",
-         "--skip-replay=hits", "--allowed-axioms=allowed", *options, f"@{modules}"],
+         "--skip-replay=hits", "--markers=markers", "--allowed-axioms=allowed", *options, f"@{modules}"],
         text=True, stderr=subprocess.PIPE,
     )
     if error is None:
@@ -72,8 +82,9 @@ def markers():
     assert "Trial.Dep" in closure, closure
 
     assert not keys()
-    publish()
+    replay()
     assert keys() == Path("modules").read_text()
+    assert not missing()
     assert not keys("total")
     for module in ("Trial", "Trial/Dep"):
         for suffix in (".olean", ".olean.server", ".olean.private"):
@@ -87,6 +98,7 @@ def markers():
     # silently trusting the imported .olean.
     Path("partial").write_text("Trial\n")
     replay("partial", "Trial.Dep, from this build")
+    keys()
 
     # A warm sibling cannot hide an unchecked declaration. A synthetic hit
     # for the invalid module itself proves that the skip list takes effect.
@@ -94,6 +106,7 @@ def markers():
     subprocess.run(["lake", "build", "Trial"], check=True)
     assert keys() == "Trial.Dep\n"
     replay(error="the kernel rejects a declaration")
+    assert not missing()["Trial"].exists() and keys() == "Trial.Dep\n"
     shutil.copyfile("modules", "hits")
     replay()
     # The allowlist changes independently of the compiled modules.
@@ -102,7 +115,6 @@ def markers():
     assert keys() == "Trial.Dep\n"
     Path("allowed").write_text('["unpinned"]\n')
     replay()
-    publish()
     Path("allowed").write_text("")
     assert keys() == Path("modules").read_text()
     replay(error="unpermitted axiom unpinned")
@@ -111,20 +123,20 @@ def markers():
     Path("Trial.lean").write_text("def first := 1\n")
     subprocess.run(["lake", "build", "Trial"], check=True)
     keys()
-    publish()
-    first = {path.name for path in Path("new").iterdir()}
+    replay()
+    first = {path.name for path in all_markers().values() if path.name.startswith("Trial.replay")}
     Path("Trial.lean").write_text("def second := 2\n")
     subprocess.run(["lake", "build", "Trial"], check=True)
     assert keys() == "Trial.Dep\n"
-    publish()
-    second = {path.name for path in Path("new").iterdir()}
+    replay()
+    second = {path.name for path in all_markers().values() if path.name.startswith("Trial.replay")}
     assert len(first) == len(second) == 1 and first != second, (first, second)
     assert keys() == Path("modules").read_text()
     Path("Trial.lean").write_text("def first := 1\n")
     subprocess.run(["lake", "build", "Trial"], check=True)
     assert keys() == Path("modules").read_text()
 
-    # A hit renews its marker. Publishing evicts the ones unused for 14 days,
+    # A hit renews its marker. Eviction takes the ones unused for 14 days,
     # those named without a hash included, and leaves other files alone.
     cache = Path("cache")
     for name in ("Trial.replay.key", "server.key"):
@@ -132,69 +144,187 @@ def markers():
     for path in cache.iterdir():
         os.utime(path, (0, 0))
     assert keys() == Path("modules").read_text()
-    publish()
+    evict()
     kept = {path.name for path in cache.iterdir()}
     assert first < kept and not second & kept, kept
     assert len(kept) == 3 and "server.key" in kept, kept
 
-    # Checkouts can publish and evict in one directory at once.
-    publish_keys = runpy.run_path(str(admin / "kernel-replay-cache.py"))["publish"]
+    # Checkouts can evict from one directory at once.
+    evict_keys = runpy.run_path(str(admin / "kernel-replay-cache.py"))["evict"]
     for i in range(200):
         (cache / f"Old{i}.replay.key").touch()
         os.utime(cache / f"Old{i}.replay.key", (0, 0))
-    others = [Path(f"other{i}") for i in range(4)]
-    for i, other in enumerate(others):
-        other.mkdir()
-        (other / f"Trial.replay.{i}.key").touch()
     with ThreadPoolExecutor() as pool:
-        list(pool.map(lambda other: publish_keys(cache, other), others))
-    assert {path.name for path in cache.iterdir()} == kept | {f"Trial.replay.{i}.key" for i in range(4)}
+        list(pool.map(evict_keys, [cache] * 4))
+    assert {path.name for path in cache.iterdir()} == kept
 
 
-def heavy():
-    """A module heavy enough to end a chunk does not split its importer from its import."""
-    Path("Low.lean").write_text("inductive Low where | mk\n")
-    Path("Heavy.lean").write_text("import Low\ninductive Heavy where | mk : Low → Heavy\n" + "".join(
-        f"theorem t{n} : {n} + 1 = {n + 1} := by decide\n" for n in range(41)))
-    Path("High.lean").write_text("import Heavy\ndef high : Heavy := .mk .mk\n")
-    for module in ("Low", "Heavy", "High"):
-        subprocess.run(["lake", "env", "lean", "-o", f"{module}.olean", f"{module}.lean"],
-                       env=os.environ | {"LEAN_PATH": os.getcwd()}, check=True)
-    subprocess.run(["lake", "env", "lean", "--run", admin / "kernel-replay.lean", "--allowed-axioms=allowed",
-                    "Low", "Heavy", "High"], env=os.environ | {"LEAN_PATH": os.getcwd()}, check=True)
-
-
-def slow():
-    """A chunk the kernel is slow on."""
-    # A chunk the kernel is slow on is named while it still runs. These gcds
-    # take it a minute or so in little memory, and the build doesn't check them.
-    Path("Slow.lean").write_text("""import Lean
-open Lean in
+# These gcds take the kernel a minute or so in little memory, and the build
+# doesn't check them.
+GCDS = """open Lean in
 run_meta withOptions (debug.skipKernelTC.set · true) do
   let power (n : Nat) := mkApp2 (mkConst ``Nat.pow) (mkRawNatLit n) (mkRawNatLit (2 ^ 24))
   let sum := [5, 7, 11, 13, 17, 19, 23, 29].foldl (init := mkRawNatLit 0) fun sum n =>
     mkApp2 (mkConst ``Nat.add) sum (mkApp2 (mkConst ``Nat.gcd) (power 3) (power n))
   addDecl <| .thmDecl { name := `slow, levelParams := [], type := ← Meta.mkEq sum (mkRawNatLit 8), value := ← Meta.mkEqRefl (mkRawNatLit 8) }
-""")
-    subprocess.run(["lake", "env", "lean", "-o", "Slow.olean", "Slow.lean"], check=True)
-    # Not through elan or Lake, whose child would outlive them when killed.
+"""
+
+
+@contextmanager
+def replaying(*args, path):
+    """A replay to stop midway. Not through elan or Lake, whose child would
+    outlive them when killed."""
     lean = Path(subprocess.check_output(["lake", "env", "lean", "--print-prefix"], text=True).strip()) / "bin/lean"
-    with subprocess.Popen([lean, "--run", admin / "kernel-replay.lean", "--allowed-axioms=allowed", "Slow"],
-                          env=os.environ | {"LEAN_PATH": os.getcwd()}, text=True, stderr=subprocess.PIPE) as slow:
+    with subprocess.Popen([lean, "--run", admin / "kernel-replay.lean", *args],
+                          env=os.environ | {"LEAN_PATH": str(path)}, text=True, stderr=subprocess.PIPE) as process:
         try:
-            assert any("s, still replaying a declaration of one of #[Slow]" in line for line in slow.stderr)
-            assert slow.poll() is None, slow.returncode
+            yield process
         finally:
-            slow.kill()
+            process.kill()
+
+
+def slow():
+    """A module the kernel is slow on is named while it still runs."""
+    Path("Slow.lean").write_text("import Lean\n" + GCDS)
+    subprocess.run(["lake", "env", "lean", "-o", "Slow.olean", "Slow.lean"], check=True)
+    with replaying("--allowed-axioms=allowed", "Slow", path=Path.cwd()) as process:
+        assert any("s, still replaying a declaration of Slow" in line for line in process.stderr)
+        assert process.poll() is None, process.returncode
+
+
+def interrupted():
+    """A replay that stops midway keeps the markers of the modules that passed."""
+    build_chain(c="import Lean\n" + GCDS)
+    assert not keys()
+    marker = missing()
+    options = "--workers=2", "--skip-replay=hits", "--markers=markers", "--allowed-axioms=allowed", "@modules"
+    with replaying(*options, path=Path(".lake/build/lib/lean").resolve()) as process:
+        # C starts only once B, which it imports, has passed.
+        assert any("still replaying" in line and "Trial.C" in line for line in process.stderr)
+        assert marker["Trial.A"].exists() and marker["Trial.B"].exists() and not marker["Trial.C"].exists()
+
+    # A saved and restored checkpoint. Only what it lacks replays, and a C that
+    # the kernel rejects still fails.
+    shutil.move("cache", "saved")
+    shutil.copytree("saved", "cache")
+    assert keys() == "Trial.A\nTrial.B\nTrial.D\n"
+    assert missing() == {"Trial.C": marker["Trial.C"]}
+    unchecked = (admin.parent / "proofs/KernelReplayFixture.lean").read_text()
+    build_chain(c=unchecked)
+    assert keys() == "Trial.A\nTrial.B\nTrial.D\n"
+    replay(error="the kernel rejects a declaration of Trial.C:")
+    assert not missing()["Trial.C"].exists()
+
+    # Without A's marker, B replays though it has one, and so do its importers.
+    build_chain()
+    keys()
+    replay()
+    assert keys() == Path("modules").read_text()
+    for path in Path("cache").glob("Trial.A.replay.*"):
+        path.unlink()
+    assert keys() == "Trial.B\nTrial.C\nTrial.D\n"
+    log = replay()
+    assert "cache hits promoted to replay for uncached local imports: 2" in log, log
+    assert keys() == Path("modules").read_text()
+
+
+def rejected():
+    """A rejected module marks neither itself nor anything that imports it, and
+    those its failure does not reach still pass."""
+    unchecked = (admin.parent / "proofs/KernelReplayFixture.lean").read_text()
+    build_chain(a=unchecked)
+    keys()
+    log = replay(error="the kernel rejects a declaration")
+    assert "3 of 4 modules did not pass, or import one that did not" in log, log
+    assert keys() == "Trial.D\n"
+
+
+def collision():
+    """A module can declare a name that only another's imports from outside do. Each
+    is checked against what it imports itself."""
+    header, unchecked = (admin.parent / "proofs/KernelReplayFixture.lean").read_text().split("\n", 1)
+    assert header == "import Lean"
+    theirs = "import Lake\ndef theirs := @Lake.defaultLakeDir"
+    # D does not import Lake, so this is no second declaration to it.
+    use = f"{header}\ndef Lake.defaultLakeDir := 1\ntheorem one : Lake.defaultLakeDir = 1 := rfl\n"
+    build_chain(c=theirs, d=use)
+    keys()
+    replay()
+    assert keys() == Path("modules").read_text()
+    # Restoring a checkpoint without C must not let D keep a marker that was
+    # produced with the shared colliding declaration.  D is replayed against
+    # its isolated imports even though its own marker is present.
+    c_marker = next(Path("cache").glob("Trial.C.replay.*"))
+    c_marker.unlink()
+    assert keys() == "Trial.A\nTrial.B\nTrial.D\n"
+    d_marker = next(Path("cache").glob("Trial.D.replay.*"))
+    os.utime(d_marker, (0, 0))
+    replay()
+    assert d_marker.stat().st_mtime_ns > 0
+    build_chain(c=theirs, d=use + unchecked)
+    keys()
+    replay(error="the kernel rejects a declaration of Trial.D:")
+
+    # Nor is a theorem that both prove checked by Lake's proof of it.
+    theorem = f"{header}\ntheorem Lake.Name.beq_false (m n : Lean.Name) : (m == n) = false ↔ ¬ m = n := "
+    build_chain(c=theirs, d=theorem + "by simp\n")
+    keys()
+    replay()
+    unproven = theorem.replace("Lake.Name.beq_false", "proven") + """by simp
+open Lean in
+run_meta withOptions (debug.skipKernelTC.set · true) do
+  let proven ← getConstInfo `proven
+  addDecl <| .thmDecl
+    { name := `Lake.Name.beq_false, levelParams := [], type := proven.type, value := mkConst ``True.intro }
+"""
+    build_chain(c=theirs, d=unproven)
+    keys()
+    replay(error="the kernel rejects a declaration of Trial.D:")
+    # Nor can its proof use Lake's, by itself or through another declaration.
+    itself = unproven.replace("``True.intro", "`Lake.Name.beq_false")
+    through = unproven.split("  addDecl")[0] + """  for (name, used) in [(`through, `Lake.Name.beq_false), (`Lake.Name.beq_false, `through)] do
+    addDecl <| .thmDecl { name, levelParams := [], type := proven.type, value := mkConst used }
+"""
+    for proof in (itself, through):
+        build_chain(c=theirs, d=proof)
+        keys()
+        replay(error="its proof uses itself")
+    # That other declaration can be of a module it imports.
+    one = lambda name, used: "  " + f"""addDecl <| .thmDecl {{ name := `{name}, levelParams := [], type := proven.type, value := mkConst `{used} }}
+"""
+    header, body = unproven.split("  addDecl")[0].split("\n", 1)
+    Path("modules").write_text("Trial.A\nTrial.B\nTrial.C\nTrial.M\nTrial.D\n")
+    Path("Trial/M.lean").write_text(header + "\n" + body + one("through", "Lake.Name.beq_false"))
+    Path("Trial/D.lean").write_text("import Trial.M\nopen Lean in\nrun_meta withOptions (debug.skipKernelTC.set · true) do\n"
+                                    "  let proven ← getConstInfo `proven\n" + one("Lake.Name.beq_false", "through"))
+    subprocess.run(["lake", "build", "Trial.C", "Trial.D"], check=True)
+    keys()
+    replay(error="the kernel rejects a declaration of Trial.M:")
+
+    # M must be rejected whether or not C, which imports Lake, is in the run.
+    # Restoring a checkpoint without C's marker must still reject the cycle
+    # before D can trust M.
+    Path("modules").write_text("Trial.A\nTrial.B\nTrial.C\nTrial.M\n")
+    subprocess.run(["lake", "build", "Trial.C", "Trial.M"], check=True)
+    keys()
+    replay(error="the kernel rejects a declaration of Trial.M:")
+    assert not missing()["Trial.M"].exists()
+    c_marker = next(Path("cache").glob("Trial.C.replay.*"))
+    c_marker.unlink()
+    Path("modules").write_text("Trial.A\nTrial.B\nTrial.M\nTrial.D\n")
+    subprocess.run(["lake", "build", "Trial.D"], check=True)
+    assert keys() == "Trial.A\nTrial.B\n"
+    replay(error="the kernel rejects a declaration of Trial.M:")
 
 
 def chain():
     """Hits and misses among modules that import each other."""
-    # B's inductive needs A even when B is a hit between two misses in one chunk.
+    # B's inductive needs A even when B is a hit between two misses.
     unchecked = (admin.parent / "proofs/KernelReplayFixture.lean").read_text()
 
     build_chain()
     Path("hits").write_text("")
+    Path("markers").write_text("")
     replay()
     shutil.copyfile("modules", "hits")
     replay()
@@ -222,7 +352,7 @@ def graphs():
     # miss C too, which reaches it only through B and whose own file is the same.
     build_chain()
     keys()
-    publish()
+    replay()
     assert keys() == Path("modules").read_text()
     compiled = [Path(f".lake/build/lib/lean/Trial/{name}.olean") for name in "BC"]
     before = [path.read_bytes() for path in compiled]
@@ -268,7 +398,7 @@ def graphs():
         assert (["other"] in proof) == (leaf == "Two"), rows
 
 
-sections = {f.__name__: f for f in (markers, heavy, slow, chain, graphs)}
+sections = {f.__name__: f for f in (markers, slow, interrupted, rejected, collision, chain, graphs)}
 if sys.argv[1:]:
     with tempfile.TemporaryDirectory() as directory, chdir(directory):
         shutil.copyfile(admin.parent / "proofs/lean-toolchain", "lean-toolchain")

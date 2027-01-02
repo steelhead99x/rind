@@ -27,13 +27,13 @@ ONE_WORKER = 11
 
 
 def workers():
-    """How many chunks of `Rind` a replay checks at once.
+    """How many modules of `Rind` a replay checks at once.
 
     Through `lean -j`, since `lean --run` ignores `LEAN_NUM_THREADS` and would
-    otherwise run one per CPU. A chunk peaks as the kernel checks its heaviest
-    module, as elaborating it does: three workers peaked at 12 GiB and four at 11,
-    2.2 of them the imported environment. `slean`'s build of the same proofs took
-    three to 14.5. So one fits in `ONE_WORKER`, and each further one takes 3 more.
+    otherwise run one per CPU. Replaying every module peaked at 16.3 GiB of
+    anonymous memory with four workers and 17.7 with six, beside 11 of mapped
+    .olean files that the kernel can drop. So one fits in `ONE_WORKER`, and each
+    further one takes at most 3 more.
     """
     return host.count("LEAN_NUM_THREADS", lambda: host.jobs_fitting(3, ONE_WORKER - 3, 4))
 
@@ -41,18 +41,21 @@ def workers():
 def replay_modules(directory, modules, mode, extra, options, *, jobs, cwd=PROOFS):
     """Replay the modules that `directory/modules` lists.
 
-    It publishes only after every chunk and the full axiom audit pass.
+    With a verdict directory it skips what has a marker there, but for the axiom
+    audit, and marks each other module once the kernel accepts it and all it
+    imports, so a run that stops or fails later keeps those.
     """
     manifest = directory / "modules"
     write_lines(manifest, modules)
-    hits, keys = directory / "hits", directory / "newkeys"
-    hits.write_text("")
+    hits, markers = directory / "hits", directory / "markers"
+    for path in (hits, markers):
+        path.write_text("")
     if options.verdict_dir:
-        run([*lake.environment(cwd, proofs=True), "python3", CACHE, options.verdict_dir, keys, manifest, hits, mode], cwd=cwd)
-    lake.lean(["-j", jobs, "--run", REPLAY, f"--workers={jobs}", f"--skip-replay={hits}", *extra, f"@{manifest}"],
+        run([*lake.environment(cwd, proofs=True), "python3", CACHE, options.verdict_dir, markers, manifest, hits, mode], cwd=cwd)
+    lake.lean(["-j", jobs, "--run", REPLAY, f"--workers={jobs}", f"--skip-replay={hits}", f"--markers={markers}", *extra, f"@{manifest}"],
               cwd=cwd, proofs=True)
     if options.verdict_dir:
-        run([sys.executable, CACHE, "--publish", options.verdict_dir, keys], cwd=cwd)
+        run([sys.executable, CACHE, "--evict", options.verdict_dir], cwd=cwd)
 
 
 def kernel_replay(directory, modules, options):
@@ -100,7 +103,7 @@ WAVES = (("KernelReplayFixture", "AuditFixture", "SorryFixture", "CleanFixture",
 # What the replay must reject: the modules it replays and its reason. A stale
 # allowlist entry fails too.
 REJECTED = {
-    "KernelReplayFixture": (["KernelReplayFixture"], "the kernel rejects a declaration of one of #[KernelReplayFixture]"),
+    "KernelReplayFixture": (["KernelReplayFixture"], "the kernel rejects a declaration of KernelReplayFixture:"),
     "AuditFixture": (["AuditFixture"], "unpermitted axiom unpinned"),
     "SorryFixture": (["SorryFixture"], "unpermitted axiom sorryAx"),
     "BothFixture": (["SorryFixture", "CleanFixture", "BothFixture"], "unpermitted axiom sorryAx"),

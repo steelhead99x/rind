@@ -67,5 +67,5 @@ After all `## Required` quests land:
 
 ## Related
 
-- [Fix nightly prove/lean 6-hour timeout and partial verdict persistence](/quest/m0/proof-speed/fix-nightly-prove-lean-timeout.md) - unblocks nightly `prove / lean` stability behind `#3209`
+- [Fix nightly prove/lean 6-hour timeout and partial verdict persistence](https://github.com/kixel-ai/rind/pull/3294) - unblocks nightly `prove / lean` stability behind `#3209`
 - [Gate stable with release-checks.yml and publish from it daily](/quest/m0/release-gate.md) - moves publishing onto `stable`

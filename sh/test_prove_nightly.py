@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -44,6 +45,7 @@ def evaluate(expression, context):
     python = {"&&": " and ", "||": " or ", "!": " not ", "==": "==", "!=": "!=", "(": "(", ")": ")", ",": ","}
     functions = {
         "cancelled": lambda: False,
+        "failure": lambda: context.get("failure", False),
         "fromJSON": json.loads,
         "contains": lambda items, item: item in items,
         "startsWith": str.startswith,
@@ -81,6 +83,39 @@ def ran(ctx):
 
 def step(steps, name):
     return next(s for s in steps if s.get("name") == name)
+
+
+class Stubs(tempfile.TemporaryDirectory):
+    """A checkout where `nix ... --command` logs itself and runs only
+    `admin/prove`, as the script `prove`."""
+
+    def __init__(self, prove="#!/usr/bin/env bash\n"):
+        super().__init__()
+        self.root = Path(self.name)
+        for path, text in {
+            "bin/nix": """#!/usr/bin/env bash
+echo "$*" >>nix.log
+while [[ $1 != --command ]]; do shift; done
+shift
+[[ "$*" != *proof-cache ]] || { echo slean; exit; }
+[[ "$*" != *admin/prove* ]] || exec "$@"
+""",
+            "bin/time": '#!/usr/bin/env bash\nshift\nexec "$@"\n', "admin/prove": prove, "proofs/lean-toolchain": "leanprover/lean4:v4\n",
+        }.items():
+            (self.root / path).parent.mkdir(exist_ok=True)
+            (self.root / path).write_text(text)
+            (self.root / path).chmod(0o755)
+        (self.root / "output").touch()
+
+    def __enter__(self):
+        super().__enter__()
+        return self
+
+    def bash(self, script, **env):
+        """Run `script` with the shell GitHub runs a step's `shell: bash` with."""
+        env = {**os.environ, "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}", "GITHUB_OUTPUT": str(self.root / "output"), **env}
+        return subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script], cwd=self.root, env=env,
+                              capture_output=True, text=True)
 
 
 class Jobs(unittest.TestCase):
@@ -215,6 +250,92 @@ class Jobs(unittest.TestCase):
         self.assertIn("--mappings-only", lake["run"])
         self.assertIn("timeout --foreground 60m", lake["run"])
         self.assertIn("exit 1", lake["run"])
+
+    def test_partial_verdicts(self):
+        """Only `push` mode restores what an unfinished run verified, only main
+        saves it, and nothing takes it for a pass."""
+        wanted = next(s for s in JOBS["lean"]["steps"] if s.get("uses") == "./.github/actions/prove")["with"]["partial"]
+        stop = step(JOBS["lean"]["steps"], "Set the time to stop")
+        restore, save = step(ACTION, "Restore partial verdicts"), step(ACTION, "Save partial verdicts")
+        for ctx in (*self.every, self.branch_all):
+            push = ctx in (self.night, self.push, self.release)
+            self.assertEqual(bool(evaluate(stop["if"], ctx)), push, ctx)
+            inputs = {**ctx, "inputs.check": "lean", "inputs.partial": str(bool(evaluate(wanted, ctx))).lower(),
+                      "steps.prefix.outcome": "success"}
+            self.assertEqual(bool(evaluate(restore["if"], inputs)), push, ctx)
+            failed = {**inputs, "failure": True, "steps.check.outcome": "failure"}
+            self.assertEqual(bool(evaluate(save["if"], failed)), push, ctx)
+        night = {**self.night, "inputs.check": "lean", "inputs.partial": "true", "steps.prefix.outcome": "success"}
+        failed = {**night, "failure": True, "steps.check.outcome": "failure"}
+        for change in ({"failure": False, "steps.check.outcome": "success"}, {"github.ref": "refs/heads/x"}, {"inputs.check": "cosim"},
+                       {"steps.check.outcome": "skipped"}):
+            self.assertFalse(evaluate(save["if"], {**failed, **change}), change)
+        # Out of time, the action succeeds, for the job's own step to fail.
+        late = {**night, "failure": False, "steps.check.outcome": "success", "steps.check.outputs.out-of-time": "true"}
+        self.assertTrue(evaluate(save["if"], late))
+        self.assertFalse(evaluate(save["if"], {**late, "github.ref": "refs/heads/x"}))
+        passed = step(ACTION, "Passed")["if"]
+        self.assertFalse(evaluate(passed, late))
+        self.assertTrue(evaluate(passed, {**late, "steps.check.outputs.out-of-time": ""}))
+        self.assertIn("steps.check.outputs.out-of-time", parsed(".github/actions/prove/action.yml")["outputs"]["out-of-time"]["value"])
+        fail = step(JOBS["lean"]["steps"], "Out of time")
+        self.assertEqual([bool(evaluate(fail["if"], {"steps.prove.outputs.out-of-time": out})) for out in ("true", "")], [True, False])
+        self.assertIn("exit 1", fail["run"])
+        # Without a passing lookup's miss, as in `full` mode, or on its hit.
+        self.assertFalse(evaluate(restore["if"], {**night, "steps.prefix.outcome": "skipped"}))
+
+        # Neither its key nor its path can match a lookup of a pass, whose prefix is `lean-`.
+        passes = [step(ACTION, name)["with"] for name in ("Look up", "Restore verdicts", "Save")]
+        for partial in (restore["with"], save["with"]):
+            self.assertFalse(partial["key"].startswith("lean-"))
+            self.assertEqual(partial["path"], ".tmp/prove/keys/lean.d")
+            self.assertEqual({entry["path"] for entry in passes}, {".tmp/prove/keys"})
+        self.assertTrue(save["with"]["key"].startswith(restore["with"]["restore-keys"]))
+        self.assertNotIn("steps.passed", save["with"]["key"])
+        names = [s.get("name") for s in ACTION]
+        self.assertTrue(names.index("Clear local Lean verdicts") < names.index("Restore partial verdicts") < names.index("Check"))
+
+    def test_the_time_to_stop_leaves_time_to_save(self):
+        stop = step(JOBS["lean"]["steps"], "Set the time to stop")
+        self.assertIs(stop, JOBS["lean"]["steps"][0])
+        minutes = int(re.search(r"(\d+) \* 60", stop["run"])[1])
+        # `--kill-after` takes two of these minutes at most.
+        self.assertTrue(10 <= JOBS["lean"]["timeout-minutes"] - minutes <= 30)
+
+    def test_a_lean_run_out_of_time_keeps_its_verdicts(self):
+        run = step(ACTION, "Check")["run"]
+        prove = """#!/usr/bin/env bash
+mkdir -p .tmp/prove/keys/lean.d
+touch .tmp/prove/keys/lean.d/A.replay.key
+[[ $SLOW != fail ]] || exit 124
+[[ $SLOW == 1 ]] || { echo lean-k >.tmp/prove/keys/lean; exit; }
+trap 'kill $!; touch stopped; exit 143' TERM
+sleep 60 &
+wait
+touch .tmp/prove/keys/lean.d/B.replay.key
+echo lean-k >.tmp/prove/keys/lean
+"""
+        for slow, stop_in in [("0", 60), ("0", None), ("1", 1), ("1", -5), ("fail", 60), ("fail", None)]:
+            with self.subTest(slow=slow, stop_in=stop_in), Stubs(prove) as stubs:
+                env = {} if stop_in is None else {"RIND_PROVE_STOP_AT": str(int(time.time()) + stop_in)}
+                # As `key lean`, or a restored entry, leaves it.
+                (stubs.root / ".tmp/prove/keys").mkdir(parents=True)
+                (stubs.root / ".tmp/prove/keys/lean").write_text("lean-k\n")
+                result = stubs.bash(run, CHECK="lean", LOOKED_UP="lean-k", FAST="", SLOW=slow, **env)
+                keys = {str(path.relative_to(stubs.root / ".tmp/prove/keys")) for path in (stubs.root / ".tmp/prove/keys").rglob("*.key")}
+                if slow == "0":
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    continue
+                self.assertFalse((stubs.root / ".tmp/prove/keys/lean").exists())
+                # Only at the deadline is a failed command out of time.
+                late = slow == "1"
+                self.assertEqual(result.returncode, 0 if late else 124, result.stderr)
+                self.assertEqual("out-of-time=true" in (stubs.root / "output").read_text(), late)
+                if not late:
+                    continue
+                # It ended its commands before the step did.
+                self.assertTrue((stubs.root / "stopped").exists())
+                self.assertEqual(keys, {"lean.d/A.replay.key"})
 
     def test_main_uploads_every_lean_summary(self):
         steps = JOBS["lean"]["steps"]

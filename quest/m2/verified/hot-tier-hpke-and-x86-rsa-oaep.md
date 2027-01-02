@@ -29,5 +29,4 @@ Decided 2027-01-01 (maintainer, `/quest-plan` vision backlog audit): ✅ cover t
 ## Related
 
 - [Discharge open theorem assumptions on HPKE and x86_64 RSA-4096 rows](/quest/m1/foundations/discharge-hpke-and-rsa4096-assumptions.md) - discharges open assumptions on the already-registered X25519 HPKE and x86_64 RSA-4096 rows
-- [Finish macOS AArch64 RSA-4096 and OAEP apple-bytes proof coverage](/quest/m1/rsa-aarch64-end-to-end.md) - finishes macOS `apple-bytes` for AArch64 RSA-4096 and OAEP
 - [Every rind path is proven, with the smallest trust base](/quest/m2/verified/README.md) - parent verification epic

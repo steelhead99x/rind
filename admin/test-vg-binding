@@ -301,9 +301,9 @@ end A
         rust = "".join(code for lang, code in fences(source) if lang == "rust")
         calls = {name for name in IMPORTER["ROOTS"]["x86_64"] if name.startswith("vg_mlkem768_")}
         check("VgMlKem", "x86_64", rust, calls)
-        for old, new in [("Width::best(), ek, m", "Width::best(), ek, ek"),
+        for old, new in [("self.width(), ek, m", "self.width(), ek, ek"),
                          ("                ek,\n                h,\n                m,", "                ek,\n                m,\n                h,"),
-                         ("Width::Base =>", "Width::Avx(_) =>")]:
+                         ("Width::Avx512(_) =>", "Width::Avx2(_) =>")]:
             with self.assertRaisesRegex(SystemExit, "changed binding|wrong dispatch"):
                 check("VgMlKem", "x86_64", rust.replace(old, new), calls)
 

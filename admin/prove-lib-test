@@ -382,6 +382,57 @@ class LeanSchedulingTests(unittest.TestCase):
                 replay.kernel_replay(self.work, [], None)
                 self.assertEqual(say.called, warned)
 
+    def test_only_a_complete_pass_leaves_the_passing_key(self):
+        """A run stopped or failed anywhere leaves no key, even one that `key lean` wrote."""
+        passing = self.work / "keys/lean"
+        for failure in ("replay", "certificates", "verdicts", None):
+            with self.subTest(failure), contextlib.ExitStack() as stack:
+                passing.parent.mkdir(exist_ok=True)
+                passing.write_text("lean-before\n")
+                (self.work / "aeneas-wrote").write_text("")
+                proof = lean.Lean(cli.parse(["--verdict-dir", "keys/lean.d", "lean"]))
+                proof.certificates, proof.witnesses = MagicMock(missed=False), b""
+                stop = Failed("stopped", 143)
+                stack.enter_context(patch("prove_lib.keys.OUT", self.work))
+                for target, name, options in [
+                    (lean, "AXIOMS", {"new": self.work}), (lean, "NORMALIZED", {"new": self.work / "normalized"}), (lean, "REUSE", {"new": self.work / "reuse"}),
+                    (lean, "OUT", {"new": self.work}), (lean.cache, "WROTE", {"new": self.work / "aeneas-wrote"}),
+                    (lean, "capture", {"return_value": ""}), (lean, "job", {}), (lean, "proof_files", {"return_value": []}),
+                    (lean.host, "files_hash", {"return_value": "h"}), (lean, "run", {}), (lean, "hold_lean_host_after_deps", {}),
+                    (lean.replay, "arm_pilot", {}), (lean.isa, "drop_code", {}), (lean, "kraken_bytes", {}), (lean, "assembly_axioms", {}),
+                    (lean.lake, "lean", {}), (lean.replay, "olean_audit_fixtures", {}),
+                    (lean.replay, "kernel_replay", {"side_effect": stop if failure == "replay" else None}),
+                    (proof, "build", {"return_value": []}), (proof, "post_build_checks", {}), (proof, "panic_guard", {}), (host, "jobs_fitting", {"return_value": 1}),
+                    (host, "release", {}), (host, "release_lean_host", {}),
+                    (lean, "status_of", {"return_value": int(failure == "verdicts")}),
+                ]:
+                    stack.enter_context(patch.object(target, name, **options))
+                lean.job.return_value.key.return_value = "normalized"
+                (self.work / "kernel-replay").mkdir(exist_ok=True)
+                if failure == "certificates":
+                    proof.certificates.check.side_effect = stop
+                proof.key("")
+                self.assertFalse(passing.exists())
+                with self.assertRaises(Failed) if failure else contextlib.nullcontext():
+                    proof.prove_all([], None)
+                self.assertEqual(passing.exists(), failure is None)
+        self.assertEqual(passing.read_text(), proof.passing + "\n")
+
+    def test_the_replay_writes_its_own_verdicts(self):
+        """Only the kernel replay marks a module, so nothing it did not reach is marked
+        once it fails, and a failure leaves the rest of the directory alone."""
+        options = cli.parse(["--verdict-dir", "keys/lean.d", "lean"])
+        for failure in (Failed("rejected"), None):
+            with self.subTest(failure), patch.object(replay, "run") as run, patch.object(replay.lake, "lean", side_effect=failure) as checked:
+                with self.assertRaises(Failed) if failure else contextlib.nullcontext():
+                    replay.replay_modules(self.work, ["Rind.A"], "replay", [], options, jobs=3)
+                markers = f"--markers={self.work / 'markers'}"
+                self.assertIn(markers, checked.call_args.args[0])
+                steps = [call.args[0] for call in run.call_args_list]
+                self.assertIn(self.work / "markers", steps[0])
+                self.assertEqual([step for step in steps[1:] if "--evict" not in step], [])
+                self.assertEqual(len(steps), 1 if failure else 2)
+
     def test_a_failed_listing_leaves_nothing_frozen(self):
         with subprocess.Popen(["sleep", "60"]) as process:
             self.addCleanup(process.kill)

@@ -46,7 +46,7 @@ const built = files
 	.map((f) => (f === "/index.html" ? "/" : f.slice(0, -".html".length)));
 const listed = new Set(pages.map((p) => p.path));
 for (const file of files.filter((f) => /\.(?:html|md|txt)$/.test(f))) {
-	const name = llmProject(text(file));
+	const name = llmProject(file, text(file));
 	if (name) fail(`${file} names ${name}, an LLM-generated project whose code is Rind's own`);
 }
 for (const page of built) if (!listed.has(page)) fail(`${page} is built but missing from src/lib/pages.ts`);

@@ -23,6 +23,5 @@ Decided 2026-12-22 (maintainer, `/quest-plan` `✓` audit), amended 2026-12-31: 
 ## Required
 
 - [Every rind path is proven, with the smallest trust base](/quest/m2/verified/README.md) - every remaining hot tier of x86_64 and aarch64 proven, which is as far as the post's claim goes
-- [Finish macOS AArch64 RSA-4096 and OAEP apple-bytes proof coverage](/quest/m1/rsa-aarch64-end-to-end.md) - finishes macOS Mach-O coverage for AArch64 RSA-4096 and OAEP (Linux AArch64 RSA is already `✓¹³⁴⁶`)
 - [Public hostile-input parsers and verification/decapsulation entry points are proven panic-free in Lean](/quest/m2/tcb/panic-freedom/parsers-and-entries.md) - finishes aarch64 hostile-input panic-freedom coverage behind Rind's `✓` Rust panic-freedom claim
 - [Require direct source links to every non-audited proof behind footnoted ✓ marks](/quest/m0/link-non-audited-proofs.md) - ensures every footnoted `✓` on `rind.kixel.me` links straight to its non-audited proofs, models, and specs

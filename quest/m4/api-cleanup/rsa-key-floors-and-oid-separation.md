@@ -5,7 +5,7 @@
 Tighten `rind::rsa`'s misuse resistance and move `rind-ring`/`rind-aws-lc-rs`'s legacy quirks behind `rind::rsa::legacy`:
 
 - Enforce a `>= 2048`-bit modulus floor directly in `rind::rsa::KeyPair` constructors (`from_pkcs8`, `from_pkcs1`, `from_components`), moving `rind-ring`'s 2047-bit compatibility (`prime_bits()`, `VerificationAlgorithm::floor_in_bytes()`, and a 2047-bit loader) behind `rind::rsa::legacy` so direct callers and the five other adapters get `>= 2048` bits by construction without manual `modulus_bits() < 2048` checks.
-- Reject `id-RSAES-OAEP` PKCS#8 and SPKI OIDs on `rind::rsa::KeyPair` and `rind::rsa::PublicKey`, accepting `id-RSAES-OAEP` only in `rsa::DecryptingKey` and `rsa::EncryptingKey` so encryption-only keys cannot silently sign or verify in `rind` core (while providing a `rind::rsa::legacy` compatibility loader solely for `rind-aws-lc-rs` to preserve `aws-lc-rs`'s permissive OID parity per `.claude/rules/adapters.md`; `rind-ring` uses only the 2047-bit `rsaEncryption` loader, matching `ring 0.17.14` which rejects `id-RSAES-OAEP`).
+- Reject `id-RSAES-OAEP` PKCS#8 and SPKI OIDs on `rind::rsa::KeyPair` and `rind::rsa::PublicKey`, accepting `id-RSAES-OAEP` only in `rsa::DecryptingKey` and `rsa::EncryptingKey` so encryption-only keys cannot silently sign or verify in `rind` core (while providing a `rind::rsa::legacy` compatibility loader solely for `rind-aws-lc-rs` to preserve `aws-lc-rs`'s permissive OID parity per [the adapter rule in AGENTS.md](/AGENTS.md#required); `rind-ring` uses only the 2047-bit `rsaEncryption` loader, matching `ring 0.17.14` which rejects `id-RSAES-OAEP`).
 
 All workspace callers, adapters, tests, `docs/migrating/guide.md`, and RSA/OAEP Lean proofs pass.
 

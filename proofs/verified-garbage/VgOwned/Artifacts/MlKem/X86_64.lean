@@ -17,12 +17,6 @@ namespace rind.vg.x86_64
 open VG
 open VG.Proof.Variants.MlKemSample4.X86_64 (withKeccak)
 
-@[expose] public def vg_mlkem768_check_ek.artifact :=
-  Spec.MlKem.checkEkApi.artifact X86_64.target {
-    code := Impl.MlKem.X86_64.Fn.checkEk
-    verified := Proof.MlKem.X86_64.Scrub.checkEk_scrubbed
-    spSafe := Proof.MlKem.X86_64.Scrub.checkEk_spSafe }
-
 @[expose] public def vg_mlkem768_check_ek_avx2.artifact :=
   Spec.MlKem.checkEkApi.artifact X86_64.target {
     suffix := "_avx2"
@@ -57,12 +51,6 @@ open VG.Proof.Variants.MlKemSample4.X86_64 (withKeccak)
     verified := Proof.MlKem.X86_64.KemScrub.encaps_scrubbed v z
     publicOutOk := Proof.MlKem.X86_64.KemScrub.encaps_public v z
     spSafe := Proof.MlKem.X86_64.KemScrub.encaps_spSafe v z }
-
-@[expose] public def vg_mlkem768_encaps.artifact :=
-  encaps (withKeccak .scalar) .scalar
-
-@[expose] public def vg_mlkem768_encaps_avx.artifact :=
-  encaps (withKeccak .scalar) .avx
 
 @[expose] public def vg_mlkem768_encaps_avx2.artifact :=
   encaps (withKeccak .avx2) .avx

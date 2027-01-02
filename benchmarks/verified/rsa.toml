@@ -194,6 +194,21 @@ proof = "Lean proves PKCS#1 key loading separately from RFC 8017 PKCS#1 v1.5 SHA
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
 
 [[verified]]
+_order = 204500
+library = "rind"
+id = "rsa2048-pkcs1-sha256-sign-aarch64-linux"
+theorems = [
+    "rind.aarch64.rsa_key_pair_from_pkcs1_closed",
+    "rind.aarch64.rsa2048_pkcs1_sha256_sign_spec",
+]
+operations = ["rsa2048-pkcs1-sha256-sign"]
+arch = "aarch64"
+os = "linux"
+since = "d74c1239680c062ae041992c12d8cf9bc9579aed"
+proof = "Lean proves PKCS#1 key loading separately from RFC 8017 PKCS#1 v1.5 SHA-256 signing. The cell that holds the key's encoding is hand-modelled. Signing covers RSA-2048 keys whose factors are 1024-bit primes, as loading does not check, and the CRT, proven equal to m^d mod n, fixed-window exponentiation, table gathering and the fault check. The proofs use rind's Lean proof of aws-lc's bn_mul_mont on rind's unaudited ArmPilot slice of Arm's Sail model, VG's vg_rsa_public_precompute on that model through rind's unaudited lift, and s2n-bignum's bignum_bitsize, bignum_cmp_lt, bignum_eq, bignum_montifier, bignum_montredc, bignum_mul, bignum_negmodinv, bignum_optsub and word_recip, plus bignum_add, bignum_demont, bignum_digitsize, bignum_modsub, bignum_copy_row_from_table, bignum_copy_row_from_table_16, bignum_copy_row_from_table_32, bignum_copy_row_from_table_8n and aws-lc's sha256_block_data_order_hw or sha256_block_data_order_nohw, selected by the crypto extension check."
+link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
+
+[[verified]]
 _order = 205000
 library = "rind"
 id = "rsa2048-pss-sha256-sign-aarch64-aes-pmull-sha2"
@@ -209,6 +224,21 @@ proof = "Lean proves PKCS#1 key loading separately from PSS SHA-256 signing agai
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
 
 [[verified]]
+_order = 205500
+library = "rind"
+id = "rsa2048-pss-sha256-sign-aarch64-linux"
+theorems = [
+    "rind.aarch64.rsa_key_pair_from_pkcs1_closed",
+    "rind.aarch64.rsa2048_pss_sha256_sign_spec",
+]
+operations = ["rsa2048-pss-sha256-sign"]
+arch = "aarch64"
+os = "linux"
+since = "d74c1239680c062ae041992c12d8cf9bc9579aed"
+proof = "Lean proves PKCS#1 key loading separately from PSS SHA-256 signing against HACL*'s Spec.RSAPSS. The cell that holds the key's encoding is hand-modelled. PSS uses a 32-byte salt and excludes the random draw. Signing covers RSA-2048 keys whose factors are 1024-bit primes, as loading does not check, and the CRT, proven equal to m^d mod n, fixed-window exponentiation, table gathering and the fault check. The proofs use rind's Lean proof of aws-lc's bn_mul_mont on rind's unaudited ArmPilot slice of Arm's Sail model, VG's vg_rsa_public_precompute on that model through rind's unaudited lift, and s2n-bignum's bignum_bitsize, bignum_cmp_lt, bignum_eq, bignum_montifier, bignum_montredc, bignum_mul, bignum_negmodinv, bignum_optsub and word_recip, plus bignum_add, bignum_demont, bignum_digitsize, bignum_modsub, bignum_copy_row_from_table, bignum_copy_row_from_table_16, bignum_copy_row_from_table_32, bignum_copy_row_from_table_8n and aws-lc's sha256_block_data_order_hw or sha256_block_data_order_nohw, selected by the crypto extension check."
+link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
+
+[[verified]]
 _order = 206000
 library = "rind"
 id = "rsa4096-pkcs1-sha256-sign-aarch64-aes-pmull-sha2-linux"
@@ -218,10 +248,24 @@ theorems = [
 ]
 operations = ["rsa4096-pkcs1-sha256-sign"]
 arch = "aarch64"
-os = "linux"
 cpu = ["aes", "pmull", "sha2"]
 since = "d74c1239680c062ae041992c12d8cf9bc9579aed"
 proof = "Lean proves PKCS#8 key loading separately from RFC 8017 PKCS#1 v1.5 SHA-256 signing. The cell that holds the key's encoding is hand-modelled. Signing covers RSA-4096 keys whose factors are 2048-bit primes, as loading does not check, and the CRT, proven equal to m^d mod n, fixed-window exponentiation, table gathering and the fault check. The proof takes messages of at most 2^64 - 1 bits, as SHA-256 does. The proofs use rind's Lean proof of aws-lc's bn_mul_mont on rind's unaudited ArmPilot slice of Arm's Sail model, VG's vg_rsa_public_precompute on that model through rind's unaudited lift, and s2n-bignum's bignum_bitsize, bignum_cmp_lt, bignum_eq, bignum_montifier, bignum_montredc, bignum_mul, bignum_negmodinv, bignum_optsub and word_recip, plus bignum_add, bignum_demont, bignum_digitsize, bignum_modsub, bignum_copy_row_from_table, bignum_copy_row_from_table_16, bignum_copy_row_from_table_32, bignum_copy_row_from_table_8n and aws-lc's sha256_block_data_order_hw."
+link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
+
+[[verified]]
+_order = 206500
+library = "rind"
+id = "rsa4096-pkcs1-sha256-sign-aarch64-linux"
+theorems = [
+    "rind.aarch64.rsa_key_pair_from_pkcs8_closed",
+    "rind.aarch64.rsa4096_pkcs1_sha256_sign_spec",
+]
+operations = ["rsa4096-pkcs1-sha256-sign"]
+arch = "aarch64"
+os = "linux"
+since = "d74c1239680c062ae041992c12d8cf9bc9579aed"
+proof = "Lean proves PKCS#8 key loading separately from RFC 8017 PKCS#1 v1.5 SHA-256 signing. The cell that holds the key's encoding is hand-modelled. Signing covers RSA-4096 keys whose factors are 2048-bit primes, as loading does not check, and the CRT, proven equal to m^d mod n, fixed-window exponentiation, table gathering and the fault check. The proof takes messages of at most 2^64 - 1 bits, as SHA-256 does. The proofs use rind's Lean proof of aws-lc's bn_mul_mont on rind's unaudited ArmPilot slice of Arm's Sail model, VG's vg_rsa_public_precompute on that model through rind's unaudited lift, and s2n-bignum's bignum_bitsize, bignum_cmp_lt, bignum_eq, bignum_montifier, bignum_montredc, bignum_mul, bignum_negmodinv, bignum_optsub and word_recip, plus bignum_add, bignum_demont, bignum_digitsize, bignum_modsub, bignum_copy_row_from_table, bignum_copy_row_from_table_16, bignum_copy_row_from_table_32, bignum_copy_row_from_table_8n and aws-lc's sha256_block_data_order_hw or sha256_block_data_order_nohw, selected by the crypto extension check."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
 
 [[verified]]
@@ -234,10 +278,24 @@ theorems = [
 ]
 operations = ["rsa2048-oaep-sha256-encrypt"]
 arch = "aarch64"
-os = "linux"
 cpu = ["aes", "pmull", "sha2"]
 since = "af80bcb3e23d33333fb5cbefc80b8ad8938328b5"
 proof = "Lean proves PKCS#1 public key loading separately from RFC 8017 RSAES-OAEP encryption with SHA-256, for MGF1 too, under any key that loads. For the 32-byte seed the system source drew, the ciphertext is the RFC's, a message too long for the modulus is WrongLength and a failed draw is RngFailed. The proof assumes the draw returns, says nothing of the seed's randomness, and takes labels of at most 2^64 - 1 bits, as SHA-256 does. The proofs use rind's Lean proof of aws-lc's bn_mul_mont on rind's unaudited ArmPilot slice of Arm's Sail model, VG's vg_rsa_public_precompute on that model through rind's unaudited lift, and s2n-bignum's bignum_negmodinv and bignum_cmp_lt, plus aws-lc's sha256_block_data_order_hw."
+link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
+
+[[verified]]
+_order = 207500
+library = "rind"
+id = "rsa2048-oaep-sha256-encrypt-aarch64-linux"
+theorems = [
+    "rind.aarch64.rsa_oaep_encrypting_from_pkcs1_closed",
+    "rind.aarch64.rsa_oaep_sha256_encrypt_spec",
+]
+operations = ["rsa2048-oaep-sha256-encrypt"]
+arch = "aarch64"
+os = "linux"
+since = "af80bcb3e23d33333fb5cbefc80b8ad8938328b5"
+proof = "Lean proves PKCS#1 public key loading separately from RFC 8017 RSAES-OAEP encryption with SHA-256, for MGF1 too, under any key that loads. For the 32-byte seed the system source drew, the ciphertext is the RFC's, a message too long for the modulus is WrongLength and a failed draw is RngFailed. The proof assumes the draw returns, says nothing of the seed's randomness, and takes labels of at most 2^64 - 1 bits, as SHA-256 does. The proofs use rind's Lean proof of aws-lc's bn_mul_mont on rind's unaudited ArmPilot slice of Arm's Sail model, VG's vg_rsa_public_precompute on that model through rind's unaudited lift, and s2n-bignum's bignum_negmodinv and bignum_cmp_lt, plus aws-lc's sha256_block_data_order_hw or sha256_block_data_order_nohw, selected by the crypto extension check."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
 
 [[verified]]
@@ -250,10 +308,24 @@ theorems = [
 ]
 operations = ["rsa2048-oaep-sha256-decrypt"]
 arch = "aarch64"
-os = "linux"
 cpu = ["aes", "pmull", "sha2"]
 since = "af80bcb3e23d33333fb5cbefc80b8ad8938328b5"
 proof = "Lean proves PKCS#1 private key loading separately from RFC 8017 RSAES-OAEP decryption with SHA-256, for MGF1 too. Decryption covers RSA-2048 keys whose factors are 1024-bit primes, as loading does not check, and the CRT, proven equal to c^d mod n, fixed-window exponentiation, table gathering and the fault check. It returns the RFC's message, or DecryptFailed for every ciphertext the RFC refuses. The proof takes labels of at most 2^64 - 1 bits, as SHA-256 does, and does not show that the padding check runs in constant time. The proofs use rind's Lean proof of aws-lc's bn_mul_mont on rind's unaudited ArmPilot slice of Arm's Sail model, VG's vg_rsa_public_precompute on that model through rind's unaudited lift, and s2n-bignum's bignum_bitsize, bignum_cmp_lt, bignum_eq, bignum_montifier, bignum_montredc, bignum_mul, bignum_negmodinv, bignum_optsub and word_recip, plus bignum_add, bignum_demont, bignum_digitsize, bignum_modsub, bignum_copy_row_from_table, bignum_copy_row_from_table_16, bignum_copy_row_from_table_32, bignum_copy_row_from_table_8n, rind's byte comparison and aws-lc's sha256_block_data_order_hw."
+link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
+
+[[verified]]
+_order = 208500
+library = "rind"
+id = "rsa2048-oaep-sha256-decrypt-aarch64-linux"
+theorems = [
+    "rind.aarch64.rsa_oaep_decrypting_from_pkcs1_closed",
+    "rind.aarch64.rsa2048_oaep_sha256_decrypt_spec",
+]
+operations = ["rsa2048-oaep-sha256-decrypt"]
+arch = "aarch64"
+os = "linux"
+since = "af80bcb3e23d33333fb5cbefc80b8ad8938328b5"
+proof = "Lean proves PKCS#1 private key loading separately from RFC 8017 RSAES-OAEP decryption with SHA-256, for MGF1 too. Decryption covers RSA-2048 keys whose factors are 1024-bit primes, as loading does not check, and the CRT, proven equal to c^d mod n, fixed-window exponentiation, table gathering and the fault check. It returns the RFC's message, or DecryptFailed for every ciphertext the RFC refuses. The proof takes labels of at most 2^64 - 1 bits, as SHA-256 does, and does not show that the padding check runs in constant time. The proofs use rind's Lean proof of aws-lc's bn_mul_mont on rind's unaudited ArmPilot slice of Arm's Sail model, VG's vg_rsa_public_precompute on that model through rind's unaudited lift, and s2n-bignum's bignum_bitsize, bignum_cmp_lt, bignum_eq, bignum_montifier, bignum_montredc, bignum_mul, bignum_negmodinv, bignum_optsub and word_recip, plus bignum_add, bignum_demont, bignum_digitsize, bignum_modsub, bignum_copy_row_from_table, bignum_copy_row_from_table_16, bignum_copy_row_from_table_32, bignum_copy_row_from_table_8n, rind's byte comparison and aws-lc's sha256_block_data_order_hw or sha256_block_data_order_nohw, selected by the crypto extension check."
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/Rsa.lean"
 
 [[verified]]

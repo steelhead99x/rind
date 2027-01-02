@@ -5,7 +5,7 @@
 # https://github.com/kixel-ai/quest/blob/main/docs/github-actions.md#nightly-batches
 #
 # A suite is green once its workflow passed, and red once a job of it failed at
-# anything but setup. Any other outcome, such as a cancelled or timed-out job
+# anything but setup or `prove`'s time limit. Any other outcome, such as a cancelled or timed-out job
 # or a failed download, tested nothing conclusive: it gets no marker, so the
 # next batch runs the suite again even if main has not moved.
 #
@@ -16,9 +16,10 @@ set -euo pipefail
 
 : "${NEEDS:?}" "${GH_TOKEN:?}" "${GITHUB_REPOSITORY:?}" "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}"
 
-# The names of the steps that only prepare a runner or move files.
+# The names of the steps that only prepare a runner, move files, or report that
+# a check ran out of time.
 # sh/test_nightly.py checks that they cover every action the suites use.
-setup='^(Set up|Post|Complete job|Install|Checkout|Rust cache|Dev shell|Boot a simulator|Let i686 run natively|Restore|Look up|Save|Run actions/|Run \./\.github/actions/(nix|nextest|slot-mbx|userns)$)'
+setup='^(Set up|Post|Complete job|Install|Checkout|Rust cache|Dev shell|Boot a simulator|Let i686 run natively|Restore|Look up|Save|Out of time$|Run actions/|Run \./\.github/actions/(nix|nextest|slot-mbx|userns)$)'
 
 # An attempt that reruns only the failed jobs lists only those, and Quest reads
 # the other suites' markers from the attempt that ran them.

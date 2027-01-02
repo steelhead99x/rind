@@ -60,13 +60,10 @@ ROOTS = {
         # AES-CTR's whole blocks with VAES on 256-bit vectors, over rind's
         # AES-NI key schedule, with and without AVX-512.
         "vg_aes_ctr_vaes",
-        # ML-KEM-768's encapsulation key check and encapsulation on every
-        # CPU; encapsulation with the key's hash, key generation and
+        # ML-KEM-768's encapsulation key check and encapsulation with
+        # AVX2; encapsulation with the key's hash, key generation and
         # decapsulation with AVX-512.
-        "vg_mlkem768_check_ek",
         "vg_mlkem768_check_ek_avx2",
-        "vg_mlkem768_encaps",
-        "vg_mlkem768_encaps_avx",
         "vg_mlkem768_encaps_avx2",
         "vg_mlkem768_encaps_avx512",
         "vg_mlkem768_encaps_h_avx512",

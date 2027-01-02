@@ -2,7 +2,7 @@ Repository-specific review rules for `rind` (extends Quest's shared review rules
 
 # Cryptography and adapter checks
 
-Assume a secret leaks and hostile input breaks it until the diff shows otherwise. On every added or touched path, a breach of [AGENTS.md's Required rules](AGENTS.md#required) or the [adapter rules](.claude/rules/adapters.md) is a finding, checked first. Check that tests cover the edges: zero, the modulus, empty and maximal lengths, and malformed encodings.
+Assume a secret leaks and hostile input breaks it until the diff shows otherwise. On every added or touched path, a breach of [AGENTS.md's Required rules](AGENTS.md#required) is a finding, checked first. Check that tests cover the edges: zero, the modulus, empty and maximal lengths, and malformed encodings.
 
 # Dependabot
 

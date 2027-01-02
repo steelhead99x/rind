@@ -19,7 +19,8 @@ name: prove
 #   checks the ones main lacks. A HOL Light target's entry also holds a verdict
 #   for each proof that passed, and Lean's one for each module, so a miss
 #   restores main's last entry and checks only the proofs (`admin/prove --fast`)
-#   or replays only the modules whose own key changed.
+#   or replays only the modules whose own key changed. Lean also restores
+#   what a later run that failed or ran out of time verified.
 # - `strict`: runs every job and looks each key up, but a miss checks
 #   everything under that key.
 # - `full` (weekly.yml, on Sunday): runs every job and reads no cache, so a
@@ -563,10 +564,11 @@ jobs:
   # Before slean, a miss on public-async took 3h49m–4h18m with a
   # cold Lake build and 1h56m–2h15m warm, peaking at 26.3 GiB process RSS,
   # and a hosted branch dispatch ran over 4h30m.
-  # With slean, a full local run on azure-x64 that built 201 of its 1,757
-  # modules took 4h11m on a busy host: 1h49m in slean and 1h58m in the kernel
-  # replay, which set the 22.2 GiB peak process RSS. No CI run has timed slean
-  # yet, so allow the full six hours on both runner classes.
+  # slean's first nightly, of Dec 31, spent 4h09m before the replay, 3h35m of it
+  # in slean's cold build of rind's modules, and ran out of time 1h51m into the
+  # replay with three workers. Six now replay all 4,987 modules in 39 minutes on
+  # a busy azure-x64. Until a nightly times both, allow the full six hours on
+  # both runner classes.
   lean:
     needs: select
     if: ${{ !cancelled() && needs.select.result != 'failure' && (needs.select.result == 'skipped' || needs.select.outputs.release == 'true' || contains(fromJSON(needs.select.outputs.jobs || '[]'), 'lean')) }}
@@ -579,6 +581,12 @@ jobs:
       ARTIFACT_CACHE_URL: ${{ ((inputs.mode || github.event_name) == 'push' || (!inputs.mode && github.ref != 'refs/heads/main')) && 'https://artifacts.kixel.quest' || '' }}
       RIND_PROVE_NO_TRANSLATION_CACHE: ${{ ((inputs.mode || github.event_name) == 'push' || (!inputs.mode && github.ref != 'refs/heads/main')) && '0' || '1' }}
     steps:
+      # The prove action stops Lean here, 15 minutes before the job's limit, to
+      # save what it verified.
+      - name: Set the time to stop
+        if: ${{ (inputs.mode || github.event_name) == 'push' }}
+        run: echo "RIND_PROVE_STOP_AT=$(($(date +%s) + 345 * 60))" >>"$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
@@ -589,25 +597,28 @@ jobs:
       # Keep Nix, elan and Lake's dependency checkout outside the per-package
       # cache pull budget. This setup is bounded separately and reused below.
       - name: Prepare the Lake cache tooling
-        if: ${{ !inputs.mode && github.ref != 'refs/heads/main' }}
+        if: ${{ (inputs.mode || github.event_name) == 'push' || (!inputs.mode && github.ref != 'refs/heads/main') }}
         run: ELAN_TOOLCHAIN=$(<proofs/lean-toolchain) timeout --foreground 10m nix develop .#prove --command lake -d proofs env lean --version
 
-      # Five async runners share 128 GiB. Stock Lean is budgeted at most
-      # 18 GiB per job (6 + 3 per build thread, 8 + 3 per replay worker, 1 + 1
-      # per translation). slean's whole build peaked at 22.5 GiB with eight
-      # threads (admin/prove_lib/lake.py). Hosted jobs size to their own memory.
+      # Five async runners share 128 GiB, so 25.6 each. Peaks on azure-x64 in
+      # anonymous memory and swap, since the kernel can drop the .olean pages
+      # mapped beside it: the replay took 17.7 GiB with six workers, and six
+      # threads building verified-garbage 4.9. The heaviest stock modules are
+      # budgeted 6 + 3 per build thread, so 24, and translations 1 + 1 each.
+      # slean's whole build peaked at 22.5 with eight threads
+      # (admin/prove_lib/lake.py). Hosted jobs size to their own memory.
       - name: Limit concurrent Lean work
         if: runner.environment == 'self-hosted'
         run: |
           {
-            echo "LEAN_NUM_THREADS=3"
-            echo "RIND_PROVE_BUILD_THREADS=4"
+            echo "LEAN_NUM_THREADS=6"
+            echo "RIND_PROVE_BUILD_THREADS=6"
             echo "RIND_PROVE_SLEAN_THREADS=8"
             echo "RIND_PROVE_TRANSLATIONS=12"
           } >>"$GITHUB_ENV"
 
       - name: Restore the Lake artifact cache
-        if: ${{ !inputs.mode && github.ref != 'refs/heads/main' }}
+        if: ${{ (inputs.mode || github.event_name) == 'push' || (!inputs.mode && github.ref != 'refs/heads/main') }}
         timeout-minutes: 90
         run: |
           set -euo pipefail
@@ -624,7 +635,15 @@ jobs:
           toolchain=${toolchain//:/---}
           ELAN_TOOLCHAIN=$(<proofs/lean-toolchain)
           export ELAN_TOOLCHAIN
-          for package in rind verified-garbage Kraken aeneas; do
+          # Push mode deliberately rebuilds verified-garbage from source. The
+          # maintainer-approved plan override keeps its source trust boundary,
+          # while the other unchanged packages use their read-only mappings.
+          mode="${{ inputs.mode || github.event_name }}"
+          packages=(rind Kraken aeneas)
+          if [[ $mode != push ]]; then
+            packages+=(verified-garbage)
+          fi
+          for package in "${packages[@]}"; do
             if ! timeout --foreground 60m nix develop .#prove --command lake -d proofs cache get \
               --mappings-only --service=kixel --scope="$toolchain/$package" --package="$package"; then
               echo "::error::Lake cache unavailable for $package; refusing an unbounded cold hosted Lean replay"
@@ -654,10 +673,21 @@ jobs:
         run: rm -rf .tmp/prove/kernel-replay/lean-proofs
 
       - uses: ./.github/actions/prove
+        id: prove
         with:
           check: lean
           key: ${{ steps.key.outputs.key }}
           restore: ${{ (inputs.mode || github.event_name) == 'push' || (!inputs.mode && github.ref != 'refs/heads/main') }}
+          partial: ${{ (inputs.mode || github.event_name) == 'push' }}
+
+      # The check did not finish, so `sh/nightly-verdicts.sh` knows this step by
+      # its name and gives the run no verdict. The next night takes up where it
+      # stopped, and reports any proof that failed.
+      - name: Out of time
+        if: steps.prove.outputs.out-of-time == 'true'
+        run: |
+          echo "::error::Lean ran out of time before it checked every module, and saved the verdicts it reached"
+          exit 1
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # A run that failed only since a verdict differs has the right ones.

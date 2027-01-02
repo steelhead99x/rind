@@ -17,7 +17,7 @@ Measured open assumptions in `benchmarks/lean-proofs/` on `main`:
 2. **`hpke-x25519-aes-gcm-{seal,open}-{x86-64,aarch64}` (4 entries in `benchmarks/verified/hpke.toml`):**
    - Discharge `rind.<arch>.kdf.Cipher` by pinning the setup/constructor theorem that establishes `kdf.Cipher` alongside `kdf.sender_seal_spec` and `kdf.recipient_open_spec` (or proving `kdf.Cipher` from `HpkeHacl.{sender,recipient}_x25519`).
 3. **`rsa4096-pkcs1-sha256-sign-x86-64-bmi2-adx-linux` (1 entry in `benchmarks/verified/rsa.toml`):**
-   - Discharge `rind.x86_64.RsaKeyPairOf` (established by `rsa4096_key_pair_from_pkcs8_spec` / `rsa_key_pair_from_pkcs8_spec`) and the open `build.isLinuxGnu` + companion claim by stating the Linux-GNU build condition consistently with how `rsa2048-pkcs1-sha256-sign-x86-64-bmi2-adx` and `rsa4096-pkcs1-sha256-sign-aarch64-aes-pmull-sha2-linux` already earn `full`.
+   - Discharge `rind.x86_64.RsaKeyPairOf` (established by `rsa4096_key_pair_from_pkcs8_spec` / `rsa_key_pair_from_pkcs8_spec`) and the open `build.isLinuxGnu` + companion claim by stating the Linux-GNU build condition consistently with how `rsa2048-pkcs1-sha256-sign-x86-64-bmi2-adx` and `rsa4096-pkcs1-sha256-sign-aarch64-linux` already earn `full`.
 4. **Verify:**
    - Remove `status = "assumed"` from all 6 entries in `benchmarks/verified/hpke.toml` and `benchmarks/verified/rsa.toml`.
    - Run `just prove lean --changed`, `admin/bench-report check`, `admin/audit fix`, and `just ci`.

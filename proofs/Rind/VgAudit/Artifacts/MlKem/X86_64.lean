@@ -9,16 +9,6 @@ set_option maxRecDepth 4096
 
 set_option format.width 200
 
-example : rind.vg.x86_64.vg_mlkem768_check_ek.artifact.name = "vg_mlkem768_check_ek" := rfl
-
-public def rind.vg.x86_64.vg_mlkem768_check_ek :
-    rind.vg.Source VG.X86_64.target Cosim.ProgsX86_64.x86_64Routines "vg_mlkem768_check_ek" :=
-  rind.vg.ofVerified rind.vg.x86_64.vg_mlkem768_check_ek.artifact.verified.verified rfl
-
-/-- info: 'rind.vg.x86_64.vg_mlkem768_check_ek' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms rind.vg.x86_64.vg_mlkem768_check_ek
-
 example : rind.vg.x86_64.vg_mlkem768_check_ek_avx2.artifact.name = "vg_mlkem768_check_ek_avx2" := rfl
 
 public def rind.vg.x86_64.vg_mlkem768_check_ek_avx2 :
@@ -28,26 +18,6 @@ public def rind.vg.x86_64.vg_mlkem768_check_ek_avx2 :
 /-- info: 'rind.vg.x86_64.vg_mlkem768_check_ek_avx2' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms rind.vg.x86_64.vg_mlkem768_check_ek_avx2
-
-example : rind.vg.x86_64.vg_mlkem768_encaps.artifact.name = "vg_mlkem768_encaps" := rfl
-
-public def rind.vg.x86_64.vg_mlkem768_encaps :
-    rind.vg.Source VG.X86_64.target Cosim.ProgsX86_64.x86_64Routines "vg_mlkem768_encaps" :=
-  rind.vg.ofVerified rind.vg.x86_64.vg_mlkem768_encaps.artifact.verified.verified rfl
-
-/-- info: 'rind.vg.x86_64.vg_mlkem768_encaps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms rind.vg.x86_64.vg_mlkem768_encaps
-
-example : rind.vg.x86_64.vg_mlkem768_encaps_avx.artifact.name = "vg_mlkem768_encaps_avx" := rfl
-
-public def rind.vg.x86_64.vg_mlkem768_encaps_avx :
-    rind.vg.Source VG.X86_64.target Cosim.ProgsX86_64.x86_64Routines "vg_mlkem768_encaps_avx" :=
-  rind.vg.ofVerified rind.vg.x86_64.vg_mlkem768_encaps_avx.artifact.verified.verified rfl
-
-/-- info: 'rind.vg.x86_64.vg_mlkem768_encaps_avx' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms rind.vg.x86_64.vg_mlkem768_encaps_avx
 
 example : rind.vg.x86_64.vg_mlkem768_encaps_avx2.artifact.name = "vg_mlkem768_encaps_avx2" := rfl
 

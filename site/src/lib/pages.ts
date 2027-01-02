@@ -29,11 +29,6 @@ export interface Page {
 	markdown: () => string;
 }
 
-// The LLM-generated proof project a text names, if any. Rind owns the code it
-// vendors from them, so no page credits one (AGENTS.md). admin/audit's
-// LLM_PROJECT holds the README to the same names.
-export const llmProject = (text: string) => text.match(/verified-garbage|\bBAIF\b|Beneficial[- ]AI/i)?.[0];
-
 export const home: Page = {
 	path: "/",
 	title: "rind",
@@ -146,6 +141,18 @@ export const cookbook: Page = {
 };
 
 export const pages: Page[] = [home, benchmarks, verifiedPage, foundationsPage, ...auditPages, rigor, ...ledgerPages, sideChannels, ...fromPages, cookbook, platforms];
+
+// Audit and ledger links may point into Rind's own proof tree. Keep checking
+// link labels and prose everywhere, and the whole URL on consumer pages.
+// scripts/check.ts checks the actual files and line anchors independently.
+const auditFiles = new Set([foundationsPage, ...auditPages, ...ledgerPages].flatMap((p) => [twinPath(p), `${p.path}.html`]));
+export function llmProject(file: string, text: string): string | undefined {
+	if (auditFiles.has(file)) {
+		const source = `${repoUrl}/blob/main/proofs/verified-garbage/`;
+		text = text.replaceAll(file.endsWith(".md") ? `](${source}` : `href="${source}`, " ");
+	}
+	return text.match(/verified-garbage|\bBAIF\b|Beneficial[- ]AI/i)?.[0];
+}
 
 // A page's Markdown twin: its Markdown with each link to another of the site's
 // pages pointing at that page's twin, so a reader that follows links stays in Markdown.
