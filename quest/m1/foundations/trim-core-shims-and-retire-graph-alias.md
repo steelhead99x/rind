@@ -7,7 +7,7 @@ Every ✓ carries footnote ⁶, since each proof reaches some Lean written by ha
 1. The small shims in `Rind.Core.{Basic,Num,Alloc,Fmt,Random}`, `Rind.Hide`, `Rind.FunsExternal`, and `Rind.*.{FunsExternal,TypesExternal}`.
 2. `Rind.*.DerLink`, which only converts between two translations of the same Rust types.
 
-Non-goals: duplicating [monomorphic-digest](/quest/m1/foundations/monomorphic-digest.md)'s deletion of `*DigestDispatch`, or [der](/quest/m2/tcb/spec-grounding/der.md)'s deletion of `Rind.Der.FunsExternal`.
+Non-goals: duplicating [monomorphic-digest](/quest/m1/foundations/monomorphic-digest.md)'s deletion of `*DigestDispatch`.
 
 ## Plan
 
@@ -24,5 +24,4 @@ Decided 2026-12-30 (maintainer, `/quest-plan` 24h PR audit): ✅ plan this `[S]`
 ## Related
 
 - [Monomorphic typed digest API and non-consuming fork_finish](/quest/m1/foundations/monomorphic-digest.md) - separately deletes the 17 `*DigestDispatch`/`DigestAlgorithm` shims
-- [Rule on the DER schemas rind states over EverParse](/quest/m2/tcb/spec-grounding/der.md) - separately retires `Rind.Der.FunsExternal`
 - [Consolidate and shrink the 118k-LOC admin/ verification tooling tree](/quest/m4/prune-admin-tooling.md) - sibling `admin/` and `site/` pruning quest

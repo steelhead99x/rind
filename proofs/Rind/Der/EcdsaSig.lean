@@ -1,6 +1,7 @@
 module
 public import Rind.Der.Funs
 public import Rind.Bytes
+public import Rind.Core.Num
 public import Mathlib.Data.Nat.Digits.Lemmas
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
@@ -188,6 +189,38 @@ theorem read_int_spec (input : Slice U8) :
           h, hc, minimalInt]
   · simp_all [Takes, readInt]
 
+/-- `low::ct::is_zero` returns 1 for zero and 0 otherwise, through barriers
+that are the values they pass on. -/
+theorem is_zero_eq (x : Std.U64) :
+    low.ct.is_zero x = ok (if x.val = 0 then 1#u64 else 0#u64) := by
+  have hm : (x.bv ||| -x.bv).msb = !decide (x.val = 0) := by
+    by_cases h : x.val = 0
+    · simp [show x.bv = 0#64 from BitVec.eq_of_toNat_eq h, h]
+    · rw [BitVec.msb_or, BitVec.msb_neg]
+      have h0 : x.bv ≠ 0#64 := fun e => h (by simp [UScalar.val, e])
+      by_cases hi : x.bv = BitVec.intMin 64
+      · simp [h, hi, BitVec.msb_intMin]
+      · rw [bne_iff_ne.mpr h0, bne_iff_ne.mpr hi]
+        cases x.bv.msb <;> simp [h]
+  have hs : (x.bv ||| -x.bv) >>> 63 = (BitVec.ofBool (x.bv ||| -x.bv).msb).setWidth 64 := by
+    ext i hi
+    rcases i with _ | i
+    · simp [BitVec.msb_eq_getLsbD_last]
+    · simp [BitVec.getLsbD_of_ge x.bv (63 + (i + 1)) (by omega),
+        BitVec.getLsbD_of_ge (-x.bv) (63 + (i + 1)) (by omega)]
+  have hf : ((x.bv ||| -x.bv) >>> 63) ^^^ 1#64 = if x.val = 0 then 1#64 else 0#64 := by
+    rw [hs, hm]; split <;> simp_all
+  simp only [low.ct.is_zero, u64_zero_sub, low.ct.opaque, U64.Insts.RindLowCtOpaque.opaque,
+    low.ct.opaque_u64, lift, bind_ok]
+  have hr : (x ||| ⟨-x.bv⟩) >>> 63#i32 = ok (⟨(x.bv ||| -x.bv) >>> 63⟩ : Std.U64) := by
+    change UScalar.shiftRight_IScalar _ _ = _
+    simp [UScalar.shiftRight_IScalar, UScalar.shiftRight, IScalar.toNat]
+  rw [hr, bind_ok]
+  refine congrArg ok (UScalar.eq_of_val_eq ?_)
+  rw [UScalar.val, UScalar.bv_xor]
+  refine (congrArg BitVec.toNat hf).trans ?_
+  split <;> rfl
+
 /-- `der::read_secret_int` takes what `read_int` does: its masks compute the
 same test. -/
 theorem read_secret_int_spec (input : Slice U8) :
@@ -210,22 +243,22 @@ theorem read_secret_int_spec (input : Slice U8) :
         subst this
         have hw : core.num.U8.wrapping_sub 0#u8 0#u8 = 0#u8 := by decide
         by_cases ha : a = 0#u8
-        · simp [hw, ha, low.ct.into_public, low.ct.is_zero, Takes, readInt, h, hc, minimalInt, hb,
+        · simp [hw, ha, low.ct.into_public, is_zero_eq, Takes, readInt, h, hc, minimalInt, hb,
             lift]
         · have ha' : a.val ≠ 0 := fun h => ha (UScalar.eq_of_val_eq (by simp [h]))
-          simp [hw, low.ct.into_public, low.ct.is_zero, Takes, readInt, h, hc, minimalInt, hb, lift,
+          simp [hw, low.ct.into_public, is_zero_eq, Takes, readInt, h, hc, minimalInt, hb, lift,
             ha']
       · have : i = 1#u8 := UScalar.eq_of_val_eq (by simp [hi]; omega)
         subst this
         have hw : core.num.U8.wrapping_sub 0#u8 1#u8 = 255#u8 := by decide
         by_cases ha : a = 255#u8
-        · simp [hw, ha, low.ct.into_public, low.ct.is_zero, Takes, readInt, h, hc, minimalInt, hb,
+        · simp [hw, ha, low.ct.into_public, is_zero_eq, Takes, readInt, h, hc, minimalInt, hb,
             lift]
         · have ha' : a.val ≠ 255 := fun h => ha (UScalar.eq_of_val_eq (by simp [h]))
           have hx : a.val ^^^ 255 ≠ 0 := fun h => ha' (by
             have := congrArg (· ^^^ 255) h
             simpa [Nat.xor_assoc, Nat.xor_self, Nat.xor_zero, Nat.zero_xor] using this)
-          simp [hw, low.ct.into_public, low.ct.is_zero, Takes, readInt, h, hc, minimalInt, hb, lift,
+          simp [hw, low.ct.into_public, is_zero_eq, Takes, readInt, h, hc, minimalInt, hb, lift,
             ha', hx]
   · simp_all [Takes, readInt]
 

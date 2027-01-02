@@ -1027,8 +1027,8 @@ args = [
 # namespace, so one proof under `proofs/Rind/Der/` covers them all. Aeneas's
 # usize is of either width. SPKI's and RFC 8410's PKCS#8's encoders are
 # translated too, as is `asn1::der::write_uint_pair`, an RSA public key's.
-# `low::ct`, which reads a private key's INTEGERs, is opaque, and
-# `FunsExternal.lean` models what they call.
+# `low::ct`, which reads a private key's INTEGERs, is translated but for its value
+# barrier, `opaque_u64`, which `FunsExternal.lean` models.
 [[translation]]
 name = "Der"
 aeneas_defaults = true
@@ -1057,6 +1057,8 @@ args = [
     "--start-from crate::high::asn1::oid::secp384r1",
     "--start-from crate::high::asn1::oid::secp521r1",
     "--opaque crate::low",
+    "--include crate::low::ct",
+    "--opaque crate::low::ct::opaque_u64",
 ]
 
 # `ReuseCache`, in a translation of its own that every target's families call:
