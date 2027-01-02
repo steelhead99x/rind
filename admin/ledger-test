@@ -396,6 +396,10 @@ class RenderTests(unittest.TestCase):
         with patch.dict(main.__globals__, render=unittest.mock.Mock(side_effect=SystemExit("bad evidence"))):
             with self.assertRaisesRegex(SystemExit, "bad evidence"):
                 run("check")
+        unlinked = ValueError("rind.x: footnote ³ (abi) names no source")
+        with patch.dict(LEDGER["check_footnotes"].__globals__, read_summary=unittest.mock.Mock(side_effect=unlinked)):
+            with self.assertRaisesRegex(SystemExit, "names no source"):
+                run("check")
         audit.write_text("[ledger](proofs/docs/ledger.md)")
         with self.assertRaisesRegex(SystemExit, r"overview\.md does not link"):
             run("check")

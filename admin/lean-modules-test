@@ -871,7 +871,7 @@ set_option /- comment -/ maxHeartbeats 1_000_000 in
                 "axioms": {},
                 "blockers": ["Rind.New"] if name in changed else [],
                 "location": ["Rind.Test", "proofs/Rind/Abi.lean"],
-                "trust": [],
+                "trust": {},
                 "upstream": [],
             }
             for name in names
@@ -972,6 +972,14 @@ set_option /- comment -/ maxHeartbeats 1_000_000 in
     all_rows["rind.example.keep"]["assumes"] = [{"assumption": "P", "by": ["rind.aarch64.copied"]}]
     save_summary(root / snapshot, inputs, all_rows)
     assert select()["policy"] == [snapshot]
+    # New footnote sources alone rerun only the rows that name them.
+    record(*pins, changed=["rind.example.keep"])
+    rows = select()
+    inputs, all_rows = load_summary(root / snapshot)
+    all_rows["rind.example.keep"]["trust"] = {"abi": ["proofs/Rind/Goals.lean:A.Term"]}
+    save_summary(root / snapshot, inputs, all_rows)
+    assert "sources" in json.loads(shared.read_text())
+    assert select() == rows and "verdicts-full" not in rows["check"], (select(), rows)
     restore(pinned)
     record(*pins, changed=["rind.aarch64.copied"])
     assert select()["check"] == ["verdicts-full"]

@@ -3,7 +3,7 @@
 // that is missing from here.
 import { ledgerPages } from "./ledger";
 import { rigor } from "./rigor";
-import { axiomGroupsMarkdown, foundationsPage, groupAxioms, leanFence } from "./foundations";
+import { axiomGroupsMarkdown, foundationsPage, groupAxioms, leanFence, sourcesMarkdown } from "./foundations";
 import { fromPages } from "./from";
 import { benchmarks } from "./benchmarks";
 import * as how from "./how";
@@ -29,7 +29,10 @@ export interface Page {
 // The LLM-generated proof project a text names, if any. Rind owns the code it
 // vendors from them, so no page credits one (AGENTS.md). admin/audit's
 // LLM_PROJECT holds the README to the same names.
-export const llmProject = (text: string) => text.match(/verified-garbage|\bBAIF\b|Beneficial[- ]AI/i)?.[0];
+// A link may still target rind's copy of their files, by its path: footnotes ¹
+// and ² must link the instruction models it holds.
+const vendored = new RegExp(`(href="|\\]\\()${repoUrl}/blob/main/proofs/verified-garbage/`, "g");
+export const llmProject = (text: string) => text.replace(vendored, "$1").match(/verified-garbage|\bBAIF\b|Beneficial[- ]AI/i)?.[0];
 
 // The Markdown twin's path: `/` has no name of its own, so it is `/index.md`.
 export const twinPath = (page: Page) => (page.path === "/" ? "/index.md" : `${page.path}.md`);
@@ -96,7 +99,7 @@ export function auditMarkdown(a: verified.Audit, checked = verified.replay): str
 		`The [proof inventory](${repoUrl}/blob/main/benchmarks/verified/) describes ${a.scope}.`,
 		"## Trust-base footnotes",
 		...(a.footnotes.length
-			? a.footnotes.map((f) => `- **${f.symbol} ${f.title}**: ${f.description}`)
+			? a.footnotes.map((f) => `- **${f.symbol} ${f.title}**: ${f.description}\n${sourcesMarkdown(f.sources, "  ")}`)
 			: ["**Audited upstream foundations only** — this proof triggers no non-upstream trust-base footnotes."]),
 		"## Replay",
 		a.replay ? `The last full replay [passed on ${a.replay.date}](${a.replay.url}) at \`${a.replay.commit}\`.` : "This build has no record of a passing full replay.",

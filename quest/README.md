@@ -9,7 +9,7 @@ milestones ordered by priority.
 
 m0 holds urgent fixes, credibility/scope cuts, active `0.6.0` release blockers, and ready formal-verification velocity work: security advisories, broken CI,
 anything that breaks MoQ on a published rind, a published adapter that diverges
-from its upstream, immediate `README.md` positioning and proof-link cleanup ([readme-positioning-and-checked-claims](/quest/m0/readme-positioning-and-checked-claims.md), [link-non-audited-proofs](/quest/m0/link-non-audited-proofs.md)),
+from its upstream, immediate `README.md` positioning and proof-link cleanup ([readme-positioning-and-checked-claims](/quest/m0/readme-positioning-and-checked-claims.md)),
 ready work that speeds up proofs and trims CI/test drag (`proof-speed`, `ci-speed`), and rind's side of the
 shared release pilot (`release-gate`). m1 holds hot-tier proof-trust
 foundations (minimizing untrusted Lean LOC, publicly maintained upstream

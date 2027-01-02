@@ -859,7 +859,7 @@ def evidence(*blockers, assumes=(), axioms=None, trust=(), upstream=(), location
         "axioms": dict(axioms or {}),
         "blockers": list(blockers),
         "location": list(location or ["Rind.X86_64.Sha3", "proofs/Rind/X86_64/Sha3.lean"]),
-        "trust": list(trust),
+        "trust": {tag: ["proofs/lakefile.toml"] for tag in trust},
         "upstream": list(upstream),
     }
 
@@ -1064,10 +1064,13 @@ class Verified(unittest.TestCase):
         self.assertEqual(audit["axiom_count"], 2)
         self.assertEqual(audit["custom_axiom_count"], 1)
         self.assertEqual([f["id"] for f in audit["footnotes"]], ["cosim-isa", "abi"])
+        link = {"label": "lakefile.toml", "href": "https://github.com/kixel-ai/rind/blob/main/proofs/lakefile.toml", "names": []}
+        self.assertEqual([f["sources"] for f in audit["footnotes"]], [[link], [link]])
         self.assertNotRegex(json.dumps(audit), r"(?i)verified-garbage|\bBAIF\b|Beneficial[- ]AI")
         catalog = br.foundation_catalog([audit])
         self.assertFalse(catalog["axiom_categories"][0]["upstream"])
         self.assertEqual(len(catalog["footnotes"]), len(lean_foundations.TRUST_FOOTNOTES))
+        self.assertEqual({f["id"]: f["sources"] for f in catalog["footnotes"] if f["sources"]}, {"cosim-isa": [link], "abi": [link]})
         self.assertEqual([s["id"] for s in catalog["axiom_sections"]], ["unaudited", "mixed", "audited"])
         self.assertTrue(all(s["axioms"] > 0 for s in catalog["axiom_sections"]))
         self.assertEqual(len(catalog["checkmark_axioms"]), 2)
@@ -1075,6 +1078,26 @@ class Verified(unittest.TestCase):
         self.assertEqual(catalog["upstream_axiom_count"], 1)
         self.assertEqual(catalog["checkmark_axioms"][0]["audits"], [{"slug": audit["slug"], "title": audit["title"]}])
         self.assertNotRegex(json.dumps(catalog), r"(?i)verified-garbage|\bBAIF\b|Beneficial[- ]AI")
+
+    def test_a_footnotes_sources_group_by_file(self):
+        vendored = "proofs/verified-garbage/ArmPilot/Machine.lean"
+        base = "https://github.com/kixel-ai/rind/blob/main/"
+        self.assertEqual(br.source_links([f"{ABI_AXIOM['file']}:b", vendored, f"{ABI_AXIOM['file']}:a"]), [
+            {"label": "Rind/X86_64/Abi/Sha1.lean", "href": base + ABI_AXIOM["file"], "names": ["a", "b"]},
+            {"label": "ArmPilot/Machine.lean", "href": base + vendored, "names": []},
+        ])
+
+    def test_an_unlinked_footnote_fails(self):
+        import lean_dependencies
+        for trust, why in [
+            ({"abi": []}, "invalid Lean evidence"),
+            ({"abi": ["proofs/Gone.lean:rind.x"]}, "footnote ³ .* names proofs/Gone.lean:rind.x, which this repository does not hold"),
+        ]:
+            with self.subTest(trust=trust), tempfile.TemporaryDirectory() as directory:
+                summary = pathlib.Path(directory) / "lean-proofs"
+                lean_dependencies.save_summary(summary, "0" * 64, {"rind.ok": evidence() | {"trust": trust}})
+                with self.assertRaisesRegex(ValueError, why):
+                    lean_dependencies.read_summary({"rind.ok"}, check_inputs=False, path=summary)
 
     def test_a_statement_is_its_own_copys_with_the_premises_in_scope(self):
         """A copy's edits show: Mcu's proof bounds what its template leaves wider."""

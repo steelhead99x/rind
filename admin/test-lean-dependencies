@@ -658,7 +658,7 @@ with (
         for theorem, (want_trust, want_axioms) in expected_api.items():
             row = evidence[qualified(theorem)]
             assert row["blockers"] == [], (theorem, row["blockers"])
-            assert row["trust"] == want_trust, (theorem, row["trust"], want_trust)
+            assert list(row["trust"]) == want_trust, (theorem, row["trust"], want_trust)
             assert sorted(row["axioms"]) == want_axioms, (theorem, sorted(row["axioms"]), want_axioms)
             assert row["location"] == ["Rind.Api", "proofs/Rind/Api.lean"], (theorem, row["location"])
 
@@ -682,12 +682,17 @@ with (
         # Round-trip summary save/load and tamper detection.
         summary_path = root / "summary"
         save_summary(summary_path, "0" * 64, evidence)
+        refused(lambda: read_summary(roots, check_inputs=False, path=summary_path), "which this repository does not hold")
+        fixture_files = frozenset(f"proofs/{p.relative_to(root)}" for p in root.rglob("*.lean")) | lean_foundations.committed_files()
+        committed_sources = patch.object(lean_dependencies, "committed_files", lambda: fixture_files)
+        committed_sources.start()
         assert read_summary(roots, check_inputs=False, path=summary_path) == evidence
         for theorem, row in evidence.items():
             assert valid_evidence(row | {"axioms": sorted(row["axioms"])}), (theorem, row)
         shared = summary_path / "shared.json"
         shared.write_text(shared.read_text().replace("bignum_eq_spec_generated", "bignum_eq_tampered"))
         refused(lambda: read_summary(roots, check_inputs=False, path=summary_path), "invalid Lean evidence")
+        committed_sources.stop()
 
         # Multi-worker parity matches single-worker output (in its own interpreter for spawn platforms).
         pooled = (
@@ -753,7 +758,11 @@ rows = [
 with patch.object(lean_foundations, "STATED_MODULES", {**fixture_modules, "shared": frozenset()}):
     assert rows_graph(rows).classify([("root",)])[0] == {("root",): ["unclassified module Rind.Api"]}
 trust_root = rows_graph(rows).classify([("root",), ("ring",)])[2][("root",)]
-assert trust_root == ["sail", "cosim-isa", "hand-model"], trust_root
+assert trust_root == {
+    "sail": ["proofs/verified-garbage/ArmPilot/Left.lean"],
+    "cosim-isa": ["proofs/verified-garbage/RindIsa/X86_64/Right.lean"],
+    "hand-model": ["proofs/Rind/X86_64/Simd.lean:far"],
+}, trust_root
 assert rows_graph(rows).paths(("root",))["trust:hand-model"]["path"] == [
     "Rind.Api.root", "ArmPilot.Left.left", "Rind.X86_64.Simd.far"
 ]
@@ -770,7 +779,7 @@ def stated_trust(*definitions):
     declared = [(*key.partition(":")[::2], uses) for key, *uses in definitions]
     rows = [(["Rind", "Api"], ["claim"], "theorem", [declared[0][1].split(".")], [])]
     rows += [(module.split("."), name.split("."), "definition", [], [use.split(".") for use in uses]) for module, name, uses in declared]
-    return Graph(rows, allowed_axioms=frozenset()).classify([("claim",)])[2][("claim",)]
+    return list(Graph(rows, allowed_axioms=frozenset()).classify([("claim",)])[2][("claim",)])
 
 
 @contextmanager
@@ -994,7 +1003,7 @@ with tempfile.TemporaryDirectory() as directory:
     everything = {lean_module(name) for name in scoped_tree if name.startswith("proofs/")}
     committed_ev, _, _ = scoped_evidence(base, scoped_root / "base-out", everything, scoped_root / "base-build")
     assert [r["by"] for r in committed_ev["rind.x86_64.useKey"]["assumes"]] == [["rind.x86_64.newKey"]], committed_ev
-    assert committed_ev["rind.x86_64.rests"]["trust"] == ["hand-model"], committed_ev
+    assert list(committed_ev["rind.x86_64.rests"]["trust"]) == ["hand-model"], committed_ev
     summary = base / "benchmarks/lean-proofs"
     save_summary(summary, "0" * 64, committed_ev)
     git(base, "add", "benchmarks/lean-proofs")

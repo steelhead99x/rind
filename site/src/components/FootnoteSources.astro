@@ -1,0 +1,41 @@
+---
+// The files and declarations behind a trust-base footnote.
+import type { FootnoteSource } from "../lib/benchmarks";
+import { countSources } from "../lib/foundations";
+
+interface Props {
+	sources: FootnoteSource[];
+}
+
+const { sources } = Astro.props;
+---
+
+<details class="sources" open={sources.length <= 4}>
+	<summary>{countSources(sources)}</summary>
+	<ul>
+		{sources.map((s) => (
+			<li>
+				<a href={s.href}><code>{s.label}</code></a>
+				{s.names.length > 0 && <>: {s.names.map((name, i) => <>{i > 0 && ", "}<code>{name}</code></>)}</>}
+			</li>
+		))}
+	</ul>
+</details>
+
+<style>
+	.sources {
+		margin-top: 0.35rem;
+		font-size: 0.92rem;
+	}
+	summary {
+		cursor: pointer;
+		color: var(--muted);
+	}
+	ul {
+		margin: 0.35rem 0 0;
+		padding-left: 1.1rem;
+	}
+	li {
+		overflow-wrap: anywhere;
+	}
+</style>

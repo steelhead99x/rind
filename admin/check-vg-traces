@@ -220,7 +220,7 @@ def trace_errors(roots, exist, theorems, traced=TRACED, ctgrind=CTGRIND, public=
                 "a trace is retired only through GROUNDED"
             )
         for routine, theorem in grounded[arch].items():
-            evidence = theorems.get(theorem, {"blockers": ["no recorded theorem"], "assumes": [], "trust": []})
+            evidence = theorems.get(theorem, {"blockers": ["no recorded theorem"], "assumes": [], "trust": {}})
             # A footnoted model still earns a ✓, but is unaudited, so it retires no trace.
             if rests := [*evidence["blockers"], *evidence["trust"], *(a["assumption"] for a in evidence["assumes"])]:
                 found.append(f"{routine} is GROUNDED on {arch}, but `{theorem}` rests on {', '.join(rests)}")
@@ -245,10 +245,10 @@ def sde_matrix_rows(workflow_text):
 
 def self_test():
     evidence = {
-        "ungrounded": {"blockers": ["VG"], "assumes": [], "trust": []},
-        "footnoted": {"blockers": [], "assumes": [], "trust": ["cosim-isa"]},
-        "conditional": {"blockers": [], "assumes": [{"assumption": "Runs", "by": []}], "trust": []},
-        "sound": {"blockers": [], "assumes": [], "trust": []},
+        "ungrounded": {"blockers": ["VG"], "assumes": [], "trust": {}},
+        "footnoted": {"blockers": [], "assumes": [], "trust": {"cosim-isa": ["proofs/Foundations/Isa/Observer.lean"]}},
+        "conditional": {"blockers": [], "assumes": [{"assumption": "Runs", "by": []}], "trust": {}},
+        "sound": {"blockers": [], "assumes": [], "trust": {}},
     }
     empty = set()
     checks = [

@@ -298,6 +298,10 @@ directly on `rind.kixel.me`:
    (`²`), ABI call axioms (`³`), Rind-authored specs (`⁴`), Rind/forked HOL
    Light proofs (`⁵`), or SIMD/Rust hand models (`⁶`). A plain `✓` rests solely
    on Lean, Mathlib, Aeneas/Charon, and unmodified audited upstream foundations.
+   `benchmarks/lean-proofs/` records the files and declarations behind each
+   footnote, and `/verified/<id>` and `/foundations` link them.
+   `admin/bench-report check` and `admin/ledger check` fail if a footnote names
+   none, or one the repository lacks.
 
 To add a new `✓`, add the pinned theorems in `benchmarks/verified/*.toml`, add
 witnesses in `Checks/*Witnesses.lean`, allowlist any new axiom in

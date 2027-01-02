@@ -47,7 +47,7 @@ def proof(*blockers, assumes=(), axioms=None, trust=(), upstream=(), location=No
         "axioms": dict(axioms or {}),
         "blockers": sorted(blockers),
         "location": list(location or ["Rind.Test", "proofs/Rind/Abi.lean"]),
-        "trust": list(trust),
+        "trust": {tag: ["proofs/lakefile.toml"] for tag in trust},
         "upstream": sorted(upstream),
     }
 
@@ -207,7 +207,7 @@ class Changed(unittest.TestCase):
             ("rind.user", proof("Rind.Old", assumes=[needs("P", "rind.prover", parts=[needs("P", "rind.prover")])]), "assumes differ only in structure"),
             ("rind.other", proof("Rind.Old"), "+ blockers Rind.Old"),
             ("rind.other", proof(axioms={"Rind.X:x": AXIOM}), "+ axioms Rind.X:x"),
-            ("rind.other", proof(trust=["abi"]), "+ trust abi"),
+            ("rind.other", proof(trust=["abi"]), "+ trust abi, from proofs/lakefile.toml"),
             ("rind.other", proof(upstream=["Kraken"]), "+ upstream Kraken"),
             ("rind.prover", proof(), "- blockers Rind.Old"),
         ]:

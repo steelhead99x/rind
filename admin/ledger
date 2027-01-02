@@ -46,6 +46,7 @@ import bisect, collections, functools, json, pathlib, re, runpy, shutil, subproc
 
 import lean_registry
 from lean_axioms import load_allowed
+from lean_dependencies import read_summary, theorem_roots
 from lean_foundations import (
     AUDITED_FOUNDATIONS,
     COMPUTING_HAND_MODELS,
@@ -64,6 +65,7 @@ from lean_foundations import (
     within,
 )
 from lean_source import strip
+from verified import load as load_verified_inventory
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOCS = ROOT / "proofs/docs"
@@ -708,11 +710,21 @@ def check_listed_definitions(root=ROOT):
         sys.exit(f"error: admin/lean_foundations.py lists definitions their sources lack: {', '.join(sorted(missing))}")
 
 
+def check_footnotes():
+    """Fail if a footnote of a pinned theorem names no source, or one this
+    repository lacks. Its evidence must hold, as `admin/bench-report` requires."""
+    try:
+        read_summary(theorem_roots(load_verified_inventory(ROOT / "benchmarks/verified")), check_inputs=False)
+    except (OSError, ValueError) as error:
+        sys.exit(f"error: {error}")
+
+
 def main():
     match sys.argv[1:]:
         case ["check"] | ["render", "--site"]:
             check_listed_definitions()
             check_vendored_and_translated()
+            check_footnotes()
             try:
                 check_stated_modules()
                 lean_registry.check()

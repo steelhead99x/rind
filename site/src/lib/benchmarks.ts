@@ -145,7 +145,20 @@ export interface TrustFootnote {
 	description: string;
 }
 
-export interface CatalogFootnote extends TrustFootnote {
+// A repository file behind a footnote, and the declarations of it that the
+// footnote is about, or none where it is about the whole file.
+export interface FootnoteSource {
+	label: string;
+	href: string;
+	names: string[];
+}
+
+// A footnote with what triggered it: in one proof, or in every ✓ proof.
+export interface SourcedFootnote extends TrustFootnote {
+	sources: FootnoteSource[];
+}
+
+export interface CatalogFootnote extends SourcedFootnote {
 	count: number;
 }
 
@@ -247,7 +260,7 @@ export interface Audit {
 	axiom_count: number;
 	custom_axiom_count: number;
 	axiom_loc: number;
-	footnotes: TrustFootnote[];
+	footnotes: SourcedFootnote[];
 	upstream: { name: string; owner: string; pin: string; revision: string; link: string }[];
 	replay: { commit: string; date: string; url: string } | null;
 	hol_light: "used" | "not used";

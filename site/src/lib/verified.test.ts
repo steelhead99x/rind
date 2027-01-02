@@ -71,6 +71,10 @@ test("every full Rind proof has an audit with its kernel verdicts and verbatim a
 		expect(audit.claim).toContain("Functional correctness and Rust panic-freedom");
 		expect(audit.claim).toContain("entry checks must pass");
 		expect(llmProject(page)).toBeUndefined();
+		for (const f of audit.footnotes) {
+			expect(f.sources.length).toBeGreaterThan(0);
+			for (const s of f.sources) expect(page).toContain(`[\`${s.label}\`](${s.href})`);
+		}
 		expect(audit.theorems.length).toBeGreaterThan(0);
 		for (const t of audit.theorems) {
 			const arch = t.name.split(".")[1];
@@ -171,6 +175,10 @@ test("foundations group Rind/ABI axioms first and expose the /foundations catalo
 	expect(axiomTotals.all).toBeGreaterThan(0);
 	expect(axiomTotals.custom).toBeGreaterThan(0);
 	expect(catalog.footnotes).toHaveLength(6);
+	for (const f of catalog.footnotes) {
+		expect(f.sources.length > 0).toBe(f.count > 0);
+		for (const s of f.sources) expect(md).toContain(`[\`${s.label}\`](${s.href})`);
+	}
 	expect(catalog.rind_specs.length).toBeGreaterThan(0);
 	expect(catalog.hand_models.length).toBeGreaterThan(0);
 	expect(llmProject(md)).toBeUndefined();
@@ -182,6 +190,12 @@ test("foundations group Rind/ABI axioms first and expose the /foundations catalo
 test("finds an LLM-generated project's name", () => {
 	for (const name of ["verified-garbage", "Verified-Garbage", "BAIF", "Beneficial AI"]) expect(llmProject(`Proven by ${name}'s Lean.`)).toBe(name);
 	for (const text of ["curve25519-dalek", "s2n-bignum", "baifs"]) expect(llmProject(text)).toBeUndefined();
+	// Only the target of a link into rind's own copy may hold one.
+	const copy = "https://github.com/kixel-ai/rind/blob/main/proofs/verified-garbage/";
+	for (const text of [`[\`X.lean\`](${copy}X.lean)`, `<a href="${copy}X.lean">X.lean</a>`]) expect(llmProject(text)).toBeUndefined();
+	for (const text of [`See ${copy}X.lean`, `[${copy}X.lean](${copy}X.lean)`, "<a href=\"https://github.com/pyca/verified-garbage\">X</a>"]) {
+		expect(llmProject(text)).toBe("verified-garbage");
+	}
 });
 
 test("progress counts every timed primitive cell across benchmark hosts", () => {

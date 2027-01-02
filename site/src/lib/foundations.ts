@@ -6,6 +6,7 @@ import {
 	type AuditAxiom,
 	type AxiomCategory,
 	type CatalogAxiom,
+	type FootnoteSource,
 	type LedgerAxiomSection,
 	provenGlyph,
 	report,
@@ -18,6 +19,17 @@ import { repoUrl } from "./repo";
 export const catalog = report.foundation_catalog;
 export const axiomCategories = catalog.axiom_categories;
 export const footnotes = catalog.footnotes;
+
+export function countSources(sources: FootnoteSource[]): string {
+	const names = sources.reduce((n, s) => n + s.names.length, 0);
+	const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+	return names ? `${count(names, "declaration")} in ${count(sources.length, "file")}` : count(sources.length, "file");
+}
+
+export const sourcesMarkdown = (sources: FootnoteSource[], indent = ""): string =>
+	sources
+		.map((s) => `${indent}- [\`${s.label}\`](${s.href})${s.names.length ? `: ${s.names.map((n) => `\`${n}\``).join(", ")}` : ""}`)
+		.join("\n");
 
 export interface AxiomGroup<T extends AuditAxiom = AuditAxiom> {
 	category: AxiomCategory;
@@ -167,6 +179,10 @@ export const foundationsPage: Page = {
 				["Footnote", "Short label", `${checkmarkStats.glyph} proofs`, "What it discloses"],
 				footnotes.map((f) => [f.symbol, f.short, String(f.count), f.description]),
 			),
+			...footnotes.filter((f) => f.sources.length).flatMap((f) => [
+				`<a id="footnote-${f.id}"></a>\n\n### ${f.symbol} ${f.title}`,
+				sourcesMarkdown(f.sources),
+			]),
 			"## Axioms behind proven operations",
 		];
 		if (checkmarkAxiomGroups.length === 0) {

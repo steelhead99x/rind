@@ -23,9 +23,11 @@ from lean_foundations import (
     ENVIRONMENT,
     INPUT_PRECONDITIONS,
     TARGETS,
+    TRUST_FOOTNOTE_BY_ID,
     TRUST_FOOTNOTE_ORDER,
     check_declared,
     check_inventory,
+    committed_files,
     committed,
     copied,
     lean_path,
@@ -368,6 +370,27 @@ class Graph:
             for dep in bodies:
                 yield dep, stated and kind == "definition"
 
+    def trust_sources(self, name, stated):
+        """Each trust footnote that a declaration visited one way triggers, with
+        what it discloses: a file of this repository, as `path`, or one of its
+        declarations, as `path:name`. An instruction model is disclosed by file."""
+        for owner, kind, _, _ in self.declarations[name]:
+            axiom = kind == "axiom" and name not in STANDARD
+            if not (stated or axiom):
+                continue
+            rel = source_file(owner)
+            chains = lineages(format_name(owner), self.tracked) if rel.startswith(GENERATED) else ()
+            files = {lean_path(chain[0]) for chain in chains} or {f"proofs/{rel}"}
+            tags = module_trust_tags(owner, name, kind, f"proofs/{rel.removeprefix(GENERATED)}")
+            for tag in tags:
+                named = axiom or tag in ("rind-spec", "hand-model")
+                yield from ((tag, f"{file}:{declares(name)}" if named else file) for file in files)
+            if axiom and (known := self.kind_of(owner, name)):
+                _, axiom_tags, _, reference = known
+                for tag in axiom_tags - tags:
+                    # A HOL Light axiom's Lean file is generated from the proof.
+                    yield from [(tag, reference)] if tag == "rind-hol" else ((tag, f"{file}:{declares(name)}") for file in files)
+
     def start(self, root):
         return (root, True)
 
@@ -421,9 +444,11 @@ class Graph:
         return [format_name(owner), committed_file]
 
     def classify(self, roots):
-        """Propagate blockers, axioms, trust footnotes, and upstream foundations
-        in one fixed-point pass over the dependency graph."""
+        """Propagate blockers, axioms, trust footnotes' sources, and upstream
+        foundations in one fixed-point pass over the dependency graph."""
         order = self.visit(roots)
+        # Most declarations reach the same few sets, each of thousands of bits.
+        shared = {}
         blocker_idx, axiom_idx, trust_idx, up_idx = {}, {}, {}, {}
         axiom_records = {}
         b_reach, a_reach, t_reach, u_reach = {}, {}, {}, {}
@@ -441,20 +466,16 @@ class Graph:
                     am |= bit(axiom_idx, key)
                     if key not in axiom_records:
                         axiom_records[key] = self.axiom_record(owner, name)[1]
-                    _, ax_trust, ax_up, _ = known
-                    for tag in ax_trust:
-                        tm |= bit(trust_idx, tag)
-                    for up in ax_up:
+                    for up in known[2]:
                         um |= bit(up_idx, up)
                 if stated or (kind == "axiom" and name not in STANDARD):
-                    rel = f"proofs/{source_file(owner).removeprefix(GENERATED)}"
-                    for tag in module_trust_tags(owner, name, kind, rel):
-                        tm |= bit(trust_idx, tag)
                     for up in module_upstream(owner):
                         um |= bit(up_idx, up)
+            for source in self.trust_sources(name, stated):
+                tm |= bit(trust_idx, source)
             b_reach[name, stated] = bm
             a_reach[name, stated] = am
-            t_reach[name, stated] = tm
+            t_reach[name, stated] = shared.setdefault(tm, tm)
             u_reach[name, stated] = um
 
         changed = True
@@ -468,17 +489,17 @@ class Graph:
                     tm |= t_reach[dep]
                     um |= u_reach[dep]
                 if bm != b_reach[node] or am != a_reach[node] or tm != t_reach[node] or um != u_reach[node]:
-                    b_reach[node], a_reach[node], t_reach[node], u_reach[node] = bm, am, tm, um
+                    b_reach[node], a_reach[node], t_reach[node], u_reach[node] = bm, am, shared.setdefault(tm, tm), um
                     changed = True
 
-        def unpack(index, reach, key_fn=None):
-            names = sorted(index, key=key_fn)
+        def unpack(index, reach):
+            names = sorted(index)
             return {root: [n for n in names if reach[self.start(root)] >> index[n] & 1] for root in roots}
 
         return (
             unpack(blocker_idx, b_reach),
             unpack(axiom_idx, a_reach),
-            unpack(trust_idx, t_reach, key_fn=lambda t: TRUST_FOOTNOTE_ORDER.get(t, 99)),
+            {root: by_footnote(sources) for root, sources in unpack(trust_idx, t_reach).items()},
             unpack(up_idx, u_reach),
             axiom_records,
         )
@@ -493,17 +514,11 @@ class Graph:
             for owner, reason in self.blockers(*node):
                 if reason not in found:
                     found[reason] = {"declaration": format_name(owner + name), "path": self.path(came_from, node)}
-            for owner, kind, _, _ in self.declarations[name]:
-                tags = set()
-                if kind == "axiom" and name not in STANDARD and (known := self.kind_of(owner, name)):
-                    tags |= known[1]
-                if stated or (kind == "axiom" and name not in STANDARD):
-                    rel = f"proofs/{source_file(owner).removeprefix(GENERATED)}"
-                    tags |= module_trust_tags(owner, name, kind, rel)
-                for tag in sorted(tags):
-                    label = f"trust:{tag}"
-                    if label not in found:
-                        found[label] = {"declaration": format_name(owner + name), "path": self.path(came_from, node)}
+            for tag in sorted({tag for tag, _ in self.trust_sources(name, stated)}):
+                label = f"trust:{tag}"
+                if label not in found:
+                    owner = self.declarations[name][0][0]
+                    found[label] = {"declaration": format_name(owner + name), "path": self.path(came_from, node)}
             for dep in sorted(set(self.successors(*node)), key=lambda d: (format_name(d[0]), d[1])):
                 if dep not in came_from:
                     came_from[dep] = node
@@ -516,6 +531,24 @@ class Graph:
             names.append(format_name(self.declarations[node[0]][0][0] + node[0]))
             node = came_from[node]
         return names[::-1]
+
+
+def by_footnote(sources):
+    """`(footnote, source)` pairs as each footnote's sorted sources."""
+    found = defaultdict(set)
+    for tag, source in sources:
+        found[tag].add(source)
+    return {tag: sorted(found[tag]) for tag in sorted(found, key=TRUST_FOOTNOTE_ORDER.__getitem__)}
+
+
+def unlinked(trust, files):
+    """Each footnote that names no source, and each source not in `files`."""
+    for tag, sources in trust.items():
+        if not sources:
+            yield f"footnote {TRUST_FOOTNOTE_BY_ID[tag].symbol} ({tag}) names no source"
+        for source in sources:
+            if source.partition(":")[0] not in files:
+                yield f"footnote {TRUST_FOOTNOTE_BY_ID[tag].symbol} ({tag}) names {source}, which this repository does not hold"
 
 
 def replay_groups(directory, sources=ROOT / "proofs"):
@@ -593,7 +626,7 @@ def evidence_of(directory, roots, declared=None, sources=ROOT / "proofs", owners
             for theorem, found in group.blockers.items():
                 blockers.setdefault(theorem, set()).update(found)
                 axioms.setdefault(theorem, set()).update(group.axioms[theorem])
-                trust.setdefault(theorem, set()).update(group.trust[theorem])
+                trust.setdefault(theorem, set()).update((tag, source) for tag, sources in group.trust[theorem].items() for source in sources)
                 up.setdefault(theorem, set()).update(group.upstream[theorem])
                 locations.setdefault(theorem, group.locations[theorem])
             if owners is not None:
@@ -619,7 +652,7 @@ def evidence_of(directory, roots, declared=None, sources=ROOT / "proofs", owners
             "axioms": {k: axiom_records[k] for k in sorted(axioms[root])},
             "blockers": sorted(blockers[root]),
             "location": locations[root],
-            "trust": sorted(trust[root], key=lambda t: TRUST_FOOTNOTE_ORDER.get(t, 99)),
+            "trust": by_footnote(trust[root]),
             "upstream": sorted(up[root]),
         }
         for root in sorted(roots)
@@ -939,15 +972,18 @@ def shard(name):
 
 
 def summary_files(inputs, evidence):
-    """One theorem or axiom per line. Store each axiom record once in
-    `shared.json`, even when referenced across multiple shards."""
-    records = {}
+    """One theorem or axiom per line. Store each axiom record, and each list of
+    a footnote's sources, once in `shared.json`, however many shards use it."""
+    records, listed = {}, {}
     groups = defaultdict(dict)
     groups["shared.json"] = {}
     for name, row in evidence.items():
         if isinstance(row.get("axioms"), dict):
             add_records(records, row["axioms"])
             row = row | {"axioms": sorted(row["axioms"])}
+        ids = {tag: f"{tag}-{checksum(sources)[:12]}" for tag, sources in row["trust"].items()}
+        listed.update((ids[tag], sources) for tag, sources in row["trust"].items())
+        row = row | {"trust": ids}
         groups[shard(name)][name] = row
 
     def section(title, rows):
@@ -959,10 +995,11 @@ def summary_files(inputs, evidence):
     files = {"meta.json": json.dumps({"inputs": inputs}) + "\n"}
     for path, rows in groups.items():
         is_shared = path == "shared.json"
-        digest = checksum([path, rows, *([inputs, records] if is_shared else [])])
+        digest = checksum([path, rows, *([inputs, records, listed] if is_shared else [])])
         sections = [f'  "checksum": "{digest}"']
         if is_shared:
             sections.append(section("axioms", records))
+            sections.append(section("sources", listed))
         sections.append(section("theorems", rows))
         files[path] = "{\n" + ",\n".join(sections) + "\n}\n"
     return files
@@ -1015,11 +1052,17 @@ def load_summary(path):
         raise invalid(path / "meta.json")
     evidence = {}
     records = {}
+    shared = json.loads(files.get("shared.json", "null"))
+    listed = shared.get("sources") if isinstance(shared, dict) else None
+    if not isinstance(listed, dict):
+        raise invalid(path / "shared.json")
     for name, text in files.items():
         if name == "meta.json":
             continue
         data = json.loads(text)
         rows = data.get("theorems") if isinstance(data, dict) else None
+        if isinstance(rows, dict):
+            rows = {theorem: with_sources(row, listed) for theorem, row in rows.items()}
         if (not isinstance(rows, dict) or rows.keys() & evidence.keys()
                 or not all(map(valid_evidence, rows.values())) or any(":" in t for t in rows)):
             raise invalid(path / name)
@@ -1049,9 +1092,21 @@ def read_summary(roots, *, check_inputs=True, path=None):
     if (theorems := set(evidence)) != roots:
         raise ValueError(f"{path}: invalid Lean evidence: benchmarks/verified/ pins other theorems, such as "
                          f"{min(theorems ^ roots)}. `just prove lean --changed` writes the right snapshot")
+    files = committed_files()
+    for theorem, row in evidence.items():
+        for why in unlinked(row["trust"], files):
+            raise ValueError(f"{path}: {theorem}: {why}")
     if check_inputs and inputs != input_digest(roots):
         raise ValueError(f"{path}: stale Lean evidence, proof inputs differ from this checkout. Run admin/prove lean")
     return evidence
+
+
+def with_sources(row, listed):
+    """A stored row with each footnote's sources in place of their key. One that
+    `listed` lacks gets None, which `valid_evidence` refuses."""
+    if not isinstance(row, dict) or not isinstance(row.get("trust"), dict):
+        return row
+    return row | {"trust": {tag: listed.get(key) if isinstance(key, str) else None for tag, key in row["trust"].items()}}
 
 
 def valid_evidence(e):
@@ -1078,7 +1133,8 @@ def valid_evidence(e):
         e.keys() == {"assumes", "axioms", "blockers", "location", "trust", "upstream"}
         and names(e["blockers"])
         and names(e["axioms"]) and e["axioms"] == sorted(set(e["axioms"]))
-        and names(e["trust"]) and all(t in TRUST_FOOTNOTE_ORDER for t in e["trust"])
+        and isinstance(e["trust"], dict) and e["trust"].keys() <= TRUST_FOOTNOTE_ORDER.keys()
+        and all(names(sources) and sources and sources == sorted(set(sources)) for sources in e["trust"].values())
         and names(e["upstream"]) and e["upstream"] == sorted(set(e["upstream"]))
         and valid_loc
         and isinstance(e["assumes"], list) and all(map(assumed, e["assumes"]))
@@ -1232,7 +1288,7 @@ def changes_to(old, new):
     def facts(e):
         lines = {f"blockers {b}" for b in e["blockers"]}
         lines.update(f"axioms {a}" for a in e["axioms"])
-        lines.update(f"trust {t}" for t in e["trust"])
+        lines.update(f"trust {t}, from {source}" for t, sources in e["trust"].items() for source in sources)
         lines.update(f"upstream {u}" for u in e["upstream"])
         for r in named(e["assumes"]):
             within_s = f", within {', '.join(r['within'])}" if "within" in r else ""
@@ -1326,7 +1382,7 @@ if __name__ == "__main__":
             print(json.dumps(ev, indent=2, sort_keys=True))
         else:
             for t in sorted(ev):
-                print(f"{t}: {len(ev[t]['axioms'])} axioms, trust={ev[t]['trust']}")
+                print(f"{t}: {len(ev[t]['axioms'])} axioms, trust={list(ev[t]['trust'])}")
                 for k in sorted(ev[t]["axioms"]):
                     print(f"  - {k} ({ev[t]['axioms'][k]['category']})")
         sys.exit()

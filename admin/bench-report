@@ -2038,7 +2038,7 @@ def load_verified(path=VERIFIED, *, check_inputs=False, summary=None):
         # Everything between this entry and a ✓, each named with its first theorem.
         blockers = {}
         axioms = {}
-        trust = set()
+        sources = collections.defaultdict(set)
         upstream = set()
         locations = {}
         for name in e["theorems"]:
@@ -2046,7 +2046,8 @@ def load_verified(path=VERIFIED, *, check_inputs=False, summary=None):
             for why in row["blockers"]:
                 blockers.setdefault(why, f"{name} rests on {why}" if why.startswith((UNCLASSIFIED, UNLISTED)) else f"{name} reaches unpermitted axiom {why}")
             axioms.update(row["axioms"])
-            trust.update(row["trust"])
+            for tag, found in row["trust"].items():
+                sources[tag].update(found)
             upstream.update(row["upstream"])
             locations[name] = row["location"]
         for name, assumed in open_assumptions(e["theorems"], evidence).items():
@@ -2055,7 +2056,8 @@ def load_verified(path=VERIFIED, *, check_inputs=False, summary=None):
         if status_of(e) == "full" and blockers:
             fail(f"{shown_path(path)}: entry {i}: {blockers[min(blockers)]}, mark it assumed with a note")
         e["axioms"] = axioms
-        e["footnotes"] = sorted(trust, key=lambda tag: TRUST_FOOTNOTE_ORDER[tag])
+        e["footnotes"] = sorted(sources, key=lambda tag: TRUST_FOOTNOTE_ORDER[tag])
+        e["footnote_sources"] = {tag: sorted(sources[tag]) for tag in e["footnotes"]}
         e["upstream"] = sorted(upstream)
         e["locations"] = locations
         e["blockers"] = sorted(blockers)
@@ -3329,7 +3331,7 @@ def family_comparison(data, hosts, *, highlights=False):
     lines.append("Functional correctness: ✓ fully proven · ? open hypothesis or caveat · ◐ partly proven · `-` no measurement")
     if used_footnotes:
         ordered_fns = [f for f in TRUST_FOOTNOTES if f.id in used_footnotes]
-        legend = " · ".join(f"{f.symbol} {f.short}" for f in ordered_fns)
+        legend = " · ".join(map(footnote_link, ordered_fns))
         lines.extend([
             "",
             f"Footnotes: {legend} — plain ✓ uses audited upstream foundations only. "
@@ -3548,6 +3550,25 @@ def audit_slug(entry):
     return entry["id"]
 
 
+def source_links(sources):
+    """A footnote's sources by file, each with its link and the declarations of
+    it that the footnote is about, or none where it is about the whole file."""
+    files = collections.defaultdict(list)
+    for source in sorted(sources):
+        file, _, name = source.partition(":")
+        files[file].extend([name] if name else [])
+    return [
+        # The label leaves out where rind keeps what it vendors, which the site may not name.
+        {"label": file.removeprefix("proofs/").removeprefix("verified-garbage/"), "href": f"https://github.com/{REPO}/blob/main/{file}", "names": names}
+        for file, names in files.items()
+    ]
+
+
+def footnote_link(footnote):
+    """A footnote's symbol, linked to what it means and every source behind it."""
+    return f"[{footnote.symbol} {footnote.short}](https://rind.kixel.me/foundations#footnote-{footnote.id})"
+
+
 def proof_audit(entry, replay):
     roots = entry["theorems"]
     proven = "; ".join(entry_claims(entry))
@@ -3574,7 +3595,10 @@ def proof_audit(entry, replay):
             item["upstream"] = sanitize_site_text(rec["upstream"])
         axioms.append(item)
     axioms.sort(key=lambda a: (AXIOM_CATEGORY_ORDER[a["category"]], a["key"]))
-    footnotes = [TRUST_FOOTNOTE_BY_ID[tag]._asdict() for tag in entry.get("footnotes", ())]
+    footnotes = [
+        TRUST_FOOTNOTE_BY_ID[tag]._asdict() | {"sources": source_links(entry["footnote_sources"][tag])}
+        for tag in entry.get("footnotes", ())
+    ]
     upstream_names = {"Lean", "Mathlib", "Aeneas", "Charon"} | set(entry.get("upstream", ()))
     pins = audit_pins()
     return {
@@ -3754,10 +3778,14 @@ def foundation_catalog(audits):
     proof-tree inventory of axioms, Rind-authored specs, and hand models."""
     dedup = {}
     fn_counts = collections.Counter()
+    fn_sources = collections.defaultdict(dict)
     for audit in audits:
         ref = {"slug": audit["slug"], "title": audit.get("title", audit["slug"])}
         for fn in audit.get("footnotes", []):
             fn_counts[fn["id"]] += 1
+            for source in fn["sources"]:
+                known = fn_sources[fn["id"]].setdefault(source["href"], source)
+                fn_sources[fn["id"]][source["href"]] = known | {"names": sorted({*known["names"], *source["names"]})}
         for a in audit.get("axioms", []):
             key = a["key"]
             if key not in dedup:
@@ -3773,7 +3801,7 @@ def foundation_catalog(audits):
     base = f"https://github.com/{REPO}/blob/main/"
     return {
         "footnotes": [
-            f._asdict() | {"count": fn_counts[f.id]}
+            f._asdict() | {"count": fn_counts[f.id], "sources": [fn_sources[f.id][href] for href in sorted(fn_sources[f.id])]}
             for f in TRUST_FOOTNOTES
         ],
         "axiom_categories": [c._asdict() for c in AXIOM_CATEGORIES],
@@ -4453,7 +4481,7 @@ def report(hosts, tiers, verified, gaps, checks=()):
         "[see every axiom and trust-base footnote](https://rind.kixel.me/foundations).",
         "",
         "Trust-base footnotes on ✓: "
-        + " · ".join(f"{f.symbol} {f.short}" for f in TRUST_FOOTNOTES)
+        + " · ".join(map(footnote_link, TRUST_FOOTNOTES))
         + " (plain ✓ rests on audited upstream foundations only).",
         "",
         f"{RIND_RULE} The coverage page also shows when Rind’s proofs last passed their scheduled recheck.",

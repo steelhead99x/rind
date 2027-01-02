@@ -401,11 +401,13 @@ def snapshot_refresh(before, after):
         return None
     old_checksum = old.pop("checksum", None)
     new_checksum = new.pop("checksum", None)
+    # Each key of `sources` is its list's digest, so a new list shows in the rows that use it.
+    relisted = old.pop("sources", None) != new.pop("sources", None)
     if old != new or a.keys() != b.keys():
         return None
     changed = {name for name in a if a[name] != b[name]}
     # A changed checksum with no changed evidence cannot be a refresh.
-    if not changed and old_checksum != new_checksum:
+    if not changed and old_checksum != new_checksum and not relisted:
         return None
     if any(a[name].get("assumes") != b[name].get("assumes") for name in changed):
         return None

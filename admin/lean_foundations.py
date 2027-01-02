@@ -634,6 +634,13 @@ def committed() -> frozenset[str]:
         ["git", "ls-files", "--cached", "--others", "--exclude-standard", "proofs"], cwd=ROOT, text=True).splitlines())
 
 
+@functools.cache
+def committed_files() -> frozenset[str]:
+    """Every file this checkout holds as a source."""
+    return frozenset(f for f in subprocess.check_output(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard"], cwd=ROOT, text=True).splitlines() if (ROOT / f).is_file())
+
+
 def lean_path(module: str) -> str:
     """The repo-relative file of a module of rind's."""
     return lean_copies.manifest().path(module)
