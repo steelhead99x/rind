@@ -1854,6 +1854,12 @@ def mark_with_footnotes(entry):
     return glyph
 
 
+def linked_mark(entry):
+    """An entry's mark for a table, a footnoted one linking what its footnotes rest on."""
+    mark = mark_with_footnotes(entry)
+    return f"[{mark}](https://rind.kixel.me/verified/{audit_slug(entry)})" if mark != mark_of(entry) else mark
+
+
 def trust_note(entry):
     """What a ✓ entry trusts past audited upstream work, in words."""
     if status_of(entry) != "full" or not entry.get("footnotes"):
@@ -2963,7 +2969,7 @@ def host_table(host, verified, order, checks=()):
             time = human(libs[lib])
             if lib == winner:
                 time = f"**{time}**"
-            cells.append(f"{time}{f' {mark_with_footnotes(proof)}' if proof else ''}")
+            cells.append(f"{time}{f' {linked_mark(proof)}' if proof else ''}")
             if lib == "rind":
                 cells.append(constant_time.text(constant_time_of(checks, row, host)))
         lines.append(f"| {label(row)} | " + " | ".join(cells) + " |")
@@ -3274,7 +3280,8 @@ def family_comparison(data, hosts, *, highlights=False):
         mark = ""
         if statuses == {"full"}:
             used_footnotes.update(fns)
-            mark = f" ✓{footnote_symbols(fns)}" if fns else " ✓"
+            # One cell can rest on several proofs, which the coverage page lists.
+            mark = f" [✓{footnote_symbols(fns)}](https://rind.kixel.me/verified#operations)" if fns else " ✓"
         elif statuses <= {"full", "assumed"}:
             mark = " ?"
         elif statuses != {None}:

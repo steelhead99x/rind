@@ -3,7 +3,7 @@
 // that is missing from here.
 import { ledgerPages } from "./ledger";
 import { rigor } from "./rigor";
-import { axiomGroupsMarkdown, foundationsPage, groupAxioms, leanFence, sourcesMarkdown } from "./foundations";
+import { axiomGroupsMarkdown, footnoteSources, foundationsPage, groupAxioms, leanFence, sourcesMarkdown } from "./foundations";
 import { fromPages } from "./from";
 import { benchmarks } from "./benchmarks";
 import * as how from "./how";
@@ -99,7 +99,7 @@ export function auditMarkdown(a: verified.Audit, checked = verified.replay): str
 		`The [proof inventory](${repoUrl}/blob/main/benchmarks/verified/) describes ${a.scope}.`,
 		"## Trust-base footnotes",
 		...(a.footnotes.length
-			? a.footnotes.map((f) => `- **${f.symbol} ${f.title}**: ${f.description}\n${sourcesMarkdown(f.sources, "  ")}`)
+			? a.footnotes.map((f) => `- **${f.symbol} ${f.title}**: ${f.description}\n${sourcesMarkdown(footnoteSources(f), "  ")}`)
 			: ["**Audited upstream foundations only** — this proof triggers no non-upstream trust-base footnotes."]),
 		"## Replay",
 		a.replay ? `The last full replay [passed on ${a.replay.date}](${a.replay.url}) at \`${a.replay.commit}\`.` : "This build has no record of a passing full replay.",

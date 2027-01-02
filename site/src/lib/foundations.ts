@@ -8,6 +8,7 @@ import {
 	type CatalogAxiom,
 	type FootnoteSource,
 	type LedgerAxiomSection,
+	type SourcedFootnote,
 	provenGlyph,
 	report,
 } from "./benchmarks";
@@ -24,6 +25,12 @@ export function countSources(sources: FootnoteSource[]): string {
 	const names = sources.reduce((n, s) => n + s.names.length, 0);
 	const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 	return names ? `${count(names, "declaration")} in ${count(sources.length, "file")}` : count(sources.length, "file");
+}
+
+// A footnote a proof carries must link what triggered it.
+export function footnoteSources(f: SourcedFootnote): FootnoteSource[] {
+	if (f.sources.length === 0) throw new Error(`footnote ${f.symbol} (${f.id}) links no source`);
+	return f.sources;
 }
 
 export const sourcesMarkdown = (sources: FootnoteSource[], indent = ""): string =>
@@ -179,9 +186,9 @@ export const foundationsPage: Page = {
 				["Footnote", "Short label", `${checkmarkStats.glyph} proofs`, "What it discloses"],
 				footnotes.map((f) => [f.symbol, f.short, String(f.count), f.description]),
 			),
-			...footnotes.filter((f) => f.sources.length).flatMap((f) => [
+			...footnotes.filter((f) => f.count).flatMap((f) => [
 				`<a id="footnote-${f.id}"></a>\n\n### ${f.symbol} ${f.title}`,
-				sourcesMarkdown(f.sources),
+				sourcesMarkdown(footnoteSources(f)),
 			]),
 			"## Axioms behind proven operations",
 		];

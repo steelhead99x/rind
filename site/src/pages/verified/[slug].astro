@@ -1,7 +1,7 @@
 ---
 import FootnoteSources from "../../components/FootnoteSources.astro";
 import Base from "../../layouts/Base.astro";
-import { groupAxioms } from "../../lib/foundations";
+import { footnoteSources, groupAxioms } from "../../lib/foundations";
 import { cell } from "../../lib/markdown";
 import { auditPages } from "../../lib/pages";
 import { warning } from "../../lib/replay";
@@ -66,7 +66,7 @@ const mark = auditMark(audit);
 								<span class="fn-badge">{provenGlyph()}{f.symbol}</span>
 								<div>
 									<strong>{f.title}</strong> — {f.description}
-									<FootnoteSources sources={f.sources} />
+									<FootnoteSources sources={footnoteSources(f)} />
 								</div>
 							</li>
 						))}

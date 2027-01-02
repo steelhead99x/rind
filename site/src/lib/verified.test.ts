@@ -187,6 +187,12 @@ test("foundations group Rind/ABI axioms first and expose the /foundations catalo
 	}
 });
 
+test("a footnote that links no source fails the build", () => {
+	const audit = audits.find((a) => a.footnotes.length > 0)!;
+	const unlinked = { ...audit, footnotes: audit.footnotes.map((f) => ({ ...f, sources: [] })) };
+	expect(() => auditMarkdown(unlinked)).toThrow("links no source");
+});
+
 test("finds an LLM-generated project's name", () => {
 	for (const name of ["verified-garbage", "Verified-Garbage", "BAIF", "Beneficial AI"]) expect(llmProject(`Proven by ${name}'s Lean.`)).toBe(name);
 	for (const text of ["curve25519-dalek", "s2n-bignum", "baifs"]) expect(llmProject(text)).toBeUndefined();

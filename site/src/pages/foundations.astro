@@ -9,6 +9,7 @@ import {
 	catalog,
 	checkmarkAxiomGroups,
 	checkmarkStats,
+	footnoteSources,
 	footnotes,
 	foundationsPage,
 	intro,
@@ -91,7 +92,7 @@ import { repoUrl } from "../lib/repo";
 								<td class="num">{f.count}</td>
 								<td>
 									{f.description}
-									{f.sources.length > 0 && <FootnoteSources sources={f.sources} />}
+									{f.count > 0 && <FootnoteSources sources={footnoteSources(f)} />}
 								</td>
 							</tr>
 						))}

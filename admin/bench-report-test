@@ -1053,6 +1053,8 @@ class Verified(unittest.TestCase):
         table = self.load(self.entry(theorems='["rind.with_axioms"]', proof='"copied from pyca/verified-garbage"'))
         self.assertEqual(table[0]["footnotes"], ["cosim-isa", "abi"])
         self.assertEqual(br.mark_with_footnotes(table[0]), "✓²³")
+        self.assertEqual(br.linked_mark(table[0]), f"[✓²³](https://rind.kixel.me/verified/{table[0]['id']})")
+        self.assertEqual(br.linked_mark({"id": "plain", "status": "full"}), "✓")
         data = br.site_data({}, None, table, [])
         self.assertEqual(data["verified"][0]["footnotes"], ["cosim-isa", "abi"])
         self.assertEqual(data["verified"][0]["axiom_count"], 2)
